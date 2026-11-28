@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>可视化笔记对比 · 原版 vs 复刻（prompt v18）</title>
+<style>
+  :root {
+    --bg: #f4f4f1;
+    --bar: #ffffff;
+    --border: #e3e3de;
+    --text: #1c1d1f;
+    --muted: #6b7075;
+    --accent: #18a06b;
+    --accent-soft: rgba(24, 160, 107, 0.12);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111315;
+      --bar: #1a1d20;
+      --border: #2b3036;
+      --text: #eceef0;
+      --muted: #8b929a;
+      --accent: #34c78e;
+      --accent-soft: rgba(52, 199, 142, 0.14);
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; background: var(--bg); color: var(--text); overflow: hidden; }
+  .app { display: flex; flex-direction: column; height: 100vh; }
+  .topbar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 18px;
+    background: var(--bar);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .brand { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+  .badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+  .tab {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 6px 13px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all .15s;
+  }
+  .tab:hover { color: var(--text); border-color: var(--muted); }
+  .tab.active { background: var(--accent-soft); color: var(--accent); border-color: transparent; font-weight: 600; }
+  .panes {
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    background: var(--border);
+    min-height: 0;
+  }
+  .pane { display: flex; flex-direction: column; background: var(--bg); min-height: 0; }
+  .pane-head {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 14px;
+    background: var(--bar);
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .pane-head strong { color: var(--text); font-weight: 600; }
+  .pane-head a { color: var(--accent); text-decoration: none; font-size: 12px; }
+  .pane-head a:hover { text-decoration: underline; }
+  iframe { flex: 1 1 auto; width: 100%; height: 100%; border: 0; background: #fff; }
+  @media (max-width: 820px) {
+    .panes { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <span>可视化笔记对比工作台</span>
+      <span class="badge">Prompt v18 · Haiku 盲测</span>
+    </div>
+    <nav class="tabs" role="tablist" id="tabs"></nav>
+  </header>
+  <main class="panes">
+    <section class="pane">
+      <div class="pane-head">
+        <span><strong>左侧：微信输入法原版</strong></span>
+        <a id="link-left" href="#" target="_blank">单独打开</a>
+      </div>
+      <iframe id="frame-left" title="微信输入法原版"></iframe>
+    </section>
+    <section class="pane">
+      <div class="pane-head">
+        <span><strong>右侧：复刻版</strong>
+          <select id="round" class="tab" style="margin-left:8px;padding:3px 8px"></select>
+        </span>
+        <a id="link-right" href="#" target="_blank">单独打开</a>
+      </div>
+      <iframe id="frame-right" title="我们的复刻版"></iframe>
+    </section>
+  </main>
+</div>
+<script>
+// r15 = 旧 prompt v17（Gemini）；r16–r20 = 新 prompt v18 的五次修订（Haiku）
+const ROUND_LABEL = { r15: "r15 · 旧 prompt", r16: "r16 · v18 初版 · Haiku", r17: "r17 · v18 修订 · Haiku", r18: "r18 · 多图少字 + 配合色 · Haiku", r19: "r19 · 留白 + 字号 + 画真东西 · Haiku", r20: "r20 · 图标进规划 · Haiku" };
+const ITEMS = {
+  "12": { name: "12 · 专家可用性评价", left: "12-以专家为主体的可用性评价方法.html", rounds: ["r20", "r19", "r18", "r17", "r16"] },
+  "02": { name: "02 · 团队合作与冲突", left: "02-团队合作与冲突管理.html", rounds: ["r20", "r19", "r18", "r17", "r16"] },
+  "13": { name: "13 · 拓扑排序与复杂度", left: "13-拓扑排序与复杂度分析.html", rounds: ["r20", "r19", "r18", "r17", "r16"] },
+  "03": { name: "03 · 误删事故到开源（回归）", left: "03-从一场误删事故到开源之路.html", rounds: ["r20", "r19", "r18", "r17", "r16", "r15"] }
+};
+
+const $ = id => document.getElementById(id);
+const tabs = $("tabs"), roundSel = $("round");
+let current = "12";
+
+function showRight() {
+  const path = `repro-test/${roundSel.value}-${current}.html`;
+  $("frame-right").src = path;
+  $("link-right").href = path;
+}
+
+function selectItem(id) {
+  const item = ITEMS[id];
+  if (!item) return;
+  current = id;
+  $("frame-left").src = encodeURI(item.left);
+  $("link-left").href = encodeURI(item.left);
+  roundSel.innerHTML = item.rounds.map(r => `<option value="${r}">${ROUND_LABEL[r]}</option>`).join("");
+  showRight();
+  tabs.querySelectorAll(".tab").forEach(btn => btn.classList.toggle("active", btn.dataset.id === id));
+}
+
+Object.entries(ITEMS).forEach(([id, item]) => {
+  const b = document.createElement("button");
+  b.className = "tab"; b.dataset.id = id; b.textContent = item.name;
+  b.addEventListener("click", () => selectItem(id));
+  tabs.appendChild(b);
+});
+roundSel.addEventListener("change", showRight);
+selectItem(current);
+</script>
+</body>
+</html>
