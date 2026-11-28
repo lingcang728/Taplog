@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>课堂讲解笔记对比</title>
+<style>
+  :root { --bg:#f4f4f1; --bar:#fff; --border:#e3e3de; --text:#1c1d1f; --muted:#6b7075; --accent:#7a4fc4; --accent-soft:rgba(122,79,196,.12); }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111315; --bar:#1a1d20; --border:#2b3036; --text:#eceef0; --muted:#8b929a; --accent:#b896f0; --accent-soft:rgba(184,150,240,.14); } }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { height:100%; font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif; background:var(--bg); color:var(--text); overflow:hidden; }
+  .app { display:flex; flex-direction:column; height:100vh; }
+  .topbar { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:10px 18px; background:var(--bar); border-bottom:1px solid var(--border); flex-wrap:wrap; }
+  .brand { font-size:14px; font-weight:600; display:flex; gap:10px; align-items:center; }
+  .badge { font-size:11px; font-weight:600; padding:2px 8px; border-radius:999px; background:var(--accent-soft); color:var(--accent); }
+  .tabs { display:flex; gap:8px; flex-wrap:wrap; }
+  .tab { appearance:none; border:1px solid var(--border); background:transparent; color:var(--muted); font-size:13px; padding:6px 13px; border-radius:8px; cursor:pointer; }
+  .tab.active { background:var(--accent-soft); color:var(--accent); border-color:transparent; font-weight:600; }
+  .panes { flex:1; display:grid; grid-template-columns:1fr 1fr; gap:1px; background:var(--border); min-height:0; }
+  .pane { display:flex; flex-direction:column; background:var(--bg); min-height:0; }
+  .pane-head { display:flex; align-items:center; justify-content:space-between; padding:7px 14px; background:var(--bar); border-bottom:1px solid var(--border); font-size:12px; color:var(--muted); }
+  .pane-head strong { color:var(--text); }
+  .pane-head a { color:var(--accent); text-decoration:none; }
+  iframe { flex:1; width:100%; border:0; background:#fff; }
+  .empty { flex:1; display:grid; place-items:center; color:var(--muted); font-size:13px; padding:24px; text-align:center; }
+  @media (max-width:820px) { .panes { grid-template-columns:1fr; grid-template-rows:1fr 1fr; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand"><span>课堂讲解笔记对比</span><span class="badge">classroom-visual-note · Haiku 盲测</span></div>
+    <nav class="tabs" id="tabs"></nav>
+  </header>
+  <main class="panes">
+    <section class="pane">
+      <div class="pane-head"><strong id="left-title">左侧</strong><a id="link-left" href="#" target="_blank">单独打开</a></div>
+      <iframe id="frame-left"></iframe>
+      <div class="empty" id="left-empty" hidden>这节课是你自己的课堂录音，没有微信输入法原版可对照。</div>
+    </section>
+    <section class="pane">
+      <div class="pane-head"><span><strong>右侧：课堂讲解版</strong>
+        <select id="round" class="tab" style="margin-left:8px;padding:3px 8px"></select></span>
+        <a id="link-right" href="#" target="_blank">单独打开</a></div>
+      <iframe id="frame-right"></iframe>
+    </section>
+  </main>
+</div>
+<script>
+const ROUND_LABEL = { c01: "c01 · 初版", c02: "c02 · 修图标、箭头、冒号" };
+const ROUNDS_BY = { "13": ["c02", "c01"], "18": ["c02", "c01"], "12": ["c01"], "hci15": ["c01"] };
+const ITEMS = {
+  "13": { name: "13 · 拓扑排序", left: "13-拓扑排序与复杂度分析.html", leftTitle: "左侧：微信输入法原版" },
+  "18": { name: "18 · N 皇后", left: "18-N 皇后：从穷举到剪枝回溯.html", leftTitle: "左侧：微信输入法原版" },
+  "12": { name: "12 · 专家评价", left: "12-以专家为主体的可用性评价方法.html", leftTitle: "左侧：微信输入法原版" },
+  "hci15": { name: "人机交互第 15 讲", left: null, leftTitle: "左侧：无原版" }
+};
+const $ = id => document.getElementById(id);
+let current = "13";
+function showRight() { const p = `classroom-test/${$("round").value}-${current}.html`; $("frame-right").src = p; $("link-right").href = p; }
+function select(id) {
+  current = id; const it = ITEMS[id];
+  $("left-title").textContent = it.leftTitle;
+  $("frame-left").hidden = !it.left; $("left-empty").hidden = !!it.left;
+  if (it.left) { $("frame-left").src = encodeURI(it.left); $("link-left").href = encodeURI(it.left); }
+  $("round").innerHTML = ROUNDS_BY[id].map(r => `<option value="${r}">${ROUND_LABEL[r]}</option>`).join("");
+  showRight();
+  document.querySelectorAll("#tabs .tab").forEach(b => b.classList.toggle("active", b.dataset.id === id));
+}
+Object.entries(ITEMS).forEach(([id, it]) => { const b = document.createElement("button"); b.className = "tab"; b.dataset.id = id; b.textContent = it.name; b.onclick = () => select(id); $("tabs").appendChild(b); });
+$("round").onchange = showRight;
+select(current);
+</script>
+</body>
+</html>

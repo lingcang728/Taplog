@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<!-- PLAN
+读者：缺课的同学最可能卡在“入度为 0 为什么能先输出”，以及“删掉之后入度怎么变”。
+核心：拓扑序 = 每条边 u→v 都让 u 排在 v 前；有环排不出来；复杂度 O(|V|+|E|) 来自“每轮删一个点、每条边只看一次”。
+例子：转写里的环 V5→V6→V8→V5（听得清）。删点演示用一张小图（A→C、B→C、C→D），明确标为示意，因为转写里课上那张图的边听不清。
+颜色线索：入度为 0 的点是“可以先上的起跑线”，用芥末黄；已输出用橄榄绿；环和矛盾用砖红。
+结构：PART 01 先后关系与环 / PART 02 入度与逐步删点 / PART 03 复杂度先问资源 / PART 04 拓扑排序要多久 / PART 05 自测
+图：
+- [PART 01] 环上三个点互相等对方先走 → 三角形环 + 两张对照卡
+- [PART 02] 每删一个点，后面点的入度当场减 1 → 可点的小图
+- [PART 02] 同一张小图，两个点都能先删 → 两种排法并排
+- [PART 03] 资源 = 内存 + 时间 → 三格卡
+- [PART 04] 最多 |V| 轮，每条边一次 → 两根条加起来
+图标：三格卡用 hard-drive、timer、cpu；补充卡用 lightbulb；自测用 circle-help；考核块无
+补充：小图的入度是补充示意；入度为 0 的理由是补充的
+亮点：删点时指向的边一起变淡，入度数字当场改
+标题装饰：无（标题区不放，避免压字）
+-->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>拓扑排序与复杂度分析</title>
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]})"></script>
+<style>
+:root{
+  --bg:#fbfbf6; --ink:#20251a; --sub:#6a6f5e; --rule:#dedfd0;
+  --theme:#56672a; --theme-soft:#ebefdc;
+  --now:#56672a; --cand:#b8891a; --cand-soft:#f7edc9;
+  --bad:#a6412c; --bad-soft:#f6e0d8;
+  --gone:#b3b5a4; --note-bg:#f1f3ec; --card:#f3f4ec;
+  --r:10px; --gap:16px; --fs-fig:13px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#171a12; --ink:#e7e9dc; --sub:#9ea290; --rule:#33382a;
+    --theme:#b4c77a; --theme-soft:#262d17;
+    --now:#b4c77a; --cand:#e0b94a; --cand-soft:#3a3016;
+    --bad:#e08a70; --bad-soft:#3a201a;
+    --gone:#5f6453; --note-bg:#1d2117; --card:#1e2216;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#171a12; --ink:#e7e9dc; --sub:#9ea290; --rule:#33382a;
+  --theme:#b4c77a; --theme-soft:#262d17;
+  --now:#b4c77a; --cand:#e0b94a; --cand-soft:#3a3016;
+  --bad:#e08a70; --bad-soft:#3a201a;
+  --gone:#5f6453; --note-bg:#1d2117; --card:#1e2216;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font-family:"Google Sans","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;
+  font-size:15px; line-height:1.75;
+}
+main{max-width:680px; margin:0 auto; padding:48px 16px 96px}
+.label{font-size:13px; color:var(--theme); letter-spacing:.04em; font-weight:500}
+h1{font-size:28px; font-weight:700; margin:8px 0 12px; line-height:1.3}
+.lead{color:var(--sub); font-weight:300; margin:0 0 8px}
+.part{margin-top:64px; padding-top:20px; border-top:1px solid var(--rule)}
+.part-no{font-size:13px; font-weight:600; color:var(--theme); font-variant-numeric:tabular-nums}
+h2{font-size:19px; font-weight:600; margin:4px 0 12px; line-height:1.4}
+p{margin:0 0 14px}
+.sub{color:var(--sub); font-size:13px; font-weight:300}
+figure.fig{margin:24px 0; padding:18px 16px; background:var(--card); border-radius:var(--r)}
+figure.fig figcaption{font-size:var(--fs-fig); color:var(--sub); font-weight:300; margin-top:12px}
+.fig-title{font-size:var(--fs-fig); color:var(--theme); font-weight:600; margin:0 0 10px}
+svg{display:block; width:100%; height:auto; max-width:460px; margin:0 auto}
+svg text{font-family:inherit; font-size:13px; fill:var(--ink)}
+.pair{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+.mini{padding:12px; border-radius:8px; background:var(--bg); font-size:var(--fs-fig); line-height:1.6}
+.mini b{display:block; font-size:12px; color:var(--sub); font-weight:500; margin-bottom:4px}
+.mini.bad{background:var(--bad-soft); color:var(--bad)}
+.mini.bad b{color:var(--bad)}
+.trio{display:grid; grid-template-columns:repeat(3,1fr); gap:10px}
+.trio .mini{min-height:112px}
+.trio i{color:var(--theme); display:block; margin-bottom:6px}
+.note{margin:22px 0; padding:14px 16px; border:1px dashed var(--theme); border-radius:var(--r); background:var(--note-bg); font-size:14px; line-height:1.7}
+.note .note-h{display:flex; align-items:center; gap:6px; font-weight:600; color:var(--theme); margin-bottom:6px; font-size:14px}
+.note p:last-child{margin-bottom:0}
+.controls{display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 6px}
+button{
+  font:inherit; font-size:13px; color:var(--ink); background:var(--bg);
+  border:1px solid var(--rule); border-radius:999px; padding:6px 12px; cursor:pointer
+}
+button:hover:not(:disabled){border-color:var(--theme); color:var(--theme)}
+button:disabled{color:var(--gone); border-color:var(--rule); cursor:default}
+button.primary{border-color:var(--theme); color:var(--theme)}
+.status{font-size:var(--fs-fig); color:var(--ink); min-height:3em; margin:8px 0 0}
+.order{font-size:var(--fs-fig); color:var(--sub); margin:4px 0 0}
+.order b{color:var(--now); font-weight:600; letter-spacing:.06em}
+.chips{display:flex; flex-wrap:wrap; gap:8px; margin:10px 0}
+.chip{display:inline-flex; gap:4px; align-items:center; padding:6px 12px; border-radius:999px; background:var(--theme-soft); color:var(--theme); font-size:13px; font-weight:600; letter-spacing:.06em}
+.chip span{font-weight:400; color:var(--sub); letter-spacing:0; margin-left:4px; font-size:12px}
+.bars{display:grid; gap:12px; margin:8px 0}
+.bar-row{display:grid; grid-template-columns:96px 1fr; gap:10px; align-items:center; font-size:var(--fs-fig)}
+.bar-row .track{height:22px; background:var(--bg); border-radius:6px; overflow:hidden; position:relative}
+.bar-row .fill{position:absolute; left:0; top:0; bottom:0; background:var(--theme); border-radius:6px}
+.bar-row .fill.soft{background:var(--cand)}
+.bar-row .val{position:absolute; right:8px; top:0; line-height:22px; font-size:12px; color:var(--ink)}
+.bar-row .fill.sum{background:var(--now)}
+.bar-row .lbl{color:var(--ink)}
+.bar-row .lbl small{display:block; color:var(--sub); font-size:12px; line-height:1.4}
+details{margin:14px 0; padding:12px 14px; border-radius:var(--r); background:var(--card)}
+summary{cursor:pointer; font-weight:500; color:var(--ink); list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"?"; display:inline-block; width:20px; height:20px; line-height:20px; text-align:center; border-radius:50%; background:var(--theme); color:var(--bg); font-size:12px; margin-right:8px; font-weight:600}
+details[open] summary{margin-bottom:10px; color:var(--theme)}
+details p{margin:0; font-size:14px; color:var(--ink)}
+.source{margin-top:64px; padding-top:16px; border-top:1px solid var(--rule); font-size:13px; color:var(--sub); font-weight:300; line-height:1.7}
+.source p{margin-bottom:8px}
+.math-inline{font-size:1em}
+.eq{margin:14px 0; text-align:center; overflow-x:auto}
+@media (max-width:520px){
+  .trio{grid-template-columns:1fr}
+  .trio .mini{min-height:0}
+  .pair{grid-template-columns:1fr}
+  h1{font-size:24px}
+  .bar-row{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<main>
+
+<div class="label">算法 · 图论与复杂度</div>
+<h1>拓扑排序与复杂度分析</h1>
+<p class="lead">这一节讲两件事。一是有向图里怎样排出一个先后不冲突的顺序，图里有环时为什么排不出来。二是怎样估计一个算法要花多少资源，拓扑排序为什么能做到和点数、边数成正比。</p>
+
+<section class="part">
+  <div class="part-no">01</div>
+  <h2>先后关系，以及有环时为什么排不出来</h2>
+  <p>拓扑排序作用在有向无环图上。图里每条有向边 $u \to v$ 都要求 $u$ 排在 $v$ 前面。满足所有边的一个顶点排列，就是一个拓扑序。</p>
+  <p>一张图通常有不止一个拓扑序，只要每条边的先后都满足，哪个顶点在前都可以。</p>
+  <p>有环的图没有拓扑序。下面这个环里，$V_5 \to V_6 \to V_8 \to V_5$ 绕了一圈，三个顶点互相等对方先走。</p>
+
+  <figure class="fig" data-visual-type="对照" data-visual-relation="同一个环给出两个互相矛盾的先后要求" data-visual-source="V5 到 V6 再到 V8，又有 V8 到 V5：这意味着 V8 必须在 V5 之前，同时 V5 也要在 V8 之前">
+    <div class="fig-title">环 V5 → V6 → V8 → V5</div>
+    <svg viewBox="0 0 320 220" role="img" aria-label="三个顶点组成的环 V5 V6 V8">
+      <defs>
+        <marker id="arrBad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="var(--bad)"/>
+        </marker>
+      </defs>
+      <path d="M160,60 L262,160" stroke="var(--bad)" stroke-width="2.5" fill="none" marker-end="url(#arrBad)"/>
+      <path d="M262,184 L160,184" stroke="var(--bad)" stroke-width="2.5" fill="none" marker-end="url(#arrBad)"/>
+      <path d="M140,160 L58,60" stroke="var(--bad)" stroke-width="2.5" fill="none" marker-end="url(#arrBad)"/>
+      <circle cx="160" cy="36" r="24" fill="var(--bad-soft)" stroke="var(--bad)" stroke-width="2"/>
+      <text x="160" y="41" text-anchor="middle" font-weight="600">V5</text>
+      <circle cx="286" cy="186" r="24" fill="var(--bad-soft)" stroke="var(--bad)" stroke-width="2"/>
+      <text x="286" y="191" text-anchor="middle" font-weight="600">V6</text>
+      <circle cx="34" cy="186" r="24" fill="var(--bad-soft)" stroke="var(--bad)" stroke-width="2"/>
+      <text x="34" y="191" text-anchor="middle" font-weight="600">V8</text>
+    </svg>
+    <div class="pair" style="margin-top:12px">
+      <div class="mini"><b>由 V5→V6→V8 得</b>V5 必须在 V8 前</div>
+      <div class="mini bad"><b>由 V8→V5 得</b>V8 必须在 V5 前，两个要求不能同时满足</div>
+    </div>
+    <figcaption>三条边连成一圈。圈上每个点的入度都至少来自圈上另一个点，所以没有哪个点能先走。</figcaption>
+  </figure>
+</section>
+
+<section class="part">
+  <div class="part-no">02</div>
+  <h2>入度为 0 的点可以先输出，删掉一个点，后面的入度跟着变</h2>
+  <p>要排出顺序，先要知道每个点的入度，也就是指向它的边有几条。入度为 0 的点前面没有任何点必须排在它之前，所以它可以先输出。</p>
+
+  <div class="note">
+    <div class="note-h"><i data-lucide="lightbulb"></i>补充 · 入度怎么数</div>
+    <p>下面的小图是为演示另画的示意，不是课上那张图。A、B 都指向 C，C 指向 D。C 有两条边从 A、B 指进来，入度是 2；D 只有一条边从 C 进来，入度是 1；A、B 没有边指进来，入度都是 0。</p>
+  </div>
+
+  <p>排序分三步循环。第一步，把所有入度为 0 的点按顺序放进结果 T 的末尾，并从还没处理的集合 A 里拿掉。第二步，去掉这些点发出的边，被指向的点入度相应减一。第三步，如果 A 已经空了就结束；如果 A 不空却找不到入度为 0 的点，说明有环，排不出来。</p>
+
+  <figure class="fig" data-visual-type="分步演示" data-visual-relation="每次只能删入度为 0 的点；删掉后它指出的边一起去掉，被指向的点入度减一" data-visual-source="示意图：A→C、B→C、C→D，入度 A0 B0 C2 D1">
+    <div class="fig-title">删点演示（示意图）</div>
+    <svg id="demo" viewBox="0 0 420 240" role="img" aria-label="A、B、C、D 四个点的删点演示"></svg>
+    <div class="controls" id="btns"></div>
+    <div class="status" id="status" aria-live="polite"></div>
+    <div class="order">排序结果 T：<b id="order">（空）</b></div>
+    <div class="controls"><button id="reset" class="primary"><i data-lucide="undo-2"></i> 回到开始</button></div>
+    <figcaption>灰色的点已经删掉；黄色环标出入度为 0、现在能删的点。只有黄色的点能按。</figcaption>
+  </figure>
+</section>
+
+<section class="part">
+  <div class="part-no">03</div>
+  <h2>同一张图，可以有好几种排法</h2>
+  <p>A 和 B 之间没有边，谁先谁后都合法。两个都是入度 0 的时候，每一轮都有两种选法，所以这张小图有两种排法。</p>
+
+  <figure class="fig" data-visual-type="对照" data-visual-relation="没有边相连的两个点，先删谁都行，排法数等于每轮选择数相乘" data-visual-source="A 和 B 同时入度为 0，先输出哪个都可以">
+    <div class="fig-title">同一张小图的两种排法</div>
+    <div class="chips"><span class="chip">A B C D</span><span class="chip">B A C D</span></div>
+    <figcaption>两种排法都满足 A→C、B→C、C→D。课上的图更大：每一轮入度为 0 的点不止一个，两次二选一相乘就得到四种顺序，老师说那张图的排法也是这样数出来的。</figcaption>
+  </figure>
+</section>
+
+<section class="part">
+  <div class="part-no">04</div>
+  <h2>复杂度先问要多少资源</h2>
+  <p>复杂度衡量的是一个程序需要多少资源，主要是内存和 CPU 时间。时间复杂度说的是完成工作要花的计算量。一个算法如果要跑一百年，机器再快也用不上，所以要先估计它随规模增长会怎样。</p>
+
+  <figure class="fig" data-visual-type="三格对照" data-visual-relation="复杂度 = 资源；时间复杂度 = 计算量；分析时不计入具体实现的开销" data-visual-source="资源包括内存和时间；分析不依赖语言、循环写法和临时变量">
+    <div class="trio">
+      <div class="mini"><i data-lucide="hard-drive"></i><b>资源</b>内存（空间）加上 CPU 时间</div>
+      <div class="mini"><i data-lucide="timer"></i><b>时间复杂度</b>完成工作所需的计算量，本课的重点</div>
+      <div class="mini"><i data-lucide="cpu"></i><b>与实现无关</b>语言、循环写法、临时变量的开销都先不算</div>
+    </div>
+    <figcaption>分析时不管用什么语言、怎么写循环。这些开销通常比算法本身的增长小得多，比较两种算法时看的是随规模增长的趋势。</figcaption>
+  </figure>
+
+  <p>正确性测试和复杂度分析是两件事。测试看结果对不对，复杂度分析看数据变大时，资源跟着怎样增长。</p>
+</section>
+
+<section class="part">
+  <div class="part-no">05</div>
+  <h2>拓扑排序的时间，每轮删一个点，每条边只看一次</h2>
+  <p>朴素做法每一轮都要在所有顶点里重新找入度为 0 的点。好的做法是把入度为 0 的点记在一个队列或列表里，需要时直接取出，不用每轮再找一遍。</p>
+  <p>分析最坏情况时，每一轮至少删掉一个点，所以最多要 $|V|$ 轮。每条边只在它的起点被删时检查一次，所以边的检查最多 $|E|$ 次。两部分加起来，就是 $O(|V|+|E|)$。</p>
+
+  <figure class="fig" data-visual-type="条形对照" data-visual-relation="总工作量 = 轮数 + 边的检查次数，都和图的规模成正比" data-visual-source="最坏情况：每轮只删一个点；每条边只在起点删除时被看一次">
+    <div class="fig-title">最坏情况下的工作量</div>
+    <div class="bars">
+      <div class="bar-row">
+        <div class="lbl">外层的轮数<small>每轮至少删一个点</small></div>
+        <div class="track"><div class="fill" style="width:50%"></div><span class="val">最多 |V|</span></div>
+      </div>
+      <div class="bar-row">
+        <div class="lbl">边的检查<small>每条边只看一次</small></div>
+        <div class="track"><div class="fill soft" style="width:70%"></div><span class="val">最多 |E|</span></div>
+      </div>
+      <div class="bar-row">
+        <div class="lbl">合计</div>
+        <div class="track"><div class="fill sum" style="width:100%"></div><span class="val">O(|V|+|E|)</span></div>
+      </div>
+    </div>
+    <figcaption>条的长度只表示先后和大小关系，不代表精确比例。</figcaption>
+  </figure>
+
+  <p>这里的 $O$ 是近似的写法，意思是和点数加边数成正比。老师说，实际运行可能更快，但不会比这个界更慢。</p>
+</section>
+
+<section class="part">
+  <div class="part-no">06</div>
+  <h2>自测</h2>
+  <p>先猜，再点开看答案。题目都是在本节的例子上改一个条件。</p>
+
+  <details>
+    <summary>在小图里再加一条边，让 B 也指向 D，初始入度表怎么变？</summary>
+    <p>D 的入度变成 2，来自 C 和 B。A、B 的入度仍是 0，C 仍是 2。所以第一轮能删的还是 A 和 B。</p>
+  </details>
+
+  <details>
+    <summary>图里有环 V5→V6→V8→V5 时，算法会在哪一步停下？</summary>
+    <p>第一轮就停。环上的点互相等对方先走，入度删不到 0，A 还不空，算法判定没有拓扑序。</p>
+  </details>
+</section>
+
+<section class="source">
+  <p>来源是课堂转写《13-拓扑排序与复杂度分析》，没有课件和板书。</p>
+  <p>转写开头几句是上一个主题（最大流）的收尾，听不清，没有写入。课上那张有向图的边在转写里听不完整，所以删点演示用的是标明为示意的小图，环的例子取自转写里听得清的部分。拓扑排序的三步流程、入度为 0 的规则和复杂度的分析，都以转写为准。</p>
+</section>
+
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+<script>
+(function () {
+  var NS = "http://www.w3.org/2000/svg";
+  var nodes = {
+    A: { x: 62, y: 60, to: ["C"] },
+    B: { x: 62, y: 180, to: ["C"] },
+    C: { x: 220, y: 120, to: ["D"] },
+    D: { x: 368, y: 120, to: [] }
+  };
+  var order = ["A", "B", "C", "D"];
+  var removed = {};
+  var T = [];
+  var R = 24;
+
+  var svg = document.getElementById("demo");
+  var btns = document.getElementById("btns");
+  var statusEl = document.getElementById("status");
+  var orderEl = document.getElementById("order");
+
+  // marker for arrowheads
+  var defs = document.createElementNS(NS, "defs");
+  defs.innerHTML = '<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--sub)"/></marker>';
+  svg.appendChild(defs);
+
+  // edges
+  var edgeEls = {};
+  Object.keys(nodes).forEach(function (n) {
+    nodes[n].to.forEach(function (t) {
+      var a = nodes[n], b = nodes[t];
+      var dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy);
+      var line = document.createElementNS(NS, "line");
+      line.setAttribute("x1", a.x + dx / L * R);
+      line.setAttribute("y1", a.y + dy / L * R);
+      line.setAttribute("x2", b.x - dx / L * (R + 5));
+      line.setAttribute("y2", b.y - dy / L * (R + 5));
+      line.setAttribute("stroke", "var(--sub)");
+      line.setAttribute("stroke-width", "2");
+      line.setAttribute("marker-end", "url(#arr)");
+      svg.appendChild(line);
+      edgeEls[n + ">" + t] = line;
+    });
+  });
+
+  // nodes
+  var nodeEls = {};
+  order.forEach(function (n) {
+    var g = document.createElementNS(NS, "g");
+    var ring = document.createElementNS(NS, "circle");
+    ring.setAttribute("cx", nodes[n].x); ring.setAttribute("cy", nodes[n].y); ring.setAttribute("r", R + 6);
+    ring.setAttribute("fill", "none"); ring.setAttribute("stroke", "var(--cand)"); ring.setAttribute("stroke-width", "2.5");
+    ring.setAttribute("stroke-dasharray", "4 3"); ring.style.display = "none";
+    var c = document.createElementNS(NS, "circle");
+    c.setAttribute("cx", nodes[n].x); c.setAttribute("cy", nodes[n].y); c.setAttribute("r", R);
+    c.setAttribute("fill", "var(--theme-soft)"); c.setAttribute("stroke", "var(--theme)"); c.setAttribute("stroke-width", "2");
+    var t = document.createElementNS(NS, "text");
+    t.setAttribute("x", nodes[n].x); t.setAttribute("y", nodes[n].y + 5); t.setAttribute("text-anchor", "middle");
+    t.setAttribute("font-weight", "600"); t.setAttribute("font-size", "16");
+    t.textContent = n;
+    var d = document.createElementNS(NS, "text");
+    d.setAttribute("x", nodes[n].x); d.setAttribute("y", nodes[n].y + 44); d.setAttribute("text-anchor", "middle");
+    d.setAttribute("fill", "var(--sub)");
+    g.appendChild(ring); g.appendChild(c); g.appendChild(t); g.appendChild(d);
+    svg.appendChild(g);
+    nodeEls[n] = { g: g, ring: ring, circle: c, label: d };
+  });
+
+  // buttons
+  order.forEach(function (n) {
+    var b = document.createElement("button");
+    b.dataset.node = n;
+    b.addEventListener("click", function () { remove(n); });
+    btns.appendChild(b);
+  });
+
+  function indeg(n) {
+    var k = 0;
+    Object.keys(nodes).forEach(function (m) {
+      if (!removed[m] && nodes[m].to.indexOf(n) !== -1) k++;
+    });
+    return k;
+  }
+
+  function remove(n) {
+    if (removed[n] || indeg(n) !== 0) return;
+    var parts = [];
+    nodes[n].to.forEach(function (t) {
+      var before = indeg(t);
+      parts.push(t + " 的入度 " + before + " → " + (before - 1));
+    });
+    removed[n] = true;
+    T.push(n);
+    statusEl.textContent = "删掉 " + n + "。" + (parts.length ? parts.join("；") + "。" : "它没有指出去的边。");
+    if (T.length === order.length) {
+      statusEl.textContent = "全部删完，排序结束。";
+    }
+    render();
+  }
+
+  function render() {
+    order.forEach(function (n) {
+      var e = nodeEls[n];
+      var gone = !!removed[n];
+      var ready = !gone && indeg(n) === 0;
+      e.circle.setAttribute("fill", gone ? "var(--bg)" : "var(--theme-soft)");
+      e.circle.setAttribute("stroke", gone ? "var(--gone)" : "var(--theme)");
+      e.circle.setAttribute("stroke-width", gone ? "1.5" : "2");
+      e.g.setAttribute("opacity", gone ? "0.45" : "1");
+      e.ring.style.display = ready ? "" : "none";
+      e.label.textContent = gone ? "已删" : "入度 " + indeg(n);
+    });
+    Object.keys(edgeEls).forEach(function (k) {
+      var from = k.split(">")[0];
+      edgeEls[k].setAttribute("opacity", removed[from] ? "0.25" : "1");
+    });
+    order.forEach(function (n) {
+      var b = btns.querySelector('button[data-node="' + n + '"]');
+      var ready = !removed[n] && indeg(n) === 0;
+      b.disabled = !ready;
+      b.textContent = "删掉入度为 0 的 " + n;
+      if (removed[n]) b.textContent = n + " 已删";
+    });
+    orderEl.textContent = T.length ? T.join(" ") : "（空）";
+  }
+
+  document.getElementById("reset").addEventListener("click", function () {
+    removed = {}; T = [];
+    statusEl.textContent = "从头开始。黄色环标出的点入度为 0，只有它们能删。";
+    render();
+  });
+
+  statusEl.textContent = "从头开始。黄色环标出的点入度为 0，只有它们能删。";
+  render();
+  if (window.lucide) lucide.createIcons();
+})();
+</script>
+</body>
+</html>

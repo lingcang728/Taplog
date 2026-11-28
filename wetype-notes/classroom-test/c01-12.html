@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>专家评价方法笔记</title>
+<!-- PLAN
+读者：缺课的同学最可能卡在“认知走查为什么要问四个问题，问到哪一步才算不过”，以及 KLM 里 M 为什么能删。
+核心：专家评价是先把问题找出来、再算时间，用户测试留给后面；专家看不到真实用户，所以会漏问题。
+例子：十条启发式各自的课上例子（表单错误提示、垃圾桶图标、紧急出口、Excel 函数提示）；UML 类图任务；试卷袋保密号录入；屏幕顶部菜单栏与 16 个图标。
+颜色线索：课上的例子是试卷袋，牛皮纸的赭色 → 主题色；配合色：当前=墨蓝，已通过=橄榄绿，问题/淘汰=砖红。
+结构：PART 01 为什么要专家 / 02 启发式评价 / 03 认知走查 / 04 预测模型 GOMS-KLM / 05 Fitts 定律
+图：
+- [PART 01] 三类方法的关系 → 方法树（先看全貌再进入）
+- [PART 02] 逐条对照十条准则 → 可点的十条准则卡，每条配课上的例子
+- [PART 02] 专家怎么一起做完 → 四步流程条
+- [PART 03] 四个问题怎么判 → 可切换 Yes/No 的四问卡，用 UML 任务做场景
+- [PART 04] 删哪些 M → 可切换的操作串（M P M K → M P K）
+- [PART 05] 距离和大小怎么影响时间 → 滑块示意；16 个图标两种布局对照
+图标：准则和步骤用 list-checks / footprints / calculator / target / users 等
+补充：KLM 操作符的含义（不给秒数，转写数字不稳）；Fitts 的 b 取 1 只为看趋势
+亮点：16 个图标的两种布局对照，一眼看出空白处为什么点不到
+标题装饰：无（标题区窄，不加）
+-->
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]})"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+<style>
+:root{
+  --bg:#f5f6f7; --fg:#1f2328; --muted:#6b7177; --line:#dfe2e5; --panel:#ffffff; --tint:#f7f1e8;
+  --main:#9a5b1f; --main-tint:#f5e9da;
+  --now:#2f4a6b; --now-tint:#e3eaf2;
+  --done:#5f7032; --done-tint:#e9efd9;
+  --bad:#a8432f; --bad-tint:#f6e2dc;
+  --r:10px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#17191c; --fg:#e6e8ea; --muted:#9aa1a8; --line:#2c3035; --panel:#1f2226; --tint:#26221c;
+    --main:#e0a35f; --main-tint:#2e2418;
+    --now:#8fb0d6; --now-tint:#1c2634;
+    --done:#b5c77a; --done-tint:#232b16;
+    --bad:#e08a75; --bad-tint:#321f1a;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#17191c; --fg:#e6e8ea; --muted:#9aa1a8; --line:#2c3035; --panel:#1f2226; --tint:#26221c;
+  --main:#e0a35f; --main-tint:#2e2418;
+  --now:#8fb0d6; --now-tint:#1c2634;
+  --done:#b5c77a; --done-tint:#232b16;
+  --bad:#e08a75; --bad-tint:#321f1a;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--fg);font-family:"Google Sans","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;font-size:15px;line-height:1.75;overflow-wrap:anywhere}
+.wrap{max-width:640px;margin:0 auto;padding:44px 16px 88px}
+.eyebrow{font-size:13px;color:var(--main);font-weight:500;letter-spacing:.04em}
+h1{font-size:28px;line-height:1.3;font-weight:700;margin:8px 0 12px}
+.lead{color:var(--muted);font-weight:300;font-size:16px;margin:0 0 8px}
+.part{margin-top:60px;border-top:1px solid var(--line);padding-top:20px}
+.part-no{font-size:13px;color:var(--main);font-weight:600;letter-spacing:.06em}
+h2{font-size:19px;font-weight:600;margin:4px 0 12px;line-height:1.4}
+p{margin:0 0 14px}
+.muted{color:var(--muted);font-weight:300;font-size:13.5px}
+.fig{margin:24px 0;padding:18px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel)}
+.fig figcaption{font-size:12.5px;color:var(--muted);margin-top:12px;font-weight:300}
+.fig-title{font-size:13px;color:var(--muted);margin:0 0 12px}
+.btn{font:inherit;font-size:13px;padding:7px 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--fg);cursor:pointer}
+.btn:hover{border-color:var(--main)}
+.btn.on{background:var(--main);border-color:var(--main);color:var(--bg)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+i[data-lucide]{width:16px;height:16px;vertical-align:-3px}
+.icon-main{color:var(--main)}
+.tree{display:grid;gap:10px}
+.node{padding:12px 14px;border-radius:8px;border:1px solid var(--line);background:var(--tint)}
+.node.root{background:var(--main);border-color:var(--main);color:var(--bg);font-weight:600;text-align:center}
+.node h3{font-size:14px;margin:0 0 6px;font-weight:600;display:flex;gap:6px;align-items:center}
+.node ul{margin:0;padding-left:18px;font-size:13px;color:var(--muted)}
+.branches{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+.hgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.hgrid .btn{text-align:left;line-height:1.5;padding:8px 10px}
+.hgrid .btn.on{color:var(--bg)}
+.detail{margin-top:14px;padding:14px;border-radius:8px;background:var(--tint);min-height:120px}
+.detail .en{font-size:12.5px;color:var(--muted);margin:2px 0 8px;font-weight:300}
+.detail .ex{margin:0}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.step{padding:12px;border-radius:8px;background:var(--tint);border:1px solid var(--line)}
+.step .n{font-size:12px;color:var(--main);font-weight:600}
+.step .t{font-weight:600;font-size:14px;margin:4px 0}
+.step .d{font-size:13px;color:var(--muted);margin:0;line-height:1.6}
+.wq{display:grid;gap:10px}
+.wq-row{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:10px;border-radius:8px;border:1px solid var(--line)}
+.wq-row .q{font-size:14px;margin:0}
+.wq-row .en{font-size:12px;color:var(--muted);font-weight:300;margin:0}
+.wq-row .yn{display:flex;gap:6px}
+.wq-row.no{background:var(--bad-tint);border-color:var(--bad)}
+.wq-row.yes{background:var(--done-tint)}
+.verdict{margin-top:12px;padding:12px;border-radius:8px;font-size:14px}
+.verdict.ok{background:var(--done-tint)}
+.verdict.stop{background:var(--bad-tint)}
+.scene{padding:10px 12px;border-radius:8px;background:var(--now-tint);font-size:14px;margin-bottom:12px}
+.tokens{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px}
+.tk{min-width:46px;height:46px;display:inline-flex;align-items:center;justify-content:center;border-radius:8px;font-weight:600;font-size:15px;border:1px solid var(--line);transition:all .25s}
+.tk.K{background:var(--main-tint);border-color:var(--main);color:var(--fg)}
+.tk.P{background:var(--now-tint);border-color:var(--now);color:var(--fg)}
+.tk.M{background:transparent;border:1px dashed var(--muted);color:var(--muted)}
+.tk.gone{opacity:.25;text-decoration:line-through}
+.legend{font-size:12.5px;color:var(--muted);font-weight:300;margin-top:8px}
+.rules{margin:10px 0 0;padding:0;list-style:none;display:grid;gap:8px}
+.rules li{display:flex;gap:10px;align-items:flex-start;font-size:14px}
+.rules li i{margin-top:4px;color:var(--main);flex:none}
+.ctrl{display:grid;gap:10px;margin:8px 0}
+.ctrl label{font-size:13px;color:var(--muted);display:flex;justify-content:space-between;gap:8px}
+.ctrl input[type=range]{width:100%;accent-color:var(--main)}
+.bars{display:grid;gap:10px;margin-top:10px}
+.bar-row{display:grid;grid-template-columns:90px 1fr 56px;gap:10px;align-items:center;font-size:13px}
+.track{height:14px;border-radius:7px;background:var(--line);overflow:hidden}
+.fill{height:100%;background:var(--now);border-radius:7px;transition:width .25s}
+.fill.main{background:var(--main)}
+.val{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.card{padding:14px;border-radius:8px;border:1px solid var(--line);background:var(--tint);font-size:14px}
+.card h3{font-size:14px;margin:0 0 6px;font-weight:600;display:flex;gap:6px;align-items:center}
+.card p{margin:0;font-size:14px}
+.note{margin:22px 0;padding:14px 16px;border-radius:var(--r);border:1px dashed var(--muted);background:var(--tint)}
+.note h3{font-size:14px;margin:0 0 6px;font-weight:600;display:flex;gap:6px;align-items:center;color:var(--main)}
+.note p{font-size:14px;margin:0 0 8px}
+.note p:last-child{margin-bottom:0}
+.note ol,.note ul{margin:0 0 8px;padding-left:20px;font-size:14px}
+.quote{margin:22px 0;padding:16px 18px;border-radius:var(--r);background:var(--main-tint);font-size:16px;font-weight:500;color:var(--fg)}
+.quote .who{display:block;font-size:12.5px;color:var(--muted);font-weight:300;margin-top:6px}
+details{margin:10px 0 14px;padding:12px 14px;border-radius:8px;border:1px solid var(--line);background:var(--panel)}
+summary{cursor:pointer;font-weight:600;font-size:14.5px}
+details p{margin:10px 0 0;font-size:14px}
+.formula{margin:14px 0;overflow-x:auto;overflow-y:hidden;padding:4px 0}
+.src{margin-top:64px;padding-top:16px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);font-weight:300}
+.src p{margin:0 0 6px;font-size:13px}
+.src strong{font-weight:500;color:var(--fg)}
+svg text{font-family:inherit}
+@media (max-width:420px){
+  h1{font-size:24px}
+  .pair{grid-template-columns:1fr}
+  .wq-row{grid-template-columns:1fr}
+  .hgrid{grid-template-columns:1fr}
+  .bar-row{grid-template-columns:70px 1fr 48px}
+}
+</style>
+</head>
+<body>
+<main class="wrap">
+
+<header>
+  <div class="eyebrow">可用性评价 · 以专家为主体</div>
+  <h1>先让专家把界面的问题找出来</h1>
+  <p class="lead">用户测试费用高，也不是每次都找得到合适的受试者。这节课的几种方法都让专家先动手，有的对照准则逐条看，有的站在新手的位置一步步走，有的用模型直接算出操作要花多少秒。</p>
+</header>
+
+<section class="part">
+  <div class="part-no">PART 01</div>
+  <h2>为什么要让专家来评价</h2>
+  <p>课上举过一个 1995 年的例子。一家公司的网站要改版，只给了 24 个小时决定要不要加三个按钮。没有时间找用户来试，于是请专家评价。专家的判断是，每多加一个按钮，用户都要多花一次看它、想它的成本，最后只建议加一个。</p>
+  <p>专家评价常用在两种情况，找不到合适的受试用户，或者请用户来测的费用太高。它不能取代用户测试，但能在上用户测试之前，先把明显不行的设计排掉。</p>
+
+  <figure class="fig" data-visual-type="方法树" data-visual-relation="专家为主体的评价分成检查、走查、预测模型三类，各自下面又有具体方法" data-visual-source="两大类，Inspection（检查）、Walkthrough（走查）；另有预测模型">
+    <div class="fig-title">专家为主体的几种方法</div>
+    <div class="tree">
+      <div class="node root">专家为主体的评价</div>
+      <div class="branches">
+        <div class="node">
+          <h3><i data-lucide="list-checks"></i>检查 Inspection</h3>
+          <ul><li>启发式评价，对照十条准则</li><li>多元核查，多人各自看，再讨论</li></ul>
+        </div>
+        <div class="node">
+          <h3><i data-lucide="route"></i>走查 Walkthrough</h3>
+          <ul><li>认知走查，站在新手身上一步步走</li><li>多源走查，加入设计师等其他角色</li></ul>
+        </div>
+        <div class="node">
+          <h3><i data-lucide="calculator"></i>预测模型</h3>
+          <ul><li>GOMS / KLM，算操作时间</li><li>Fitts 定律，算点击时间</li></ul>
+        </div>
+      </div>
+    </div>
+    <figcaption>检查和走查靠专家的判断，预测模型靠公式，不需要用户参加。</figcaption>
+  </figure>
+</section>
+
+<section class="part">
+  <div class="part-no">PART 02</div>
+  <h2>启发式评价，对照十条准则逐条查</h2>
+  <p>专家拿到一份准则表，对照界面一条一条看，哪里违背了这条，就记下来，并写下建议怎么改。十条准则是从已经发现过的大量可用性问题里提炼出来的。</p>
+  <p>下面每条准则都配了课上的一个例子。点开看看。</p>
+
+  <figure class="fig" data-visual-type="逐条点选" data-visual-relation="十条准则各对应一种常见的界面问题，每条配课上的例子" data-visual-source="课上逐条讲的十条准则和对应例子">
+    <div class="fig-title">十条准则，点一条看例子</div>
+    <div class="hgrid" id="heur"></div>
+    <div class="detail" id="heurDetail" aria-live="polite"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" id="heurNext">看下一条</button>
+      <button class="btn" id="heurReset">回到开始</button>
+    </div>
+    <figcaption>例子是课上讲的，不是完整的界面检查表。</figcaption>
+  </figure>
+
+  <p>一个专家通常一到两个小时完成独立评价。课上的说法是，五个专家大约能找出七到八成这类问题。请到十五个，比例涨不了多少，费用却翻倍，所以五个左右就够了。</p>
+
+  <figure class="fig" data-visual-type="分步流程" data-visual-relation="专家评价按四步走，说明目标、各自评价、集中讨论、排优先级" data-visual-source="开始阶段、独立评价、集中讨论、评估重要性">
+    <div class="fig-title">专家评价的四步</div>
+    <div class="steps">
+      <div class="step"><div class="n">01</div><div class="t"><i data-lucide="flag"></i> 开始</div><p class="d">先说明要评什么，给每位专家任务和用户身份。</p></div>
+      <div class="step"><div class="n">02</div><div class="t"><i data-lucide="users"></i> 独立评价</div><p class="d">专家各自看一遍，再逐条对照准则记录。</p></div>
+      <div class="step"><div class="n">03</div><div class="t"><i data-lucide="message-circle"></i> 集中讨论</div><p class="d">意见有重复也有出入，坐下来合并。</p></div>
+      <div class="step"><div class="n">04</div><div class="t"><i data-lucide="list-ordered"></i> 排优先级</div><p class="d">常用功能的问题先改；致命的问题必须先改。</p></div>
+    </div>
+  </figure>
+
+  <p>专家也有局限。没有真实用户在场，关键场景里的问题容易漏掉；专家自己的偏见，也只能靠用户测试来修正。</p>
+
+  <div class="note">
+    <h3><i data-lucide="lightbulb"></i>补充 · 十条准则的英文名</h3>
+    <p>课上的准则表用的是英文原名，对照英文文献时可以用，</p>
+    <ol>
+      <li>Visibility of system status</li>
+      <li>Match between system and the real world</li>
+      <li>User control and freedom</li>
+      <li>Consistency and standards</li>
+      <li>Error prevention</li>
+      <li>Recognition rather than recall</li>
+      <li>Flexibility and efficiency of use</li>
+      <li>Aesthetic and minimalist design</li>
+      <li>Help users recognize, diagnose, and recover from errors</li>
+      <li>Help and documentation</li>
+    </ol>
+  </div>
+</section>
+
+<section class="part">
+  <div class="part-no">PART 03</div>
+  <h2>认知走查，站在第一次用的新手身上走</h2>
+  <p>认知走查关心的是易学性，一个新手第一次拿到产品，能不能顺着做下去。设计师先给出原型，并说明使用场景和用户是谁，比如年龄、电脑水平、用过什么软件。专家以这个用户的身份，一个界面一个界面地过。</p>
+  <p>每看到一个界面，专家问自己四个问题。只要有一个答案是 No，这一步的设计就要改。</p>
+
+  <figure class="fig" data-visual-type="四问判定" data-visual-relation="每个界面过四个问题，任一为 No 就要改设计" data-visual-source="课上的四个问题（英文原文）；场景是画 UML 类图">
+    <div class="fig-title">用 UML 任务走一遍，画 student 类和两个子类</div>
+    <div class="scene">场景，新手要画一个 UML 类图，上面是 student 类，下面连着 math major 和 CS major 两个子类。课上的例子里，专家在界面上找了很久，才在下拉菜单里发现 UML 的图形。</div>
+    <div class="wq" id="wq"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" id="wqReset">回到开始</button>
+    </div>
+    <div id="wqVerdict" class="verdict" aria-live="polite"></div>
+    <figcaption>四个问题的英文原文来自课上；“选 No”是为了看设计要改在哪一步，不代表真实测试结果。</figcaption>
+  </figure>
+
+  <div class="quote">只要有一个问题的答案是 No，这个设计就需要做一定的修改。<span class="who">课上的结论</span></div>
+
+  <p>多源走查是认知走查的一个变种。除了专家，评价团队里还会加入设计师或其他角色。大家先各自独立看，最后再开会讨论，得出一个结论。</p>
+</section>
+
+<section class="part">
+  <div class="part-no">PART 04</div>
+  <h2>预测模型，不找人，先算时间</h2>
+  <p>GOMS 把一个任务拆开来看，目标（Goal）、操作（Operator）、方法（Method）和选择规则（Selection rules）。KLM 是 GOMS 里最常用的一种，只看键盘和鼠标的具体操作。每个操作都有一个估计时间，把一串操作的时间加起来，就是专家不出错时要花的时间。</p>
+  <p>课上的例子是试卷袋的保密号。先在录入界面输入保密号，之后每录完一个分数就按回车或 Tab，所有分数录完再保存。只算保密号这一段，得到约 7.55 秒。</p>
+  <p>算的时候，要把每一步的思考时间 M 先全部加上，再删掉不需要的。</p>
+
+  <figure class="fig" data-visual-type="分步演示" data-visual-relation="K 之前的思考时间 M 在鼠标已经定位好之后可以删掉，操作串变短" data-visual-source="把鼠标移到保密号，点一下，再按键；例子中 PMK 换成 PK">
+    <div class="fig-title">移到保密号上点一下，加完 M，再删掉多余的 M</div>
+    <div class="tokens" id="tokens"></div>
+    <div class="legend">K 按键，P 指向并点击，虚线框是思考时间 M。</div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn on" id="tkBtn">按规则删 M</button>
+      <button class="btn" id="tkReset">回到开始</button>
+    </div>
+    <ul class="rules">
+      <li><i data-lucide="keyboard"></i><span>每次按键 K 之前，先想一想要不要按，所以先加一个 M。</span></li>
+      <li><i data-lucide="mouse-pointer"></i><span>选命令的 P 之前加 M；选参数的 P 之前不加。</span></li>
+      <li><i data-lucide="undo-2"></i><span>前一步能完全预料后一步时，M 可以删掉。鼠标已经移到位置上，点击前不用再想，M 就删掉。</span></li>
+    </ul>
+    <figcaption>删掉的 M 用淡出和划线表示，只是这一个例子，不是全部规则。</figcaption>
+  </figure>
+
+  <div class="note">
+    <h3><i data-lucide="lightbulb"></i>补充 · KLM 的几个操作符</h3>
+    <p>标准 KLM 的操作符含义如下。课上的秒数转写听写不稳，具体数值以课件或教材为准。</p>
+    <ul>
+      <li><strong>K</strong>，按一下键盘按键或点一下按钮</li>
+      <li><strong>P</strong>，用鼠标把光标指向目标</li>
+      <li><strong>H</strong>，把手放回键盘或鼠标上（就位）</li>
+      <li><strong>M</strong>，心理准备和思考</li>
+      <li><strong>R</strong>，系统的响应时间</li>
+    </ul>
+  </div>
+
+  <details>
+    <summary>自测，保密号从 6 位改成 10 位，时间怎么变？</summary>
+    <p>保密号仍然是一个认知单元，只保留第一个 M，其余的 M 照样删掉，所以 M 的规则不变。变化的只有 K，多出来的 4 次按键各加一个按键时间，总时间变长。改的是按键数，不是思考次数。</p>
+  </details>
+</section>
+
+<section class="part">
+  <div class="part-no">PART 05</div>
+  <h2>Fitts 定律，离得远、目标小，就点得慢</h2>
+  <p>Fitts 定律预测的是把光标移到一个目标上、并点中它所需的时间。距离越远，时间越长；目标越大，时间越短。课上用它判断按钮能不能做得太小，尤其是在移动设备上。</p>
+
+  <div class="formula">$$T = a + b\log\left(\frac{D}{S}+1\right)$$</div>
+  <p class="muted">其中 D 是光标到目标的距离，S 是目标的大小，a、b 是靠实验测出来的经验常数。</p>
+
+  <figure class="fig" data-visual-type="滑块示意" data-visual-relation="距离 D 越大、目标 S 越小，log 项越大，点击时间越长" data-visual-source="公式里 D 是距离，S 是目标大小（转写中写作 vis）">
+    <div class="fig-title">拖动 D 和 S，看时间项怎么变</div>
+    <div class="ctrl">
+      <label><span>距离 D</span><span id="dVal">6</span></label>
+      <input type="range" id="dRange" min="1" max="10" value="6">
+      <label><span>目标大小 S</span><span id="sVal">2</span></label>
+      <input type="range" id="sRange" min="1" max="10" value="2">
+    </div>
+    <div class="bars">
+      <div class="bar-row"><span>当前设计</span><div class="track"><div class="fill" id="fillNow"></div></div><span class="val" id="valNow"></span></div>
+      <div class="bar-row"><span>S 翻倍</span><div class="track"><div class="fill main" id="fillBig"></div></div><span class="val" id="valBig"></span></div>
+    </div>
+    <div class="row" style="margin-top:12px"><button class="btn" id="fitsReset">回到开始</button></div>
+    <figcaption>示意图，b 取 1，只为看趋势，不代表真实的时间（秒）。</figcaption>
+  </figure>
+
+  <div class="note">
+    <h3><i data-lucide="lightbulb"></i>补充 · 示意中的 b 和 a</h3>
+    <p>真实的 a 和 b 要靠实验测。这里让 b 等于 1、a 等于 0，只用来比较“距离大一倍”和“目标大一倍”哪个影响更大。</p>
+  </div>
+
+  <p>再看两个界面。苹果的菜单栏贴着屏幕顶边，鼠标快速冲上去，就算冲过头也还停在菜单栏的范围里，等于上方的面积无限大。Windows 的菜单字在窗口里，目标小，要精确地对准。</p>
+
+  <figure class="fig" data-visual-type="布局对照" data-visual-relation="图标紧挨左边缘、点击区扩到空白处后，靠近的方向没有边界，点击更快" data-visual-source="课上的练习，16 个图标，大小不能变，阵列不能离开左边缘">
+    <div class="fig-title">16 个图标，大小不变，阵列贴左边</div>
+    <div class="row" style="margin-bottom:10px">
+      <button class="btn on" id="lay1">原来的布局</button>
+      <button class="btn" id="lay2">点击区扩到空白处</button>
+    </div>
+    <svg id="iconSvg" viewBox="0 0 320 272" width="100%" role="img" aria-label="16 个图标的两种布局"></svg>
+    <figcaption>左图，图标之间有空白，点不到。右图，每个图标的点击区扩展到自己的格子，鼠标往左冲过头也还在可点的区域里。</figcaption>
+  </figure>
+
+  <div class="pair">
+    <div class="card">
+      <h3><i data-lucide="check"></i>右键菜单的好处</h3>
+      <p>光标不用移动，距离近似为零，按下就出现。Fitts 的角度看，它最快。</p>
+    </div>
+    <div class="card">
+      <h3><i data-lucide="x"></i>右键菜单的代价</h3>
+      <p>功能藏在右键里，不按就看不到。不熟悉的用户根本不知道有这些功能。</p>
+    </div>
+  </div>
+
+  <details>
+    <summary>自测，把按钮从 10 像素放大到 20 像素，时间会减半吗？</summary>
+    <p>不会。S 翻倍后，D/S 变成原来的一半，但时间项是对数，不是正比。时间会变短，减少的幅度比翻倍要小。这也是为什么目标变大的收益会随着变大而递减。</p>
+  </details>
+</section>
+
+<section class="src">
+  <p><strong>来源</strong>，课堂转写 <code>wetype-notes/transcripts/12-以专家为主体的可用性评价方法.txt</code>。没有课件，全部内容来自转写。</p>
+  <p><strong>转写听写不稳、已按上下文改写的地方</strong>，GOMS 被听成 GMS 和 UMS，统一写作 GOMS；Fitts 的图标例子和两个软件名转写前后不一致，这里不写软件名；KLM 各操作的秒数转写里数字混乱，只保留 7.55 秒这一个结果。</p>
+  <p><strong>待回听</strong>，1995 年网站改版的公司名；“多加一个按钮，一年损失约 50 万美元”这个估算的出处；转写里提到的论文题目（转写中无法辨认）；五个专家发现 75%–80% 问题的图表。</p>
+</section>
+
+</main>
+
+<script>
+(function(){
+  function safe(fn){ try{ fn(); }catch(e){ /* keep page usable */ } }
+
+  // 1. heuristics
+  var heur = [
+    {t:'系统状态要看得见', en:'Visibility of system status', ex:'表单有一处没填对，提示用很小的字放在最上面，界面也没有回到那里。用户很难知道错在哪。应该把提示放在出错的地方，醒目一些；操作执行到哪一步，也要让人看得到。'},
+    {t:'用户的语言和现实惯例', en:'Match between system and the real world', ex:'垃圾桶图标一看就知道是删除，因为它像日常生活里的垃圾桶。给小朋友用的软件，就不要满屏术语。'},
+    {t:'用户有控制权和出口', en:'User control and freedom', ex:'误操作之后要有一个清楚标出来的出口，能取消刚才的操作。用户有了退路，才敢去试。'},
+    {t:'一致性和标准', en:'Consistency and standards', ex:'同一个概念不要一会儿叫 A、一会儿叫 B。页面之间的模式和视觉风格也要统一。'},
+    {t:'防止错误', en:'Error prevention', ex:'在可能出错的操作前问一句“你是不是确实要这么做？”。提前拦住，比事后恢复更好。'},
+    {t:'识别胜于回忆', en:'Recognition rather than recall', ex:'Excel 里输入函数名后，会显示它需要哪些参数、什么格式。用户认出来比回忆出来省力。'},
+    {t:'灵活和效率', en:'Flexibility and efficiency of use', ex:'给熟练的用户留快捷方式，让常做的事更快。新手可以不用，熟手不被拖慢。'},
+    {t:'美观简约', en:'Aesthetic and minimalist design', ex:'如无必要，勿增实体。多一个用不到的按钮，就是多一份负担，用户要花时间去看它、想它。'},
+    {t:'帮助用户识别、诊断、修复错误', en:'Help users recognize, diagnose, and recover from errors', ex:'不要只显示“API 404”。要说清出了什么问题，接下来怎么处理。'},
+    {t:'帮助和文档', en:'Help and documentation', ex:'帮助要容易搜到。用户不熟的时候，能很快找到答案，比一份厚手册有用。'}
+  ];
+  var cur = 0;
+  function showHeur(){
+    var box = document.getElementById('heurDetail');
+    var btns = document.querySelectorAll('#heur .btn');
+    btns.forEach(function(b,i){ b.classList.toggle('on', i===cur); });
+    box.innerHTML = '<strong>' + (cur+1) + '. ' + heur[cur].t + '</strong>' +
+      '<div class="en">' + heur[cur].en + '</div><p class="ex">' + heur[cur].ex + '</p>';
+  }
+  safe(function(){
+    var g = document.getElementById('heur');
+    heur.forEach(function(h,i){
+      var b = document.createElement('button');
+      b.className = 'btn'; b.type = 'button';
+      b.textContent = (i+1) + '  ' + h.t;
+      b.addEventListener('click', function(){ cur = i; showHeur(); });
+      g.appendChild(b);
+    });
+    showHeur();
+    document.getElementById('heurNext').addEventListener('click', function(){ cur = (cur+1) % heur.length; showHeur(); });
+    document.getElementById('heurReset').addEventListener('click', function(){ cur = 0; showHeur(); });
+  });
+
+  // 2. cognitive walkthrough
+  var qs = [
+    {q:'用户会想去做正确的那个操作吗？', en:'Will the user try to achieve the right result?'},
+    {q:'用户能找到这个操作吗？', en:'Will the user notice that the correct action is available?'},
+    {q:'用户能把这个操作和想要的结果对上吗？', en:'Will the user associate the action with the result?'},
+    {q:'操作做完，用户能看到离目标近了一步吗？', en:'After the action, will the user see progress toward the goal?'}
+  ];
+  var ans = [null,null,null,null];
+  function drawWq(){
+    var wq = document.getElementById('wq');
+    wq.innerHTML = '';
+    qs.forEach(function(item,i){
+      var row = document.createElement('div');
+      row.className = 'wq-row' + (ans[i]==='no' ? ' no' : (ans[i]==='yes' ? ' yes' : ''));
+      row.innerHTML = '<span class="btn" style="cursor:default;padding:4px 9px">' + (i+1) + '</span>' +
+        '<div><p class="q">' + item.q + '</p><p class="en">' + item.en + '</p></div>' +
+        '<div class="yn"><button class="btn' + (ans[i]==='yes'?' on':'') + '" data-i="' + i + '" data-v="yes">是</button>' +
+        '<button class="btn' + (ans[i]==='no'?' on':'') + '" data-i="' + i + '" data-v="no">否</button></div>';
+      wq.appendChild(row);
+    });
+    wq.querySelectorAll('button[data-i]').forEach(function(b){
+      b.addEventListener('click', function(){
+        var i = +b.getAttribute('data-i');
+        ans[i] = b.getAttribute('data-v');
+        drawWq();
+      });
+    });
+    var v = document.getElementById('wqVerdict');
+    var firstNo = ans.indexOf('no');
+    if (firstNo !== -1) {
+      v.className = 'verdict stop';
+      v.textContent = '第 ' + (firstNo+1) + ' 个问题是“否”，这一步的设计要改。';
+    } else if (ans.every(function(a){ return a === 'yes'; })) {
+      v.className = 'verdict ok';
+      v.textContent = '四个问题都是“是”，这个界面的易学性这一步过关。';
+    } else {
+      v.className = 'verdict';
+      v.textContent = '逐个回答四个问题。遇到第一个“否”就停下来改设计。';
+    }
+  }
+  safe(function(){
+    drawWq();
+    document.getElementById('wqReset').addEventListener('click', function(){
+      ans = [null,null,null,null]; drawWq();
+    });
+  });
+
+  // 3. GOMS tokens
+  var tkBase = [['M','M'],['P','P'],['M','M'],['K','K']];
+  var tkOn = true;
+  function drawTk(){
+    var el = document.getElementById('tokens');
+    el.innerHTML = '';
+    tkBase.forEach(function(t,i){
+      var s = document.createElement('span');
+      var removed = !tkOn && i === 2; // the M between P and K
+      s.className = 'tk ' + t[0] + (removed ? ' gone' : '');
+      s.textContent = t[1];
+      el.appendChild(s);
+    });
+    var btn = document.getElementById('tkBtn');
+    btn.textContent = tkOn ? '按规则删 M' : '重新加上 M';
+    btn.classList.toggle('on', tkOn);
+  }
+  safe(function(){
+    drawTk();
+    document.getElementById('tkBtn').addEventListener('click', function(){ tkOn = !tkOn; drawTk(); });
+    document.getElementById('tkReset').addEventListener('click', function(){ tkOn = true; drawTk(); });
+  });
+
+  // 4. Fitts slider
+  function fitsUpdate(){
+    var D = +document.getElementById('dRange').value;
+    var S = +document.getElementById('sRange').value;
+    document.getElementById('dVal').textContent = D;
+    document.getElementById('sVal').textContent = S;
+    var now = Math.log(D/S + 1);
+    var big = Math.log(D/(2*S) + 1);
+    var max = Math.log(10/1 + 1);
+    document.getElementById('fillNow').style.width = (now/max*100).toFixed(1) + '%';
+    document.getElementById('fillBig').style.width = (big/max*100).toFixed(1) + '%';
+    document.getElementById('valNow').textContent = now.toFixed(2);
+    document.getElementById('valBig').textContent = big.toFixed(2);
+  }
+  safe(function(){
+    document.getElementById('dRange').addEventListener('input', fitsUpdate);
+    document.getElementById('sRange').addEventListener('input', fitsUpdate);
+    document.getElementById('fitsReset').addEventListener('click', function(){
+      document.getElementById('dRange').value = 6;
+      document.getElementById('sRange').value = 2;
+      fitsUpdate();
+    });
+    fitsUpdate();
+  });
+
+  // 5. icon layouts
+  var NS = 'http://www.w3.org/2000/svg';
+  function drawIcons(mode){
+    var svg = document.getElementById('iconSvg');
+    svg.innerHTML = '';
+    var screen = document.createElementNS(NS,'rect');
+    screen.setAttribute('x',0); screen.setAttribute('y',0); screen.setAttribute('width',320); screen.setAttribute('height',268);
+    screen.setAttribute('fill','none'); screen.setAttribute('stroke','currentColor'); screen.setAttribute('stroke-opacity','0.35');
+    screen.setAttribute('rx',8);
+    svg.appendChild(screen);
+    var step = 60, cell = mode === 1 ? 52 : 60, pad = 0;
+    for (var r=0;r<4;r++){
+      for (var c=0;c<4;c++){
+        var x = pad + c*step, y = 20 + r*step;
+        var hit = document.createElementNS(NS,'rect');
+        hit.setAttribute('x',x); hit.setAttribute('y',y);
+        hit.setAttribute('width', mode===1 ? cell : 60);
+        hit.setAttribute('height', mode===1 ? cell : 60);
+        hit.setAttribute('rx',6);
+        if (mode === 1) {
+          hit.setAttribute('fill','none');
+          hit.setAttribute('stroke','var(--line)');
+          hit.setAttribute('stroke-dasharray','3 3');
+        } else {
+          hit.setAttribute('fill','var(--done-tint)');
+          hit.setAttribute('stroke','var(--done)');
+          hit.setAttribute('stroke-width','1');
+        }
+        svg.appendChild(hit);
+        var ic = document.createElementNS(NS,'rect');
+        var iw = 22;
+        ic.setAttribute('x', x + (cell-iw)/2); ic.setAttribute('y', y + (cell-iw)/2);
+        ic.setAttribute('width', iw); ic.setAttribute('height', iw); ic.setAttribute('rx', 5);
+        ic.setAttribute('fill', 'var(--main)');
+        svg.appendChild(ic);
+      }
+    }
+    var label = document.createElementNS(NS,'text');
+    label.setAttribute('x',8); label.setAttribute('y',262); label.setAttribute('font-size',12);
+    label.setAttribute('fill','var(--muted)');
+    label.textContent = mode===1 ? '空白处点不到，鼠标要精确对准小方块' : '鼠标冲过头也在格子里，左边缘外没有空白要对准';
+    svg.appendChild(label);
+  }
+  safe(function(){
+    drawIcons(1);
+    document.getElementById('lay1').addEventListener('click', function(){
+      document.getElementById('lay1').classList.add('on'); document.getElementById('lay2').classList.remove('on'); drawIcons(1);
+    });
+    document.getElementById('lay2').addEventListener('click', function(){
+      document.getElementById('lay2').classList.add('on'); document.getElementById('lay1').classList.remove('on'); drawIcons(2);
+    });
+  });
+
+  // icons
+  safe(function(){
+    window.addEventListener('load', function(){
+      if (window.lucide && lucide.createIcons) lucide.createIcons();
+    });
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- PLAN
+读者：缺课的同学最可能卡在“为什么每次取入度为 0 的点，取出来的顺序还是合法的”。
+核心：拓扑序 = 每次取一个入度为 0 的点；有环就排不出来；复杂度 O(|V|+|E|) 来自“每轮一个点、每条边一次”。
+例子：课上 8 个点的有向图（V1 到 V8），入度 V1=0, V2=2, V3=2, V4=1, V5=1, V6=3, V7=2, V8=2；环 V5→V6→V8→V5。
+颜色线索：转写开头讲的是网络里沿着边送流量，流 = 青绿色管道；配合色：候选紫、当前琥珀、淘汰/环砖红、已排青绿淡底。
+结构：PART 01 拓扑序是什么 / 02 每次取入度为 0 的点 / 03 有环排不出来 / 04 复杂度衡量什么 / 05 拓扑排序的工作量
+图：
+- [PART 01] 静态图 + 一个合法顺序的小条，看清箭头方向
+- [PART 02] 交互：点紫色的点排上，它指出的箭头划掉，被指的点入度减 1
+- [PART 03] 同一张交互图，开关 V8→V5，算法停在没有候选的状态
+- [PART 05] 两个滑块改 V、E，三段式的上界数字重算
+图标：PART 04 三件事用 check / layers / clock
+补充：每轮从头扫一遍的代价（补充卡，标明是补充）
+亮点：无
+标题装饰：无
+-->
+<title>拓扑排序与复杂度分析</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]})"></script>
+<script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+<style>
+:root {
+  --bg: #f6f9f8;
+  --card: #ffffff;
+  --fg: #1c2725;
+  --muted: #5d6b68;
+  --line: #d7e2df;
+  --acc: #0f7d6c;
+  --acc-soft: #dff2ed;
+  --cand: #6a52c4;
+  --cand-soft: #ebe6fa;
+  --now: #b97a12;
+  --now-soft: #fbf0d9;
+  --bad: #b5483c;
+  --bad-soft: #f8e4e1;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --gap: 16px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #101816;
+    --card: #162220;
+    --fg: #e3eeeb;
+    --muted: #9bb1aa;
+    --line: #2c3d39;
+    --acc: #5fd0b6;
+    --acc-soft: #1a3a34;
+    --cand: #a99af0;
+    --cand-soft: #2a2545;
+    --now: #e8b354;
+    --now-soft: #3a2f16;
+    --bad: #ef8a7e;
+    --bad-soft: #3d2320;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #101816;
+  --card: #162220;
+  --fg: #e3eeeb;
+  --muted: #9bb1aa;
+  --line: #2c3d39;
+  --acc: #5fd0b6;
+  --acc-soft: #1a3a34;
+  --cand: #a99af0;
+  --cand-soft: #2a2545;
+  --now: #e8b354;
+  --now-soft: #3a2f16;
+  --bad: #ef8a7e;
+  --bad-soft: #3d2320;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: "Google Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  font-size: 15px;
+  line-height: 1.75;
+  overflow-x: hidden;
+}
+main {
+  max-width: 660px;
+  margin: 0 auto;
+  padding: 48px 20px 80px;
+}
+.label { color: var(--acc); font-size: 13px; font-weight: 500; letter-spacing: .04em; }
+h1 { font-size: 27px; line-height: 1.35; font-weight: 700; margin: 8px 0 14px; }
+.lead { color: var(--muted); font-weight: 300; margin: 0 0 36px; }
+.part { margin: 64px 0 0; border-top: 1px solid var(--line); padding-top: 22px; }
+.part-no { font-size: 13px; font-weight: 600; color: var(--acc); font-variant-numeric: tabular-nums; }
+h2 { font-size: 19px; font-weight: 600; margin: 4px 0 12px; }
+p { margin: 0 0 12px; }
+.fig {
+  margin: 20px 0 22px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 18px 14px 14px;
+}
+.fig > svg { display: block; width: 100%; height: auto; max-width: 600px; margin: 0 auto; }
+.fig figcaption { color: var(--muted); font-size: 13px; font-weight: 300; margin-top: 10px; line-height: 1.6; }
+.fig .ctrl { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.btn {
+  font: inherit; font-size: 13px; color: var(--fg);
+  background: var(--card); border: 1px solid var(--line);
+  border-radius: 999px; padding: 6px 14px; cursor: pointer;
+}
+.btn:hover { border-color: var(--acc); }
+.btn.on { color: var(--bad); border-color: var(--bad); background: var(--bad-soft); }
+.status { font-size: 14px; margin: 12px 0 0; min-height: 1.6em; }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; font-size: 13px; }
+.chip { background: var(--acc-soft); color: var(--acc); border-radius: 999px; padding: 2px 10px; font-weight: 500; }
+.chip-arr { color: var(--muted); }
+.rowlist { list-style: none; padding: 0; margin: 14px 0 18px; }
+.rowlist li { display: grid; grid-template-columns: 24px 1fr; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.rowlist li:last-child { border-bottom: none; }
+.rowlist .lucide { color: var(--acc); margin-top: 3px; }
+.rowlist b { font-weight: 600; }
+.lucide { width: 16px; height: 16px; stroke-width: 2; flex: none; }
+.note {
+  margin: 20px 0;
+  border: 1px dashed var(--line);
+  background: var(--card);
+  border-radius: var(--r-md);
+  padding: 16px 18px;
+}
+.note-title { font-size: 14px; font-weight: 600; color: var(--muted); display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.note-title .lucide { color: var(--now); }
+.note p { font-size: 14px; margin-bottom: 0; }
+.check {
+  margin: 20px 0;
+  background: var(--now-soft);
+  border-radius: var(--r-md);
+  padding: 16px 18px;
+  font-size: 14px;
+}
+.check-title { font-weight: 600; display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.check-title .lucide { color: var(--now); }
+.check ol, .check ul { margin: 6px 0 0; padding-left: 20px; }
+.check li { margin-bottom: 4px; }
+details {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 12px 16px;
+  margin: 10px 0;
+}
+summary { cursor: pointer; font-weight: 500; }
+details p { margin: 10px 0 0; color: var(--muted); }
+.hint { color: var(--muted); font-size: 13px; font-weight: 300; }
+.sub-form { font-size: 14px; color: var(--muted); }
+.range-row { display: grid; grid-template-columns: 56px 1fr 44px; align-items: center; gap: 10px; font-size: 14px; margin: 8px 0; }
+.range-row output { text-align: right; font-variant-numeric: tabular-nums; color: var(--fg); }
+input[type=range] { width: 100%; accent-color: var(--acc); }
+.result { margin-top: 12px; display: grid; gap: 8px; font-size: 14px; }
+.result div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.result div span:last-child { font-variant-numeric: tabular-nums; font-weight: 600; }
+.sources { margin-top: 64px; border-top: 1px solid var(--line); padding-top: 18px; font-size: 13px; color: var(--muted); font-weight: 300; }
+.sources p { margin-bottom: 6px; }
+.sources ul { margin: 4px 0 0; padding-left: 20px; }
+.sources li { margin-bottom: 4px; }
+
+/* graph */
+.edge { stroke: var(--muted); stroke-width: 1.6; fill: none; }
+.edge.gone { stroke: var(--line); stroke-dasharray: 4 4; }
+.edge.bad { stroke: var(--bad); stroke-width: 2; stroke-dasharray: 6 4; }
+.node circle { fill: var(--card); stroke: var(--muted); stroke-width: 1.5; }
+.node text.nl { fill: var(--fg); font-size: 13px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+.node.cand { cursor: pointer; }
+.node.cand circle { fill: var(--cand-soft); stroke: var(--cand); stroke-width: 2.5; }
+.node.cand text.nl { fill: var(--cand); }
+.node.done circle { fill: var(--acc-soft); stroke: var(--acc); }
+.node.done text.nl { fill: var(--acc); }
+.node.stuck circle { stroke: var(--bad); stroke-dasharray: 4 3; }
+.node.stuck text.nl { fill: var(--bad); }
+.node.dim circle { opacity: .45; }
+.tag { font-size: 12px; fill: var(--muted); text-anchor: middle; }
+.tag.cand { fill: var(--cand); font-weight: 600; }
+.tag.done { fill: var(--acc); font-weight: 600; }
+.tag.bad { fill: var(--bad); font-weight: 600; }
+
+@media (max-width: 420px) {
+  main { padding: 36px 16px 64px; }
+  h1 { font-size: 24px; }
+}
+</style>
+</head>
+<body>
+<main>
+
+<div class="label">算法 · 图论 · 复杂度</div>
+<h1>拓扑排序怎么排，每次取哪个点，以及它要花多少时间</h1>
+<p class="lead">拓扑排序把有向图的点排成一列，每条箭头 u→v 都要求 u 排在 v 前面。这节课讲两件事。排的时候每一步怎么选，以及最坏情况下这个做法要做多少工作。</p>
+
+<section class="part">
+  <div class="part-no">01</div>
+  <h2>拓扑序是什么</h2>
+  <p>图里每条箭头 u→v 都要求 u 排在 v 前面。满足这个条件的一整列点，就是这张图的一个拓扑序。</p>
+  <figure class="fig"
+    data-visual-type="静态关系图"
+    data-visual-relation="每条箭头都从前指向后；下面一列是这张图的一个合法顺序"
+    data-visual-source="转写中的 8 个点与箭头关系（边由转写还原，待对板书）">
+    <svg id="fig-static" viewBox="0 -18 600 372" role="img" aria-label="8 个点的有向图"></svg>
+    <figcaption>图中 8 个点的一个合法顺序：V1, V4, V5, V2, V6, V8, V7, V3。每条箭头的起点都排在终点前面。</figcaption>
+  </figure>
+  <p>一个点能不能先排，只看有没有箭头指进来。指进来的箭头数叫入度。V1 没有箭头指进来，入度是 0。</p>
+</section>
+
+<section class="part">
+  <div class="part-no">02</div>
+  <h2>每次取一个入度为 0 的点</h2>
+  <p>入度为 0 的点前面没有还没排的点，可以直接接到序列末尾。排上之后，它指出去的箭头都划掉，被指的点入度各减 1。下一轮再找入度为 0 的点，直到所有点都排完。</p>
+  <figure class="fig"
+    data-visual-type="交互演示"
+    data-visual-relation="排上一个点，它的出边去掉，终点的入度减 1；入度为 0 的点才能排"
+    data-visual-source="转写：每次把入度为 0 的点从 A 移到 T，再更新它指向的点的入度">
+    <svg id="fig-kahn" viewBox="0 -18 600 372" role="img" aria-label="可交互的拓扑排序图"></svg>
+    <div class="ctrl">
+      <button class="btn" id="btn-cyc" type="button">加上 V8→V5，做一个环</button>
+      <button class="btn" id="btn-reset" type="button">回到开始</button>
+    </div>
+    <p class="status" id="status"></p>
+    <div class="chips" id="chips"></div>
+    <figcaption>紫色的点现在入度为 0，点一下把它排上。排上的点变成淡绿色，它出去的箭头变成虚线。入数字是当前还剩几条箭头指进来。</figcaption>
+  </figure>
+  <p>排上的点前面的箭头都已经处理过，所以序列里每条箭头都是从前指向后，这就是合法的理由。同一轮有好几个入度为 0 的点时，它们之间没有箭头，先排哪个都行。这也是一张图常常有多个拓扑序的原因。</p>
+</section>
+
+<section class="part">
+  <div class="part-no">03</div>
+  <h2>有环就排不出来</h2>
+  <p>拓扑序只对有向无环图有定义。在上面的图里点“加上 V8→V5”，V8 的箭头就指回了 V5。V5→V6→V8→V5 绕成一圈。V6 要在 V8 前，V8 要在 V5 前，V5 又要在 V6 前，三个点互相等着。</p>
+  <p>这时候剩下的点入度都不是 0，取不出下一个点。算法停在一个没有候选的状态，就说明图里有环。</p>
+</section>
+
+<section class="part">
+  <div class="part-no">04</div>
+  <h2>复杂度衡量什么</h2>
+  <p>复杂度衡量算法需要的资源，主要是内存和 CPU 时间。时间复杂度描述的是工作量随输入变大怎么涨，不是某台电脑跑了几秒。</p>
+  <p>分析一个程序要分清下面三件事。</p>
+  <ul class="rowlist">
+    <li><i data-lucide="check"></i><span><b>正确性</b>，先用测试确认程序做对了。它和复杂度是两回事。</span></li>
+    <li><i data-lucide="layers"></i><span><b>内存</b>，算法要占多少存储空间。</span></li>
+    <li><i data-lucide="clock"></i><span><b>时间</b>，算法要做多少步，要花多少 CPU 工作量。</span></li>
+  </ul>
+  <p>分析时不看具体用哪种语言，也不算循环、临时变量这些实现细节。这些开销每种语言都有，比起算法本身的工作量通常很小，所以先比较算法，再考虑实现。</p>
+  <p>复杂度通常按最坏情况来说。最坏情况下的工作量是个上界，实际运行可能更快，但不会更慢。</p>
+</section>
+
+<section class="part">
+  <div class="part-no">05</div>
+  <h2>拓扑排序的工作量</h2>
+  <p>写得巧妙的做法，是把当前入度为 0 的点记在一个队列里，每轮直接从队列取，不用每次去全图找。这样每个点只进队一次，每轮取出一个点，最坏情况下一共 $|V|$ 轮。</p>
+  <p>边呢？一条边只在它的起点被取出时处理一次，把终点的入度减 1。所以边的处理最多 $|E|$ 次。两部分加起来，最坏情况的工作量是 $O(|V|+|E|)$。</p>
+  <figure class="fig"
+    data-visual-type="数值示意"
+    data-visual-relation="点数 V 和边数 E 决定上界；每个点进一次队、每条边处理一次"
+    data-visual-source="转写：每个点最多一轮，每条边只在起点被取出时考虑一次">
+    <div class="range-row"><span>点数 V</span><input id="inV" type="range" min="1" max="20" value="8"><output id="outV">8</output></div>
+    <div class="range-row"><span>边数 E</span><input id="inE" type="range" min="0" max="40" value="13"><output id="outE">13</output></div>
+    <div class="result">
+      <div><span>取点的轮数（最多）</span><span id="rV">8</span></div>
+      <div><span>边的处理次数（最多）</span><span id="rE">13</span></div>
+      <div><span>合计（上界）</span><span id="rT">21</span></div>
+    </div>
+    <figcaption>默认是上面那张图：8 个点、13 条边。这只是把 V、E 代进上界公式，不是实际运行时间。</figcaption>
+  </figure>
+  <div class="note">
+    <div class="note-title"><i data-lucide="lightbulb"></i>补充 · 每轮都从头找会怎样</div>
+    <p>老师课上只说，要把入度为 0 的点记在队列里，这样每轮不用再去找。补充一个比较，如果每一轮都扫一遍全部点，|V| 轮就是 $|V|\times|V|$，量级是 $O(|V|^2)$。点一多，这比 $O(|V|+|E|)$ 慢得多。这里的比较是补充的，不是老师的原话。</p>
+  </div>
+
+  <h2 style="margin-top:28px;font-size:16px;">自测</h2>
+  <p class="hint">先猜再展开看答案。</p>
+  <details>
+    <summary>把图里加上 V8→V5 之后，还能排出拓扑序吗？</summary>
+    <p>不能。V5→V6→V8→V5 是一个环，三个点都在等别人先排，没有入度为 0 的点可取。</p>
+  </details>
+  <details>
+    <summary>同一轮有两个入度为 0 的点，先选哪个会让结果不合法吗？</summary>
+    <p>不会。它们之间没有箭头，两种顺序都是合法的拓扑序。</p>
+  </details>
+</section>
+
+<section class="sources">
+  <p>来源：课堂录音转写《13-拓扑排序与复杂度分析》，没有课件。</p>
+  <p>待核对或待回听：</p>
+  <ul>
+    <li>图中的箭头是按转写里的入度和“谁在谁前面”的口述还原的。V7 的入边、V3 与 V7 的先后、V6 与 V8 的关系转写里听不清，以板书为准。</li>
+    <li>转写开头关于最小费用流改进的一段听不清，没有收进这份笔记。</li>
+    <li>老师口述的第二、三轮候选点在转写里前后不一致，这里的顺序按还原的图重算。</li>
+  </ul>
+</section>
+
+</main>
+
+<script>
+(function () {
+  var R = 18;
+  var POS = {
+    1: [50, 170], 4: [160, 70], 5: [160, 250],
+    2: [290, 30], 6: [290, 190], 8: [290, 310],
+    7: [430, 250], 3: [520, 130]
+  };
+  var EDGES = [[1,2],[1,4],[1,5],[1,6],[4,2],[4,6],[5,6],[5,8],[6,8],[6,7],[8,7],[7,3],[2,3]];
+  var CYC = [8, 5];
+  var NODES = [1, 2, 3, 4, 5, 6, 7, 8];
+  var NS = "http://www.w3.org/2000/svg";
+
+  function segment(a, b, gap) {
+    var pa = POS[a], pb = POS[b];
+    var dx = pb[0] - pa[0], dy = pb[1] - pa[1];
+    var L = Math.sqrt(dx * dx + dy * dy);
+    var ux = dx / L, uy = dy / L;
+    return {
+      x1: pa[0] + R * ux, y1: pa[1] + R * uy,
+      x2: pb[0] - (R + gap) * ux, y2: pb[1] - (R + gap) * uy
+    };
+  }
+
+  function el(tag, attrs, parent) {
+    var n = document.createElementNS(NS, tag);
+    Object.keys(attrs).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+
+  function ensureDefs(svg) {
+    var defs = el("defs", {}, svg);
+    [["arr", "var(--muted)"], ["arrgone", "var(--line)"], ["arrbad", "var(--bad)"]].forEach(function (m) {
+      var mk = el("marker", { id: m[0] + svg.id, viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse" }, defs);
+      el("path", { d: "M0,0 L10,5 L0,10 z", fill: m[1] }, mk);
+    });
+  }
+
+  function draw(svg, state, interactive) {
+    svg.innerHTML = "";
+    ensureDefs(svg);
+    var edges = EDGES.slice();
+    if (state.cyc) edges.push(CYC);
+
+    function indeg(v) {
+      return edges.filter(function (e) { return e[1] === v && state.removed.indexOf(e[0]) < 0; }).length;
+    }
+    var cands = NODES.filter(function (v) { return state.removed.indexOf(v) < 0 && indeg(v) === 0; });
+    var remaining = NODES.filter(function (v) { return state.removed.indexOf(v) < 0; });
+    var stuck = interactive && cands.length === 0 && remaining.length > 0;
+
+    var gEdges = el("g", {}, svg);
+    edges.forEach(function (e) {
+      var u = e[0], w = e[1];
+      var isCyc = state.cyc && u === CYC[0] && w === CYC[1];
+      var gone = state.removed.indexOf(u) >= 0;
+      if (isCyc) {
+        var cls = "edge bad";
+        var p = el("path", { d: "M275 320 Q225 352 173 270", class: cls, "marker-end": "url(#arrbad" + svg.id + ")" }, gEdges);
+        return;
+      }
+      var s = segment(u, w, 6);
+      var cls2 = "edge" + (gone ? " gone" : "");
+      var mk = gone ? "arrgone" : "arr";
+      el("line", { x1: s.x1, y1: s.y1, x2: s.x2, y2: s.y2, class: cls2, "marker-end": "url(#" + mk + svg.id + ")" }, gEdges);
+    });
+
+    var gNodes = el("g", {}, svg);
+    NODES.forEach(function (v) {
+      var p = POS[v];
+      var done = state.removed.indexOf(v) >= 0;
+      var cand = interactive && !done && indeg(v) === 0;
+      var isStuck = stuck && !done;
+      var cls = "node" + (cand ? " cand" : "") + (done ? " done" : "") + (isStuck ? " stuck" : "");
+      var g = el("g", { class: cls, "data-v": v }, gNodes);
+      el("circle", { cx: p[0], cy: p[1], r: R }, g);
+      var t = el("text", { x: p[0], y: p[1], class: "nl" }, g);
+      t.textContent = "V" + v;
+      var tag = el("text", { x: p[0], y: p[1] - 27, class: "tag" + (cand ? " cand" : done ? " done" : isStuck ? " bad" : "") }, gNodes);
+      if (done) {
+        tag.textContent = "第 " + (state.order.indexOf(v) + 1) + " 个";
+      } else {
+        tag.textContent = "入 " + indeg(v);
+      }
+    });
+
+    if (interactive) {
+      gNodes.addEventListener("click", function (ev) {
+        var g = ev.target.closest ? ev.target.closest("g.node.cand") : null;
+        if (!g) return;
+        var v = parseInt(g.getAttribute("data-v"), 10);
+        state.removed.push(v);
+        state.order.push(v);
+        render();
+      });
+    }
+    return { cands: cands, remaining: remaining, stuck: stuck };
+  }
+
+  var st = { removed: [], order: [], cyc: false };
+  var svgKahn = document.getElementById("fig-kahn");
+  var statusEl = document.getElementById("status");
+  var chipsEl = document.getElementById("chips");
+  var btnCyc = document.getElementById("btn-cyc");
+
+  function render() {
+    var info = draw(svgKahn, st, true);
+    if (st.order.length === NODES.length) {
+      statusEl.textContent = "8 个点都排上了。这是一个合法的拓扑序。";
+    } else if (info.stuck) {
+      statusEl.textContent = "剩下的点入度都不是 0，排不下去，图里有环。";
+    } else if (st.order.length === 0) {
+      statusEl.textContent = "紫色的点入度为 0，点一下把它排到序列的第一位。";
+    } else {
+      statusEl.textContent = "继续点紫色的点，直到 8 个点都排上。";
+    }
+    chipsEl.innerHTML = "";
+    if (st.order.length === 0) {
+      var none = document.createElement("span");
+      none.className = "hint";
+      none.textContent = "序列还是空的";
+      chipsEl.appendChild(none);
+    }
+    st.order.forEach(function (v, i) {
+      if (i > 0) {
+        var a = document.createElement("span");
+        a.className = "chip-arr";
+        a.textContent = "→";
+        chipsEl.appendChild(a);
+      }
+      var c = document.createElement("span");
+      c.className = "chip";
+      c.textContent = "V" + v;
+      chipsEl.appendChild(c);
+    });
+    btnCyc.textContent = st.cyc ? "去掉 V8→V5" : "加上 V8→V5，做一个环";
+    btnCyc.classList.toggle("on", st.cyc);
+  }
+
+  document.getElementById("btn-reset").addEventListener("click", function () {
+    st.removed = []; st.order = []; render();
+  });
+  btnCyc.addEventListener("click", function () {
+    st.cyc = !st.cyc; st.removed = []; st.order = []; render();
+  });
+
+  // static figure: arrows only, plus the sample order marked on nodes
+  var fig = { removed: [], order: [], cyc: false };
+  draw(document.getElementById("fig-static"), fig, false);
+
+  render();
+
+  // complexity sliders
+  var inV = document.getElementById("inV"), inE = document.getElementById("inE");
+  function upd() {
+    var V = parseInt(inV.value, 10), E = parseInt(inE.value, 10);
+    document.getElementById("outV").textContent = V;
+    document.getElementById("outE").textContent = E;
+    document.getElementById("rV").textContent = V;
+    document.getElementById("rE").textContent = E;
+    document.getElementById("rT").textContent = V + E;
+  }
+  inV.addEventListener("input", upd);
+  inE.addEventListener("input", upd);
+  upd();
+
+  if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+})();
+</script>
+</body>
+</html>

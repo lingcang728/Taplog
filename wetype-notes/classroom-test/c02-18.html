@@ -1,0 +1,540 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- PLAN
+读者：缺课的同学最可能卡在“为什么数组下标是行、值是列”，以及“走不通为什么要回到上一行”。
+核心：N 皇后的解可以压成一个全排列；用逐行填加上剪枝和回溯，跳过必然走不通的分支。
+例子：课上的 4 皇后，棋盘上的 1234、3124、2413 三组排列，解 2413 与 3142。
+颜色线索：课上的中国象棋红方“帅”是朱砂色，棋盘是格子；主题色取朱砂。配合色：墨青表示正在展开的当前步骤，墨绿表示解，斜纹表示被攻击或剪掉。
+结构：01 皇后怎么攻击 / 02 数组代替矩阵 / 03 全排列 / 04 剪枝与回溯 / 05 冲突判断式子 / 06 递归模板
+图：
+- [01] 学生要同时记住哪些格子被攻击 -> 可点的 4×4 棋盘，被攻击的格子斜纹显示
+- [02] 矩阵与数组的空间对比 -> 左右并排，矩阵 16 格只有 4 格是 1，数组 4 格
+- [03] 排列的冲突 -> 三张小棋盘，冲突的一对用底色标出
+- [04] 剪枝的过程 -> 棋盘加排列树的逐步回放，默认停在第一步
+- [05] 同列与斜线 -> 点一格，同列、行减列、行加列的格子一起标出
+图标：列表三个关键词用 list-checks、shield、flag；补充卡 lightbulb；考核块 clipboard-list
+补充：斜线式子的代数推导；递归模板是按口述整理的示意
+亮点：无
+标题装饰：4×4 格子加四个皇后位置，取自本题棋盘
+-->
+<title>N 皇后，从穷举到剪枝回溯</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@300;400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]})"></script>
+<style>
+:root{
+  --bg:#f6f7f5; --ink:#1f2629; --muted:#66727a; --line:#d9dfe2; --pale:#eef2f1;
+  --sq-lt:#ffffff; --sq-dk:#e3eae9;
+  --accent:#b1402c; --accent-pale:#f6e3dd;
+  --current:#2a6a70; --current-pale:#dcecec;
+  --solution:#3b6b38; --solution-pale:#e2eedf;
+  --hatch:#8d989e; --radius:12px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#14191b; --ink:#e4e9eb; --muted:#97a3aa; --line:#2d363a; --pale:#1c2427;
+    --sq-lt:#1f282b; --sq-dk:#192124;
+    --accent:#e27a62; --accent-pale:#3a2521;
+    --current:#6cb6bc; --current-pale:#1b3336;
+    --solution:#8fca85; --solution-pale:#1f2f1d;
+    --hatch:#5f6b72;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#14191b; --ink:#e4e9eb; --muted:#97a3aa; --line:#2d363a; --pale:#1c2427;
+  --sq-lt:#1f282b; --sq-dk:#192124;
+  --accent:#e27a62; --accent-pale:#3a2521;
+  --current:#6cb6bc; --current-pale:#1b3336;
+  --solution:#8fca85; --solution-pale:#1f2f1d;
+  --hatch:#5f6b72;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Google Sans","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;-webkit-font-smoothing:antialiased}
+.page{max-width:680px;margin:0 auto;padding:44px 16px 96px}
+.hd{position:relative;padding-bottom:8px}
+.eyebrow{font-size:13px;color:var(--muted);letter-spacing:.04em;margin:0}
+h1{font-size:28px;line-height:1.35;font-weight:700;margin:10px 0 14px;max-width:62%}
+.lead{font-size:15px;line-height:1.75;font-weight:300;color:var(--muted);margin:0;max-width:62%}
+.deco{position:absolute;right:0;top:0;width:36%;height:auto;color:var(--accent);opacity:.22;pointer-events:none}
+.part{margin-top:64px}
+.part-hd{display:flex;align-items:baseline;gap:12px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:18px}
+.num{font-size:14px;font-weight:600;color:var(--accent);font-variant-numeric:tabular-nums}
+h2{font-size:19px;font-weight:600;margin:0;line-height:1.4}
+p{margin:0 0 14px;font-size:15px;line-height:1.75}
+.fig{margin:26px 0;padding:20px 16px;background:var(--pale);border:1px solid var(--line);border-radius:var(--radius)}
+.fig figcaption{font-size:13px;line-height:1.6;font-weight:300;color:var(--muted);margin-top:12px}
+.board{display:grid;grid-template-columns:repeat(4,var(--cell,56px));border:1px solid var(--line);width:max-content;margin:0 auto}
+.cell{width:var(--cell,56px);height:var(--cell,56px);display:flex;flex-direction:column;align-items:center;justify-content:center;border:0;margin:0;padding:0;font:inherit;font-size:11px;line-height:1.3;color:var(--ink);background-color:var(--sq-lt);text-align:center}
+.cell.dk{background-color:var(--sq-dk)}
+button.cell{cursor:pointer}
+button.cell:focus-visible,.btn:focus-visible{outline:2px solid var(--current);outline-offset:2px}
+.cell.att{background-image:repeating-linear-gradient(135deg,transparent 0 6px,var(--hatch) 6px 7px)}
+.cell.bad{background-image:repeating-linear-gradient(45deg,transparent 0 5px,var(--accent) 5px 6px)}
+.qq{font-size:20px;font-weight:700;line-height:1;color:var(--accent)}
+.cell.sol .qq{color:var(--solution)}
+.cell.pair{background-color:var(--accent-pale)}
+.cell.hl-d{background-color:var(--current-pale)}
+.cell.hl-s{background-color:var(--accent-pale)}
+.cell.sel{outline:2px solid var(--current);outline-offset:-2px}
+.cell.try{font-size:20px;color:var(--accent);line-height:1}
+.cell small{font-size:11px;color:var(--muted);line-height:1.3}
+.zero{font-size:14px;color:var(--muted)}
+.board.mini{--cell:34px}
+.board.mini .cell{font-size:10px}
+.minis{display:flex;gap:22px;flex-wrap:wrap;justify-content:center}
+.mini{text-align:center}
+.cap{font-size:13px;color:var(--muted);margin:10px 0 0;line-height:1.5}
+.cmp{display:flex;gap:28px;flex-wrap:wrap;justify-content:space-around;align-items:flex-start}
+.cmp>div{text-align:center}
+.arr{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
+.ac{display:flex;flex-direction:column;align-items:center;gap:6px}
+.ai{font-size:12px;color:var(--muted)}
+.av{width:52px;height:52px;border:1px solid var(--line);background:var(--sq-lt);display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;color:var(--accent)}
+.row-btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:16px}
+.btn{font:inherit;font-size:13px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 14px;cursor:pointer}
+.btn:disabled{opacity:.45;cursor:default}
+.status{font-size:14px;line-height:1.65;min-height:3.3em;margin:14px 0 0}
+.prog{font-size:12px;color:var(--muted);margin:2px 0 0}
+.fig4{display:grid;grid-template-columns:auto minmax(0,1fr);gap:22px;align-items:start}
+.fig4 .side{min-width:0}
+.tree{list-style:none;margin:0;padding:0;max-height:340px;overflow-y:auto;font-size:13px;line-height:1.5;background:var(--sq-lt);border:1px solid var(--line);border-radius:8px;padding:6px}
+.tree li{padding:3px 8px;border-radius:6px;color:var(--ink)}
+.tree li.s-todo{color:var(--muted);opacity:.45}
+.tree li.s-pruned{color:var(--muted)}
+.tree li.s-done{color:var(--ink)}
+.tree li.s-open{color:var(--current);font-weight:600}
+.tree li.s-sol{color:var(--solution);font-weight:600}
+.tree li.cur{background:var(--current-pale)}
+.tag{display:inline-block;font-size:11px;font-weight:400;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 5px;margin-left:4px;line-height:1.5}
+.formula{margin:20px 0;padding:14px 8px;text-align:center;overflow-x:auto}
+.supp,.exam,.src{border-radius:var(--radius);padding:16px 18px;margin:24px 0;font-size:14px;line-height:1.75}
+.supp{border:1px dashed var(--muted);background:var(--pale)}
+.exam{background:var(--accent-pale)}
+.src{background:var(--pale);font-size:13px;color:var(--muted)}
+.src p{font-size:13px;color:var(--muted);margin:0 0 8px}
+.src ol{margin:0;padding-left:20px}
+.src li{margin-bottom:6px;line-height:1.65}
+.supp-hd,.exam-hd{display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:8px;font-size:15px}
+.supp p,.exam p{font-size:14px;line-height:1.75}
+.supp p:last-child,.exam p:last-child{margin-bottom:0}
+.quote{margin:24px 0;padding:16px 20px;background:var(--pale);border-radius:var(--radius);font-size:15px;line-height:1.75}
+.quote p{margin:0}
+.kw{display:flex;gap:12px;align-items:flex-start;margin:0 0 12px;font-size:15px;line-height:1.7}
+.kw .lucide{margin-top:4px;color:var(--accent)}
+pre{background:var(--pale);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin:18px 0;overflow:hidden}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;line-height:1.7;white-space:pre-wrap;word-break:break-all;color:var(--ink)}
+details.self{margin:24px 0;padding:14px 18px;border:1px solid var(--line);border-radius:var(--radius);font-size:15px;line-height:1.7}
+details.self summary{cursor:pointer;font-weight:600}
+details.self p{margin:12px 0 0;font-size:14px}
+.lucide{width:16px;height:16px;stroke-width:2;flex:none}
+@media (max-width:520px){
+  h1{font-size:24px;max-width:none}
+  .lead{max-width:none}
+  .deco{display:none}
+  .fig4{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<main class="page">
+
+<header class="hd">
+  <svg class="deco" viewBox="0 0 160 160" aria-hidden="true">
+    <path d="M16 16H144V144H16Z M48 16V144M80 16V144M112 16V144M16 48H144M16 80H144M16 112H144" fill="none" stroke="currentColor" stroke-width="2"/>
+    <circle cx="64" cy="32" r="7" fill="currentColor"/>
+    <circle cx="128" cy="64" r="7" fill="currentColor"/>
+    <circle cx="32" cy="96" r="7" fill="currentColor"/>
+    <circle cx="96" cy="128" r="7" fill="currentColor"/>
+  </svg>
+  <p class="eyebrow">算法 · 回溯</p>
+  <h1>N 皇后，从穷举到剪枝回溯</h1>
+  <p class="lead">八皇后问题来自国际象棋，要在棋盘上摆下互不攻击的皇后。这节课从最笨的穷举开始，先把解压缩成一个数组，再用剪枝和回溯跳过一定走不通的分支。</p>
+</header>
+
+<section class="part">
+  <div class="part-hd"><span class="num">01</span><h2>皇后怎么互相攻击</h2></div>
+  <p>皇后（Queen）是国际象棋里战力最强的棋子，能沿横、竖、斜三个方向走任意格。所以同一行、同一列、同一条斜线上的两个皇后会互相攻击。</p>
+  <p>课上先用 4×4 的棋盘，要摆下 4 个 Q，让它们两两不攻击。下面的棋盘开始时已经放了两个皇后，可以点空格再放，也可以点 Q 拿掉。</p>
+  <figure class="fig" data-visual-type="可点击的棋盘" data-visual-relation="每放一个皇后，它的行、列和斜线上的空格都不能再放" data-visual-source="在一个 4×4 的格子里面，我们要摆下 4 个 Queen">
+    <div class="board" id="board1" role="group" aria-label="4 乘 4 棋盘"></div>
+    <div class="row-btns"><button class="btn" id="reset1" type="button">回到开始</button></div>
+    <p class="status" id="status1" aria-live="polite"></p>
+    <figcaption>斜纹格子是被已放的皇后攻击的位置。朱红斜纹表示两个皇后互相攻击。</figcaption>
+  </figure>
+  <p>每放一个皇后，它覆盖的行、列和斜线上的空格，就都不能再放了。</p>
+</section>
+
+<section class="part">
+  <div class="part-hd"><span class="num">02</span><h2>用一个数组代替矩阵</h2></div>
+  <p>输入只有一个数 N。输出是一张棋盘，最直观的办法是用 N×N 的矩阵，有皇后的格子记 1，没有的记 0。</p>
+  <p>这样很浪费。8×8 的矩阵一共 64 格，只有 8 格是 1，其余 56 格全是 0。空间大部分花在了 0 上。</p>
+  <figure class="fig" data-visual-type="左右对照" data-visual-relation="矩阵要存 N 的平方个格子，数组只存 N 个值" data-visual-source="一共 16 个位置里只有 4 个位置是 1">
+    <div class="cmp">
+      <div>
+        <div class="board" id="board2" role="group" aria-label="矩阵表示"></div>
+        <p class="cap">矩阵：4×4 共 16 格，只有 4 格是 1</p>
+      </div>
+      <div>
+        <div class="arr">
+          <div class="ac"><span class="ai">第 1 行</span><span class="av">2</span></div>
+          <div class="ac"><span class="ai">第 2 行</span><span class="av">4</span></div>
+          <div class="ac"><span class="ai">第 3 行</span><span class="av">1</span></div>
+          <div class="ac"><span class="ai">第 4 行</span><span class="av">3</span></div>
+        </div>
+        <p class="cap">数组：下标是行，值是列</p>
+      </div>
+    </div>
+    <figcaption>数组的四个值 2、4、1、3 分别是第 1 到第 4 行的皇后所在的列。</figcaption>
+  </figure>
+  <p>换成数组，下标表示第几行，里面的值表示这一行的皇后放在第几列。2、4、1、3 就是第 1 行第 2 列、第 2 行第 4 列、第 3 行第 1 列、第 4 行第 3 列的四个皇后。</p>
+  <p>数组有两个好处。一是空间小。二是每一行只有一个皇后，数组里的列号就不会重复，穷举起来更方便。</p>
+  <p>课上顺带把图的表示也比了一次。邻接矩阵判断两个点之间有没有边只要常数时间，但要占 V 的平方的空间；邻接链表省空间，最坏要扫完一整条链。道理和这里一样，矩阵把没有的边也存了下来。</p>
+</section>
+
+<section class="part">
+  <div class="part-hd"><span class="num">03</span><h2>数组的规律是一个全排列</h2></div>
+  <p>数组的每个值都在 1 到 4 之间。每一列最多一个皇后，而 4 个值又必须各用一次，所以数组就是 1、2、3、4 的一个排列。N 等于 4 时，排列一共有 4! = 24 种。</p>
+  <p>排列不等于解。下面三个都是排列，对照着看哪里互相攻击。</p>
+  <figure class="fig" data-visual-type="对照小图" data-visual-relation="同一类排列，有的互相攻击，有的不攻击" data-visual-source="对于四皇后问题，我们只需要生成 1、2、3、4 的全排列">
+    <div class="minis">
+      <div class="mini"><div class="board mini" id="m1" role="img" aria-label="1234 的棋盘"></div><p class="cap">1234 有冲突</p></div>
+      <div class="mini"><div class="board mini" id="m2" role="img" aria-label="3124 的棋盘"></div><p class="cap">3124 有冲突</p></div>
+      <div class="mini"><div class="board mini" id="m3" role="img" aria-label="2413 的棋盘"></div><p class="cap">2413 没有冲突</p></div>
+    </div>
+    <figcaption>有底色的两个格子是互相攻击的那一对。1234 的四个皇后全在一条对角线上；3124 的第 2 行和第 3 行斜线相连；2413 检查下来互不攻击。</figcaption>
+  </figure>
+  <p>最直接的穷举，就是生成全部排列，再逐个检查。N 等于 8 时要看 8! = 40320 种排列，N 再大就不行了。</p>
+  <p>全排列的生成在递归那一节讲过。ABC 的全排列，等于 A 开头加上 BC 的全排列，B 开头加上 AC 的全排列，C 开头加上 AB 的全排列。这个递归模式可以直接用在皇后问题上。</p>
+</section>
+
+<section class="part">
+  <div class="part-hd"><span class="num">04</span><h2>剪枝让走不通的整枝不看</h2></div>
+  <p>全排列是一个数一个数往里填的，所以可以边填边检查。第 1 行放 1，第 2 行放 2，两个皇后在同一条斜线上，那么以 1、2 开头的所有排列都不用再生成，这一枝直接剪掉。这就叫剪枝。</p>
+  <p>把所有填法画成一棵树，第一层选第 1 行放哪一列，第二层选第 2 行，以此类推。能往下走的节点继续展开，冲突的节点剪掉。</p>
+  <figure class="fig" data-visual-type="分步演示" data-visual-relation="剪掉冲突的枝，走不通就回溯到上一行换候选" data-visual-source="我们就以这个树为例，在这棵树上展开这个节点之后，我们发现这个节点是不符合要求的">
+    <div class="fig4">
+      <div class="side"><div class="board" id="board4" role="img" aria-label="当前摆放的皇后"></div></div>
+      <div class="side"><ul class="tree" id="tree4" aria-label="排列树"></ul></div>
+    </div>
+    <div class="row-btns">
+      <button class="btn" id="next4" type="button">下一步</button>
+      <button class="btn" id="auto4" type="button">自动播放</button>
+      <button class="btn" id="reset4" type="button">回到开始</button>
+    </div>
+    <p class="status" id="msg4" aria-live="polite"></p>
+    <p class="prog" id="prog4"></p>
+    <figcaption>左边是当前摆着的皇后，带 × 的格子是正在检查、被剪掉的位置。右边是排列树，灰色的节点还没走到。</figcaption>
+  </figure>
+  <p>走不通就回溯，退回上一行，换下一个候选再试。把 1 开头的分支全部走完，都没有解，于是换成 2 开头。课上说，回溯要做的事，就是把上面的那一行重新来一次。</p>
+  <p>这棵树按深度优先（DFS）一支一支地走，剪掉的枝不展开，比把全部排列生成一遍快得多。按同样的规则继续往下，还会找到第二个解 3142。</p>
+  <details class="self">
+    <summary>自测：第 1 行放 1，第 2 行的候选从 4 改成 2，会冲突吗？</summary>
+    <p>会。(1, 1) 和 (2, 2) 的行差与列差都是 1，在同一条斜线上。</p>
+  </details>
+</section>
+
+<section class="part">
+  <div class="part-hd"><span class="num">05</span><h2>冲突判断，用式子代替眼睛</h2></div>
+  <p>前面是用眼睛看哪两个皇后冲突。写程序时要把它变成式子。设第 i 行的皇后在第 X_i 列，第 j 行的皇后在第 X_j 列。</p>
+  <p>两个皇后不冲突，要同时满足下面几条。行一定不同，因为每一行只放一个皇后，循环里天然成立。列不能相同，斜线也不能相同。</p>
+  <div class="formula">$$X_i \neq X_j,\qquad i - X_i \neq j - X_j,\qquad i + X_i \neq j + X_j$$</div>
+  <p>同一条斜线上的格子，要么行减列相同，要么行加列相同。下面的棋盘每格的小字写着这两个值，点一格就能看它的同列和两条斜线。</p>
+  <figure class="fig" data-visual-type="可点击的棋盘" data-visual-relation="同一条斜线上的格子，行减列或行加列相同" data-visual-source="i 减掉 Xi 和 j 减掉 Xj 应该要怎么样">
+    <div class="board" id="board5" role="group" aria-label="判断斜线的棋盘"></div>
+    <p class="status" id="status5" aria-live="polite"></p>
+    <figcaption>每格的小字是行减列（差）和行加列（和）。同列用斜纹标出，同一条斜线用底色标出。</figcaption>
+  </figure>
+  <div class="supp">
+    <div class="supp-hd"><i data-lucide="lightbulb"></i><span>补充 · 为什么是行减列和行加列</span></div>
+    <p>两个格子在同一条斜线上，行走的步数和列走的步数相等，所以行的差与列的差绝对值相等。把绝对值拆开，就是上面两个式子，即 i − X_i = j − X_j，或者 i + X_i = j + X_j。课上只说了结论，这段推导是补充的。</p>
+  </div>
+  <p>检查一个新皇后时，只和前面已经放好的行比，最多比 N − 1 次。每次比较只做一次减法和一次比较，所以检查一个位置的代价是 O(N)。</p>
+</section>
+
+<section class="part">
+  <div class="part-hd"><span class="num">06</span><h2>写成递归模板</h2></div>
+  <p>剩下的就是把“依次填，不行就撤回”写成递归。课上让大家先独立写一遍，只要把过程说清楚，语法可以不管。下面这段是按课上的口述整理的示意，不是老师写的版本。</p>
+  <pre><code>def place(row):
+    if row &gt; N:               # 前 N 行都放好了
+        return True
+    for col in range(1, N + 1):
+        if check(row, col):   # 和前面的皇后都不冲突
+            put(row, col)
+            if place(row + 1):
+                return True
+            remove(row, col)  # 回溯：把这一行的皇后拿掉
+    return False              # 这一行每一列都走不通</code></pre>
+  <p>最后那个 return False 的含义是这一行所有列都试过、都走不通，本层返回失败，让上一层去换候选。remove 那一步就是回溯，把刚放的皇后拿掉，让下一个候选有机会。</p>
+  <p>这个模板可以套到其他回溯题上，只要找出三件事。</p>
+  <div class="kw"><i data-lucide="list-checks"></i><div>备选项（choice）是第 row 行能放的列，这里是 1 到 N。</div></div>
+  <div class="kw"><i data-lucide="shield"></i><div>约束（constraint）是不和前面的皇后冲突，也就是 check 函数。</div></div>
+  <div class="kw"><i data-lucide="flag"></i><div>目标（goal）是放满 N 行，row 超过 N 就找到了一个解。</div></div>
+  <div class="exam">
+    <div class="exam-hd"><i data-lucide="clipboard-list"></i><span>考核</span></div>
+    <p>期中考试的话，课上说这道题会考，形式是程序填空，把回溯的部分补全。考试范围以课程通知为准，这里只记课上的说法。</p>
+    <p>外教课的期末考试是英文的，内容和我们不同，课上提到他会多讲一点贪心和动态规划，这是转述，待核对。外教课好像每年都考图的矩阵和链表表示，这也是推测。</p>
+  </div>
+</section>
+
+<section class="src">
+  <p>来源：课堂转写《18-N 皇后：从穷举到剪枝回溯》，没有课件。</p>
+  <p>待回听：</p>
+  <ol>
+    <li>转写里有几处听写错误，正文已按上下文改成皇后、queen 和列号。</li>
+    <li>课上口头说终止条件是 row 大于等于 4，正文写成 row &gt; N，因为四行放完后 row 会变成 5。回听时核对。</li>
+    <li>转写里出现的“贝舍曲线”和 1848 年的年份没有写进正文，核对后再补。</li>
+  </ol>
+</section>
+
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+<script>
+(function(){
+  'use strict';
+  var N = 4;
+
+  function attacks(p, q){
+    if (p[0] === q[0] && p[1] === q[1]) return false;
+    return p[0] === q[0] || p[1] === q[1] || Math.abs(p[0] - q[0]) === Math.abs(p[1] - q[1]);
+  }
+  function has(list, r, c){
+    for (var i = 0; i < list.length; i++) if (list[i][0] === r && list[i][1] === c) return true;
+    return false;
+  }
+  function drawBoard(el, spec, tag){
+    el.innerHTML = '';
+    for (var r = 1; r <= N; r++){
+      for (var c = 1; c <= N; c++){
+        var s = spec(r, c) || {};
+        var b = document.createElement(tag);
+        if (tag === 'button'){
+          b.type = 'button';
+          b.setAttribute('aria-label', '第' + r + '行第' + c + '列' + (s.label ? '，' + s.label : ''));
+        }
+        b.className = 'cell ' + ((r + c) % 2 ? 'dk' : 'lt') + (s.cls ? ' ' + s.cls : '');
+        b.setAttribute('data-r', r);
+        b.setAttribute('data-c', c);
+        b.innerHTML = s.html || '';
+        el.appendChild(b);
+      }
+    }
+  }
+  function cellOf(e){
+    var t = e.target.closest ? e.target.closest('.cell') : null;
+    if (!t) return null;
+    return [parseInt(t.getAttribute('data-r'), 10), parseInt(t.getAttribute('data-c'), 10)];
+  }
+
+  /* ---------- Figure 1: free placement ---------- */
+  var board1 = document.getElementById('board1');
+  var status1 = document.getElementById('status1');
+  var q1 = [[1, 2], [2, 4]];
+
+  function render1(){
+    var attackedBy = function(r, c){ return q1.some(function(o){ return attacks(o, [r, c]); }); };
+    drawBoard(board1, function(r, c){
+      var q = has(q1, r, c);
+      var bad = q && attackedBy(r, c);
+      var att = !q && attackedBy(r, c);
+      return {
+        cls: (q ? 'q' : '') + (bad ? ' bad' : '') + (att ? ' att' : ''),
+        html: q ? '<span class="qq">Q</span>' : '',
+        label: q ? '皇后' : (att ? '被攻击' : '空格')
+      };
+    }, 'button');
+    var free = 0;
+    for (var r = 1; r <= N; r++) for (var c = 1; c <= N; c++){
+      if (!has(q1, r, c) && !attackedBy(r, c)) free++;
+    }
+    var conflicts = q1.filter(function(p){
+      return q1.some(function(o){ return attacks(o, p); });
+    }).length;
+    var msg;
+    if (conflicts) msg = '有 ' + conflicts + ' 个皇后互相攻击，拿掉或挪开其中一个。';
+    else if (q1.length === N) msg = N + ' 个皇后互不攻击，这就是一种摆法。';
+    else if (free === 0) msg = '已放 ' + q1.length + ' 个，已经没有能放的空格了。';
+    else msg = '已放 ' + q1.length + ' 个，还能放的空格有 ' + free + ' 个。';
+    status1.textContent = msg;
+  }
+  board1.addEventListener('click', function(e){
+    var rc = cellOf(e);
+    if (!rc) return;
+    var idx = -1;
+    for (var i = 0; i < q1.length; i++) if (q1[i][0] === rc[0] && q1[i][1] === rc[1]) idx = i;
+    if (idx >= 0) q1.splice(idx, 1); else q1.push(rc);
+    render1();
+  });
+  document.getElementById('reset1').addEventListener('click', function(){
+    q1 = [[1, 2], [2, 4]];
+    render1();
+  });
+
+  /* ---------- Figure 2: matrix (static) ---------- */
+  var Q2 = [[1, 2], [2, 4], [3, 1], [4, 3]];
+  drawBoard(document.getElementById('board2'), function(r, c){
+    var q = has(Q2, r, c);
+    return { cls: q ? 'q' : '', html: q ? '<span class="qq">1</span>' : '<span class="zero">0</span>' };
+  }, 'div');
+
+  /* ---------- Figure 3: three permutations (static) ---------- */
+  function mini(id, queens, pair){
+    drawBoard(document.getElementById(id), function(r, c){
+      var q = has(queens, r, c);
+      var inPair = pair && has(pair, r, c);
+      return {
+        cls: (q ? 'q' : '') + (inPair ? ' pair' : ''),
+        html: q ? '<span class="qq">Q</span>' : ''
+      };
+    }, 'div');
+  }
+  mini('m1', [[1, 1], [2, 2], [3, 3], [4, 4]], [[1, 1], [2, 2]]);
+  mini('m2', [[1, 3], [2, 1], [3, 2], [4, 4]], [[2, 1], [3, 2]]);
+  mini('m3', [[1, 2], [2, 4], [3, 1], [4, 3]], null);
+
+  /* ---------- Figure 4: pruned DFS replay ---------- */
+  var nodes = [], events = [], used = [], path = [];
+  function conflictRow(row, v){
+    for (var i = 0; i < path.length; i++){
+      var r = i + 1, cc = path[i];
+      if (cc === v || Math.abs(r - row) === Math.abs(cc - v)) return r;
+    }
+    return 0;
+  }
+  function dfs(row){
+    for (var v = 1; v <= N; v++){
+      if (used[v]) continue;
+      var node = { id: nodes.length, row: row, val: v };
+      nodes.push(node);
+      var hit = conflictRow(row, v);
+      if (hit){
+        events.push({ node: node, kind: 'prune',
+          msg: '第 ' + row + ' 行放 ' + v + '，和第 ' + hit + ' 行的皇后在同一条斜线上，这一枝剪掉，下面不再展开。' });
+        continue;
+      }
+      var isSol = (row === N);
+      var full = path.concat([v]).join('');
+      events.push({ node: node, kind: 'place', sol: isSol,
+        msg: isSol
+          ? '第 ' + row + ' 行放 ' + v + '，四行都放好了，找到一个解：' + full + '。'
+          : '第 ' + row + ' 行放 ' + v + '，和前面都不冲突，接着放第 ' + (row + 1) + ' 行。' });
+      if (!isSol){
+        used[v] = true; path.push(v);
+        dfs(row + 1);
+        path.pop(); used[v] = false;
+      }
+      var backMsg;
+      if (isSol) backMsg = '这个解记下了，回溯到第 ' + (row - 1) + ' 行，换下一个。';
+      else if (row === 1) backMsg = '第 1 行的 ' + v + ' 下面的分支都试完了，换下一个开头。';
+      else backMsg = '第 ' + row + ' 行的 ' + v + ' 下面都试完了，回溯到第 ' + (row - 1) + ' 行，换下一个。';
+      events.push({ node: node, kind: 'back', msg: backMsg });
+    }
+  }
+  dfs(1);
+
+  var totalSol = events.filter(function(e){ return e.kind === 'place' && e.sol; }).length;
+  var k = 0, timer = null;
+  var tree4 = document.getElementById('tree4');
+  var board4 = document.getElementById('board4');
+  var msg4 = document.getElementById('msg4');
+  var prog4 = document.getElementById('prog4');
+  var next4 = document.getElementById('next4');
+  var auto4 = document.getElementById('auto4');
+
+  function render4(){
+    var ev = events[k];
+    var st = nodes.map(function(){ return 'todo'; });
+    var stack = [], pruned = 0;
+    for (var i = 0; i <= k; i++){
+      var e = events[i], id = e.node.id;
+      if (e.kind === 'prune'){ st[id] = 'pruned'; pruned++; }
+      else if (e.kind === 'place'){ st[id] = e.sol ? 'sol' : 'open'; stack.push(e.node); }
+      else { if (st[id] !== 'sol') st[id] = 'done'; stack.pop(); }
+    }
+    var TAG = { todo: '', pruned: '剪掉', open: '展开中', done: '已试完', sol: '解' };
+    tree4.innerHTML = nodes.map(function(n){
+      var s = st[n.id];
+      return '<li class="s-' + s + (ev.node === n ? ' cur' : '') + '" style="padding-left:' + ((n.row - 1) * 20 + 8) + 'px">' +
+        '第 ' + n.row + ' 行 放 ' + n.val + (TAG[s] ? ' <span class="tag">' + TAG[s] + '</span>' : '') + '</li>';
+    }).join('');
+    var cur = tree4.querySelector('.cur');
+    if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest' });
+
+    var attempt = ev.kind === 'prune' ? [ev.node.row, ev.node.val] : null;
+    drawBoard(board4, function(r, c){
+      var qn = null;
+      for (var j = 0; j < stack.length; j++) if (stack[j].row === r && stack[j].val === c) qn = stack[j];
+      if (qn) return { cls: 'q' + (st[qn.id] === 'sol' ? ' sol' : ''), html: '<span class="qq">Q</span>' };
+      if (attempt && attempt[0] === r && attempt[1] === c) return { cls: 'try', html: '<span class="try">×</span>' };
+      return {};
+    }, 'div');
+
+    var text = ev.msg;
+    if (k === events.length - 1) text += ' 全部走完，共找到 ' + totalSol + ' 个解。';
+    msg4.textContent = text;
+    prog4.textContent = '第 ' + (k + 1) + ' 步，共 ' + events.length + ' 步；已剪掉 ' + pruned + ' 枝。';
+    next4.disabled = k >= events.length - 1;
+  }
+  function stop4(){
+    if (timer){ clearInterval(timer); timer = null; }
+    auto4.textContent = '自动播放';
+  }
+  next4.addEventListener('click', function(){
+    if (k < events.length - 1){ k++; render4(); } else stop4();
+  });
+  auto4.addEventListener('click', function(){
+    if (timer){ stop4(); return; }
+    if (k >= events.length - 1) k = 0;
+    auto4.textContent = '暂停';
+    timer = setInterval(function(){
+      if (k >= events.length - 1){ stop4(); return; }
+      k++; render4();
+    }, 900);
+  });
+  document.getElementById('reset4').addEventListener('click', function(){
+    stop4(); k = 0; render4();
+  });
+
+  /* ---------- Figure 5: same column and diagonals ---------- */
+  var board5 = document.getElementById('board5');
+  var status5 = document.getElementById('status5');
+  var sel = [2, 3];
+
+  function render5(){
+    drawBoard(board5, function(r, c){
+      var d = r - c, s = r + c;
+      var cls = '';
+      if (sel){
+        var sd = sel[0] - sel[1], ss = sel[0] + sel[1];
+        if (r === sel[0] && c === sel[1]) cls = 'sel';
+        else {
+          if (d === sd) cls += ' hl-d';
+          if (s === ss) cls += ' hl-s';
+          if (c === sel[1]) cls += ' att';
+        }
+      }
+      return { cls: cls.trim(), html: '<small>差 ' + d + '</small><small>和 ' + s + '</small>', label: '行减列 ' + d + '，行加列 ' + s };
+    }, 'button');
+    if (sel){
+      status5.textContent = '选中第 ' + sel[0] + ' 行第 ' + sel[1] + ' 列：行减列是 ' + (sel[0] - sel[1]) + '，行加列是 ' + (sel[0] + sel[1]) + '。同一条斜线上的格子，行减列或行加列与它相同。';
+    }
+  }
+  board5.addEventListener('click', function(e){
+    var rc = cellOf(e);
+    if (!rc) return;
+    sel = rc;
+    render5();
+  });
+
+  render1();
+  render4();
+  render5();
+  if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+})();
+</script>
+</body>
+</html>

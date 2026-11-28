@@ -1,0 +1,764 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>N 皇后，从穷举到剪枝回溯</title>
+<meta name="description" content="课堂讲解笔记：N 皇后从穷举、全排列、剪枝到回溯的推导与图解。">
+<!-- PLAN
+读者：缺课的同学最可能卡在两步：一是“为什么能用排列来穷举”，二是剪枝之后“回溯到底回到哪一行、换什么”。
+核心：(1) 皇后的冲突规则；(2) 数组表示 -> 答案是 1..N 的排列，穷举范围缩到 N!；(3) 逐行填，冲突就剪，不行就回溯。
+例子：老师的 4×4 棋盘；排列 1234、3124、2413；数组 [2,4,1,3]；4 皇后的排列树（行 1 放 1 整枝剪掉，解 2413、3142）。
+颜色线索：棋盘与棋子（4×4 格子、Queen，中国象棋木质棋盘）-> 主题色赭石棕；配合色：当前（墨蓝）、已放且可行（绿）、冲突（斜纹）、剪掉或无解（灰、虚线）。
+结构：PART 01 题目 / 02 表示 / 03 穷举全排列 / 04 剪枝 / 05 回溯 / 06 考核与自测
+图：
+- [PART 01] 摆 Queen 时哪些格子被挡住 -> 可点击的 4×4 棋盘，被挡格子斜纹显示。
+- [PART 02] 矩阵大部分是 0，数组只存“行 -> 列” -> 矩阵与数组左右对照。
+- [PART 02] 图的两种存法的优劣互换 -> 对照卡。
+- [PART 03] 同一组排列的三种结果（1234 冲突、3124 冲突、2413 解）-> 三张小棋盘。
+- [PART 04] 逐行填的排列树，哪些枝被剪 -> 嵌套列表树，点节点看理由。
+- [PART 05] 回溯的三个关键字（备选项、约束、目标）-> 三张并排卡。
+图标：PART 05 三关键字用 list-checks、shield、check；考核块用 clipboard-list；补充卡用 lightbulb。
+补充：冲突判断的式子；示意代码（标明是示意）；4 皇后 2 个解、8 皇后 92 个解（标明课上没讲）。
+亮点：可点击棋盘，边放边看冲突；排列树上点节点看为什么剪。
+标题装饰：无，标题区不需要装饰。
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]})"></script>
+<style>
+:root {
+  --bg: #F6F6F4;
+  --surface: #FFFFFF;
+  --ink: #23252A;
+  --muted: #6C7077;
+  --line: #E2E3E0;
+  --theme: #9C5A36;
+  --theme-soft: #F4EAE3;
+  --theme-line: #E3C9B6;
+  --cur: #2F5D8A;
+  --cur-soft: #E4ECF5;
+  --done: #3B7A57;
+  --done-soft: #E3F1E8;
+  --out: #8A8D93;
+  --out-soft: #EFF0F1;
+  --sq-a: #FFFFFF;
+  --sq-b: #EEEDE9;
+  --hatch: rgba(138, 141, 147, 0.38);
+  --radius: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1B1C1F;
+    --surface: #222429;
+    --ink: #E7E7E9;
+    --muted: #9EA1A7;
+    --line: #35373C;
+    --theme: #D9A07C;
+    --theme-soft: #33281F;
+    --theme-line: #5A4638;
+    --cur: #86AED6;
+    --cur-soft: #1E2A37;
+    --done: #7FC79F;
+    --done-soft: #1E3027;
+    --out: #7B7E84;
+    --out-soft: #2A2C31;
+    --sq-a: #272A2F;
+    --sq-b: #1F2125;
+    --hatch: rgba(160, 163, 169, 0.42);
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #1B1C1F;
+  --surface: #222429;
+  --ink: #E7E7E9;
+  --muted: #9EA1A7;
+  --line: #35373C;
+  --theme: #D9A07C;
+  --theme-soft: #33281F;
+  --theme-line: #5A4638;
+  --cur: #86AED6;
+  --cur-soft: #1E2A37;
+  --done: #7FC79F;
+  --done-soft: #1E3027;
+  --out: #7B7E84;
+  --out-soft: #2A2C31;
+  --sq-a: #272A2F;
+  --sq-b: #1F2125;
+  --hatch: rgba(160, 163, 169, 0.42);
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Google Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  font-size: 15px;
+  line-height: 1.75;
+}
+main { max-width: 640px; margin: 0 auto; padding: 48px 16px 96px; }
+.eyebrow { font-size: 13px; color: var(--theme); font-weight: 500; letter-spacing: 0.04em; }
+h1 { font-size: 28px; line-height: 1.3; font-weight: 700; margin: 8px 0 14px; }
+.lead { color: var(--muted); font-weight: 300; margin: 0; }
+.part { margin-top: 64px; padding-top: 22px; border-top: 1px solid var(--line); }
+.part-no { font-size: 13px; color: var(--theme); font-weight: 600; letter-spacing: 0.08em; }
+h2 { font-size: 19px; line-height: 1.4; font-weight: 600; margin: 6px 0 14px; }
+h3 { font-size: 16px; font-weight: 600; margin: 28px 0 8px; }
+p { margin: 0 0 14px; }
+code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+
+.fig {
+  margin: 22px 0;
+  padding: 18px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.fig-title { font-size: 13px; color: var(--muted); font-weight: 500; margin: 0 0 12px; }
+.fig figcaption { font-size: 13px; line-height: 1.6; color: var(--muted); font-weight: 300; margin-top: 12px; }
+
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+@media (max-width: 520px) {
+  .two, .three { grid-template-columns: 1fr; }
+}
+.box {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px;
+  background: var(--bg);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.box h4 { margin: 0 0 6px; font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.box h4 i, .box h4 svg { width: 18px; height: 18px; color: var(--theme); flex: none; }
+.box p { margin: 0; font-size: 14px; }
+.box p + p { margin-top: 6px; }
+
+/* board */
+.board {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  max-width: 300px;
+  margin: 0 auto;
+  border: 1px solid var(--line);
+}
+.board button {
+  aspect-ratio: 1 / 1;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  background: var(--sq-a);
+  color: var(--done);
+  font: 600 20px/1 "Google Sans", sans-serif;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.board button.alt { background-color: var(--sq-b); }
+.board button.att {
+  background-image: repeating-linear-gradient(45deg, transparent 0 6px, var(--hatch) 6px 8px);
+}
+.board button.bad {
+  color: var(--theme);
+  background-color: var(--theme-soft);
+  background-image: repeating-linear-gradient(45deg, transparent 0 6px, var(--theme-line) 6px 8px);
+}
+.board button:focus-visible { outline: 2px solid var(--cur); outline-offset: -2px; }
+.ctrl { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
+.status { font-size: 13px; color: var(--muted); margin: 0; min-height: 1.6em; }
+.btn {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.btn:hover { border-color: var(--theme); }
+.btn:focus-visible { outline: 2px solid var(--cur); outline-offset: 2px; }
+
+/* mini boards */
+.minis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+@media (max-width: 520px) { .minis { grid-template-columns: 1fr; } }
+.mini-wrap { text-align: center; }
+.mini-wrap .cap { font-size: 13px; color: var(--ink); font-weight: 500; margin: 8px 0 2px; }
+.mini-wrap .note { font-size: 12px; color: var(--muted); line-height: 1.5; margin: 0; }
+.mini {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  width: 128px;
+  margin: 0 auto;
+  border: 1px solid var(--line);
+}
+.mini .cell {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 600 14px/1 "Google Sans", sans-serif;
+  color: var(--done);
+  background: var(--sq-a);
+}
+.mini .cell.alt { background: var(--sq-b); }
+.mini .cell.bad {
+  color: var(--theme);
+  background-color: var(--theme-soft);
+  background-image: repeating-linear-gradient(45deg, transparent 0 5px, var(--theme-line) 5px 7px);
+}
+
+/* matrix and array */
+.mtx { border-collapse: collapse; margin: 0 auto; font-size: 14px; }
+.mtx td { width: 34px; height: 34px; text-align: center; color: var(--muted); border: 1px solid var(--line); padding: 0; }
+.mtx td.one { color: var(--done); font-weight: 700; background: var(--done-soft); }
+.mtx caption { caption-side: top; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+.arr { display: flex; gap: 8px; justify-content: center; margin: 8px 0 0; }
+.arr div { width: 52px; text-align: center; }
+.arr .idx { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.arr .val {
+  height: 44px; line-height: 44px; font-size: 18px; font-weight: 700;
+  color: var(--done); background: var(--done-soft); border-radius: 8px;
+}
+.arr-cap { font-size: 13px; color: var(--muted); text-align: center; margin: 0 0 8px; }
+
+/* table in card */
+.cmp { width: 100%; border-collapse: collapse; font-size: 14px; }
+.cmp th, .cmp td { border-bottom: 1px solid var(--line); padding: 8px 6px; text-align: left; vertical-align: top; }
+.cmp th { font-weight: 600; color: var(--muted); font-size: 13px; }
+.cmp th:first-child, .cmp td:first-child { width: 30%; color: var(--muted); }
+
+/* tree */
+.tree, .tree ul { list-style: none; margin: 0; padding: 0 0 0 20px; }
+.tree { padding-left: 0; }
+.tree li { margin: 4px 0; }
+.node {
+  font: inherit;
+  font-size: 14px;
+  display: inline-block;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+.node:hover { border-color: var(--theme); }
+.node:focus-visible { outline: 2px solid var(--cur); outline-offset: 2px; }
+.node.pr { border-style: dashed; color: var(--muted); background: var(--out-soft); }
+.node.sol { color: var(--done); border-color: var(--done); background: var(--done-soft); font-weight: 600; }
+.node.on { border-color: var(--cur); background: var(--cur-soft); color: var(--ink); }
+.tree-note {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--cur-soft);
+  font-size: 14px;
+  min-height: 3em;
+}
+.tree-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+.legend { font-size: 12px; color: var(--muted); margin: 0; }
+
+/* flow cards */
+.icon-row { display: flex; align-items: center; gap: 6px; }
+
+/* blocks */
+.supp {
+  margin: 22px 0;
+  padding: 14px 16px;
+  border: 1px dashed var(--theme-line);
+  background: var(--theme-soft);
+  border-radius: var(--radius);
+}
+.supp-title { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--theme); margin: 0 0 8px; }
+.supp-title i, .supp-title svg { width: 18px; height: 18px; flex: none; }
+.supp p { font-size: 14px; }
+.supp pre {
+  margin: 10px 0 4px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-x: auto;
+}
+.supp .tag { font-size: 12px; color: var(--muted); margin: 0; }
+
+.exam {
+  margin: 22px 0;
+  padding: 16px 18px;
+  border-radius: var(--radius);
+  background: var(--theme-soft);
+  border: 1px solid var(--theme-line);
+}
+.exam-title { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; margin: 0 0 8px; color: var(--theme); }
+.exam-title i, .exam-title svg { width: 18px; height: 18px; flex: none; }
+.exam ul { margin: 0; padding-left: 18px; font-size: 14px; }
+.exam li { margin: 6px 0; }
+
+details {
+  margin: 14px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+details summary { cursor: pointer; font-weight: 600; font-size: 15px; }
+details[open] summary { margin-bottom: 8px; }
+details p { font-size: 14px; }
+
+.eq { margin: 14px 0; overflow-x: auto; }
+.src { margin-top: 56px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); line-height: 1.7; }
+.src p { margin: 0 0 6px; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div class="eyebrow">算法 · 回溯</div>
+  <h1>N 皇后，从穷举到剪枝回溯</h1>
+  <p class="lead">在 N×N 的棋盘上摆 N 个皇后，谁也不能“吃到”谁。这一节先用最笨的穷举，再一步步砍掉不用看的分支，最后得到回溯的写法。</p>
+</header>
+
+<section class="part" id="part1">
+  <div class="part-no">PART 01</div>
+  <h2>先摆一摆，看皇后能吃哪些格子</h2>
+  <p>皇后（Queen）在国际象棋里战力最强，横、竖、斜线上的格子都能吃。题目要求在棋盘上摆 N 个皇后，任意两个都不能在同一行、同一列，也不能在同一条斜线上。</p>
+  <p>课上先用 4×4 的棋盘。放下一个皇后，它的横线、竖线和两条斜线都被挡住；剩下的格子里再放，很快就没有位置了。下面的棋盘可以自己点一点。</p>
+
+  <figure class="fig"
+    data-visual-type="交互棋盘"
+    data-visual-relation="摆皇后时，同一行、同一列、同一条斜线上的格子都被挡住；两个皇后互相挡住时，两个都标成斜纹"
+    data-visual-source="横的、竖的、斜的都划掉；4×4 摆下 4 个">
+    <p class="fig-title">4×4 棋盘，点格子放皇后</p>
+    <div class="board" id="board" role="grid" aria-label="4 乘 4 棋盘"></div>
+    <div class="ctrl">
+      <p class="status" id="board-status" aria-live="polite"></p>
+      <button class="btn" id="board-reset" type="button">回到开始</button>
+    </div>
+    <figcaption>斜纹的空格子表示被已放的皇后挡住。斜纹的 Q 表示它和另一个皇后冲突。</figcaption>
+  </figure>
+
+  <p>4×4 能摆下 4 个，题目有解。8×8 手算已经很费劲，所以下面找一个能让机器来做的办法。</p>
+</section>
+
+<section class="part" id="part2">
+  <div class="part-no">PART 02</div>
+  <h2>输出怎么存，数组比矩阵省</h2>
+  <p>输入只要一个数 N，输出是一张摆好的棋盘。如果用 N×N 的矩阵来存，4×4 里只有 4 个格子是 1，其余 12 个都是 0；8×8 的 64 格里只有 8 个 1，大部分空间都花在存 0 上。</p>
+
+  <figure class="fig"
+    data-visual-type="对照"
+    data-visual-relation="矩阵里大部分格子是 0；数组用下标表示行、用值表示列，只存 N 个数"
+    data-visual-source="一个 4×4 矩阵只有 4 个 1，换成 [2, 4, 1, 3]">
+    <p class="fig-title">同一个解，两种写法</p>
+    <div class="two">
+      <div class="box">
+        <h4><i data-lucide="grid-3x3"></i>矩阵</h4>
+        <table class="mtx" aria-label="4×4 矩阵，1 表示放了皇后">
+          <tbody>
+            <tr><td>0</td><td class="one">1</td><td>0</td><td>0</td></tr>
+            <tr><td>0</td><td>0</td><td>0</td><td class="one">1</td></tr>
+            <tr><td class="one">1</td><td>0</td><td>0</td><td>0</td></tr>
+            <tr><td>0</td><td>0</td><td class="one">1</td><td>0</td></tr>
+          </tbody>
+        </table>
+        <p style="margin-top:8px;">16 个格子，只有 4 个是 1。</p>
+      </div>
+      <div class="box">
+        <h4><i data-lucide="list-checks"></i>数组</h4>
+        <div class="arr" aria-label="数组，下标是行，值是列">
+          <div><div class="idx">行 1</div><div class="val">2</div></div>
+          <div><div class="idx">行 2</div><div class="val">4</div></div>
+          <div><div class="idx">行 3</div><div class="val">1</div></div>
+          <div><div class="idx">行 4</div><div class="val">3</div></div>
+        </div>
+        <p style="margin-top:12px;">只有 4 个数。下标是行，值是列。</p>
+      </div>
+    </div>
+    <figcaption>数组 [2, 4, 1, 3] 的意思是第 1 行放在第 2 列，第 2 行在第 4 列，第 3 行在第 1 列，第 4 行在第 3 列。</figcaption>
+  </figure>
+
+  <p>每一行只能有一个皇后，所以数组长度就是 N。每一列也只能有一个皇后，所以数组里的值正好是 1 到 N 各用一次。也就是说，数组是 1 到 N 的一个排列。</p>
+  
+  <aside class="supp">
+    <div class="supp-title"><i data-lucide="lightbulb"></i>补充 · 图的两种存法（课上顺带复习）</div>
+    <p>课上用一个 3 个节点的有向图比较矩阵和链表。两种存法的优劣正好互换，见下表。</p>
+    <table class="cmp" style="margin-top:8px;">
+      <tbody>
+        <tr><th></th><th>邻接矩阵</th><th>邻接表（链表）</th></tr>
+        <tr><td>查 A 和 C 之间有没有边</td><td>直接看第 A 行第 C 列，常数时间</td><td>找到 A 的链表，最坏要顺着链走完，课上记作 O(V)</td></tr>
+        <tr><td>空间</td><td>V²，没有边的格子也占位置</td><td>只存有边的部分，课上记作 O(V)</td></tr>
+      </tbody>
+    </table>
+    <p class="tag" style="margin-top:8px;">注意，严格的邻接表空间是 O(V+E)，边多时要把边数算进去。课上举的例子边少，所以写成 O(V)。</p>
+  </aside>
+</section>
+
+<section class="part" id="part3">
+  <div class="part-no">PART 03</div>
+  <h2>先穷举，生成全部排列再一个个验算</h2>
+  <p>既然答案一定是 1 到 N 的某个排列，最笨的办法就是把所有排列都生成出来，逐个检查有没有冲突。4 皇后有 4! = 24 种排列，N 皇后的穷举复杂度是 N 的阶乘。</p>
+
+  <figure class="fig"
+    data-visual-type="分步对照"
+    data-visual-relation="同一组排列，有的一开头就冲突，有的前三位就冲突，只有 2413 没有冲突"
+    data-visual-source="排列 1234 直接冲突；3124 的前三位 312 已经冲突；2413 是一个解">
+    <p class="fig-title">三个排列，三种结果</p>
+    <div class="minis">
+      <div class="mini-wrap">
+        <div class="mini" data-q="1:1 2:2 3:3 4:4" role="img" aria-label="排列 1234 的棋盘"></div>
+        <p class="cap">1234</p>
+        <p class="note">四个皇后都在同一条斜线上，第 1、2 行直接冲突。</p>
+      </div>
+      <div class="mini-wrap">
+        <div class="mini" data-q="1:3 2:1 3:2 4:4" role="img" aria-label="排列 3124 的棋盘"></div>
+        <p class="cap">3124</p>
+        <p class="note">第 2 行和第 3 行的皇后斜相邻，冲突。</p>
+      </div>
+      <div class="mini-wrap">
+        <div class="mini" data-q="1:2 2:4 3:1 4:3" role="img" aria-label="排列 2413 的棋盘"></div>
+        <p class="cap">2413</p>
+        <p class="note">没有冲突，是一个解。</p>
+      </div>
+    </div>
+    <figcaption>斜纹的 Q 表示它和另一个皇后冲突。</figcaption>
+  </figure>
+
+  <p>穷举的做法，是生成 1 到 N 的所有排列，每个都检查一遍，留下没有冲突的。课上说，2413 是其中一个解。</p>
+  <p>全排列怎么生成？课上用 ABC 举例，ABC 的全排列，等于 A 接上 BC 的全排列、B 接上 AC 的全排列、C 接上 AB 的全排列。只要会生成两个字母的全排列，就能递归生成三个字母的。库函数里通常有 permutation，但这个递归思路要懂。</p>
+</section>
+
+<section class="part" id="part4">
+  <div class="part-no">PART 04</div>
+  <h2>剪枝，前两位冲突后面就不用看</h2>
+  <p>穷举的毛病在于 1 和 2 已经冲突了，还要把以 1、2 开头的所有排列都生成、检查一遍，全是白做。改成逐行去填，每填一行就检查一次。一旦冲突，这一行之后的分支都不展开。这叫剪枝。</p>
+  <p>把所有填法画成一棵树，每一层填一行，每一条路径是一种填法的开头。被剪掉的枝，就是不用展开的分支。</p>
+
+  <figure class="fig"
+    data-visual-type="树（可点）"
+    data-visual-relation="逐行填；遇到冲突的节点，它下面的分支都不展开；只有两条路径走到底"
+    data-visual-source="行 1 放 1 之后，2 与它冲突，3 和 4 之下都走不通，整枝剪掉">
+    <p class="fig-title">4 皇后的排列树（点一个节点看为什么）</p>
+    <ul class="tree" id="tree" aria-label="4 皇后的排列树">
+      <li><span class="node" tabindex="0" data-note="开始，第 1 行还没放，依次试 1、2、3、4 四个列。">开始</span>
+        <ul>
+          <li><button class="node pr" type="button" data-note="第 1 行放 1 之后，所有分支都走不通。第 2 行放 2 或 3 直接冲突，放 4 之下也没有解。整枝剪掉，以 1 开头的 6 种排列一个都不用看。">第 1 行 = 1　整枝剪掉</button></li>
+          <li><button class="node" type="button" data-note="第 1 行放 2，沿着这条路往下走。">第 1 行 = 2</button>
+            <ul>
+              <li><button class="node pr" type="button" data-note="第 2 行放 1，第 1 行的 2 和第 2 行的 1 在相邻的斜线上，冲突，不展开。">第 2 行 = 1　冲突</button></li>
+              <li><button class="node pr" type="button" data-note="第 2 行放 3，第 1 行的 2 和第 2 行的 3 在相邻的斜线上，冲突，不展开。">第 2 行 = 3　冲突</button></li>
+              <li><button class="node" type="button" data-note="第 2 行放 4，没有冲突，继续往下。">第 2 行 = 4</button>
+                <ul>
+                  <li><button class="node" type="button" data-note="第 3 行放 1，和前面两行都不冲突，继续。">第 3 行 = 1</button>
+                    <ul><li><button class="node sol" type="button" data-note="第 4 行放 3，四行都放下，互不冲突。这是解 2413。">第 4 行 = 3　解 2413</button></li></ul>
+                  </li>
+                  <li><button class="node pr" type="button" data-note="第 3 行放 3，和第 2 行的 4 在相邻的斜线上，冲突，不展开。">第 3 行 = 3　冲突</button></li>
+                </ul>
+              </li>
+            </ul>
+          </li>
+          <li><button class="node" type="button" data-note="第 1 行放 3，沿着这条路往下走。">第 1 行 = 3</button>
+            <ul>
+              <li><button class="node" type="button" data-note="第 2 行放 1，没有冲突，继续。">第 2 行 = 1</button>
+                <ul>
+                  <li><button class="node pr" type="button" data-note="第 3 行放 2，和第 2 行的 1 在相邻的斜线上，冲突，不展开。">第 3 行 = 2　冲突</button></li>
+                  <li><button class="node" type="button" data-note="第 3 行放 4，没有冲突，继续。">第 3 行 = 4</button>
+                    <ul><li><button class="node sol" type="button" data-note="第 4 行放 2，四行都放下，互不冲突。这是解 3142。">第 4 行 = 2　解 3142</button></li></ul>
+                  </li>
+                </ul>
+              </li>
+              <li><button class="node pr" type="button" data-note="第 2 行放 2，和第 1 行的 3 在相邻的斜线上，冲突，不展开。">第 2 行 = 2　冲突</button></li>
+              <li><button class="node pr" type="button" data-note="第 2 行放 4，和第 1 行的 3 在相邻的斜线上，冲突，不展开。">第 2 行 = 4　冲突</button></li>
+            </ul>
+          </li>
+          <li><button class="node pr" type="button" data-note="第 1 行放 4，两个分支（第 2 行放 1 或 2）都没有解，整枝剪掉。">第 1 行 = 4　无解</button></li>
+        </ul>
+      </li>
+    </ul>
+    <div class="tree-note" id="tree-note" aria-live="polite">点一个节点，这里会说明它为什么走得通或走不通。</div>
+    <div class="tree-foot">
+      <p class="legend">实线是还在走的路，虚线灰色是剪掉的，绿色是解。</p>
+      <button class="btn" id="tree-reset" type="button">回到开始</button>
+    </div>
+    <figcaption>树上只有两个解：2413 和 3142。</figcaption>
+  </figure>
+
+  <p>逐行填的好处是冲突在早期就能发现，省下后面整段的展开。这就是剪枝。在树上，这个搜索是深度优先的，一条路走到底，走不通再回来。</p>
+</section>
+
+<section class="part" id="part5">
+  <div class="part-no">PART 05</div>
+  <h2>回溯，不行就退一步，换下一个候选</h2>
+  <p>逐行往下填。某一行的候选都试过还是不行，就回到上一行，把上一行的皇后拿走，换成它的下一个候选。这个“退回去再试”就是回溯。</p>
+  <p>回溯的时候，撤回的是上一行的皇后，不是当前行。上一行换了位置，当前行才能重新开始试。</p>
+
+  <figure class="fig"
+    data-visual-type="三要素"
+    data-visual-relation="写回溯时要先想清楚三件事：每一步有哪些备选项、哪些条件不能违反、什么时候算完成"
+    data-visual-source="备选项、约束、目标——三个关键字">
+    <p class="fig-title">写任何回溯题，先问这三件事</p>
+    <div class="three">
+      <div class="box">
+        <h4><i data-lucide="list-checks"></i>备选项</h4>
+        <p>这一行可以放哪些列。N 皇后里是 1 到 N。</p>
+      </div>
+      <div class="box">
+        <h4><i data-lucide="shield"></i>约束</h4>
+        <p>不能同列、不能同斜线。违反了就剪掉。</p>
+      </div>
+      <div class="box">
+        <h4><i data-lucide="check"></i>目标</h4>
+        <p>每一行都放下一个皇后，就得到一个解。</p>
+      </div>
+    </div>
+    <figcaption>备选项决定往哪里走，约束决定哪里要剪，目标决定什么时候停。</figcaption>
+  </figure>
+
+  <h3>冲突要写成式子，不靠眼睛比划</h3>
+  <p>第 i 行的皇后放在第 X<sub>i</sub> 列，第 j 行放在第 X<sub>j</sub> 列。两者冲突，当且仅当下面两条之一成立。</p>
+  <div class="eq">$$X_i = X_j \quad\text{或}\quad |i-j| = |X_i - X_j|$$</div>
+  <p>第一条是同一列。第二条是同一条斜线，行的差等于列的差。</p>
+  <p>放新皇后时，要和前面已经放的每一个比一次，最多 N−1 次。所以判断一次的代价和 N 成正比。</p>
+
+  <aside class="supp">
+    <div class="supp-title"><i data-lucide="lightbulb"></i>补充 · 示意代码（不是课上的原代码）</div>
+    <p>下面按课上的思路写出来，帮助对照。课上的模板用返回值 true 或 false，告诉上一层这条路通不通；这里改成把所有解都打印出来。</p>
+<pre><code>N = 4
+X = [0] * (N + 1)     # X[i]：第 i 行的皇后在第几列
+
+def ok(i, j):         # 第 i 行放第 j 列，和前面冲突吗
+    for k in range(1, i):
+        if X[k] == j or abs(k - i) == abs(X[k] - j):
+            return False
+    return True
+
+def place(i):
+    if i > N:         # 基本情况：每一行都放好了
+        print(X[1:])
+        return
+    for j in range(1, N + 1):
+        if ok(i, j):
+            X[i] = j          # 放上皇后
+            place(i + 1)      # 递归去填下一行
+        # 循环结束后回到这里，下一次循环会覆盖 X[i]，
+        # 相当于把皇后拿走，这就是回溯
+
+place(1)</code></pre>
+    <p class="tag">运行结果是 [2, 4, 1, 3] 和 [3, 1, 4, 2]。这段代码是示意，没有在课上出现过。</p>
+  </aside>
+
+  <p>递归返回以后，皇后要怎么拿走？上面的循环里不需要额外的一行，下一次循环直接覆盖原来的位置，效果就是把皇后拿走。</p>
+</section>
+
+<section class="part" id="part6">
+  <div class="part-no">PART 06</div>
+  <h2>考核与自测</h2>
+
+  <div class="exam">
+    <div class="exam-title"><i data-lucide="clipboard-list"></i>考核与课上的安排</div>
+    <ul>
+      <li><strong>已定</strong>，期中考试会考这一题，形式是程序填空。老师说，要把刚才听过的数字填出来，包括回溯过程。</li>
+      <li><strong>已定</strong>，外教的期末考试是英文的，内容是贪心和动态规划。老师说外教那门课不讲回溯，两门考试互不影响。</li>
+      <li><strong>建议</strong>，课上留的练习是先自己写七八行，参数是“行”，返回值是布尔值，用递归实现。</li>
+    </ul>
+  </div>
+
+  <details>
+    <summary>自测 1，第 1 行放 1，第 2 行放 2，要不要展开“第 2 行放 2”之下的分支？</summary>
+    <p>先想一下再展开。答案是不用。1 和 2 在同一条斜线上，冲突，这一支从第 2 行开始就剪掉，它下面的分支都不用看。</p>
+  </details>
+
+  <details>
+    <summary>自测 2，回溯时，第 3 行的候选都试完还是不行。撤回哪一行的皇后？换成什么？</summary>
+    <p>先想一下再展开。答案是撤回第 2 行的皇后，把第 2 行换成它的下一个候选列。第 3 行则从头再试一遍。</p>
+  </details>
+
+  <aside class="supp">
+    <div class="supp-title"><i data-lucide="lightbulb"></i>补充 · 解的个数（课上没有讲）</div>
+    <p>4 皇后有 2 个解，就是 2413 和 3142。8 皇后一共有 92 个解。这两个数是补充的，课上没有讲。</p>
+  </aside>
+
+  <div class="src">
+    <p>来源是转写《18-N 皇后：从穷举到剪枝回溯》。没有课件，也没有板书，全部依据转写整理。</p>
+    <p>待核对的地方有这几处。</p>
+    <p>1. 转写里“最坏情况是 N C N”一句听不清，正文按“最多 N−1 次比较”写。</p>
+    <p>2. 课上说链表的空间是 O(V)，严格写法是 O(V+E)。对照卡里已经注明。</p>
+    <p>3. 老师说 3124 里“4 也有冲突”，按棋盘算，第 4 行的皇后和前面的都不冲突，正文只写前三位冲突。</p>
+    <p>4. 课上提到的 8×8、16 格等数字和一些历史说法，转写不清，没有写进正文。</p>
+  </div>
+</section>
+
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+<script>
+(function () {
+  var N = 4;
+
+  // 两个皇后 a、b（格式 [行, 列]）是否冲突
+  function attacks(a, b) {
+    return a[0] === b[0] || a[1] === b[1] || Math.abs(a[0] - b[0]) === Math.abs(a[1] - b[1]);
+  }
+
+  // 返回每个皇后是否被别的皇后冲突
+  function badFlags(qs) {
+    var bad = [];
+    for (var i = 0; i < qs.length; i++) {
+      bad[i] = false;
+      for (var j = 0; j < qs.length; j++) {
+        if (i !== j && attacks(qs[i], qs[j])) { bad[i] = true; }
+      }
+    }
+    return bad;
+  }
+
+  // 冲突的皇后对数
+  function pairCount(qs) {
+    var n = 0;
+    for (var i = 0; i < qs.length; i++) {
+      for (var j = i + 1; j < qs.length; j++) {
+        if (attacks(qs[i], qs[j])) { n++; }
+      }
+    }
+    return n;
+  }
+
+  function indexOfQueen(qs, r, c) {
+    for (var k = 0; k < qs.length; k++) {
+      if (qs[k][0] === r && qs[k][1] === c) { return k; }
+    }
+    return -1;
+  }
+
+  // 交互棋盘
+  var boardEl = document.getElementById('board');
+  var statusEl = document.getElementById('board-status');
+  var resetBtn = document.getElementById('board-reset');
+  var queens = [];
+
+  function drawBoard() {
+    boardEl.innerHTML = '';
+    var bad = badFlags(queens);
+    for (var r = 1; r <= N; r++) {
+      for (var c = 1; c <= N; c++) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.setAttribute('aria-label', r + ' 行 ' + c + ' 列');
+        var k = indexOfQueen(queens, r, c);
+        var classes = [];
+        if ((r + c) % 2 === 1) { classes.push('alt'); }
+        if (k >= 0) {
+          btn.textContent = 'Q';
+          classes.push(bad[k] ? 'bad' : 'q');
+        } else {
+          var hit = false;
+          for (var m = 0; m < queens.length; m++) {
+            if (attacks(queens[m], [r, c])) { hit = true; break; }
+          }
+          if (hit) { classes.push('att'); }
+        }
+        btn.className = classes.join(' ');
+        btn.dataset.r = r;
+        btn.dataset.c = c;
+        btn.addEventListener('click', onCellClick);
+        boardEl.appendChild(btn);
+      }
+    }
+    updateStatus();
+  }
+
+  function onCellClick(e) {
+    var r = +e.currentTarget.dataset.r;
+    var c = +e.currentTarget.dataset.c;
+    var k = indexOfQueen(queens, r, c);
+    if (k >= 0) { queens.splice(k, 1); } else { queens.push([r, c]); }
+    drawBoard();
+  }
+
+  function updateStatus() {
+    var n = queens.length;
+    var p = pairCount(queens);
+    var text;
+    if (n === 0) {
+      text = '点一个格子放皇后。';
+    } else if (p > 0) {
+      text = '已放 ' + n + ' 个，有 ' + p + ' 对互相冲突（斜纹的 Q）。';
+    } else if (n === N) {
+      text = '4 个皇后互不冲突，这是一个解。';
+    } else {
+      text = '已放 ' + n + ' 个，互不冲突。还能再放吗？';
+    }
+    statusEl.textContent = text;
+  }
+
+  resetBtn.addEventListener('click', function () {
+    queens = [];
+    drawBoard();
+  });
+
+  drawBoard();
+
+  // 小棋盘：只按给定的皇后位置画
+  document.querySelectorAll('.mini').forEach(function (el) {
+    var qs = el.dataset.q.split(' ').map(function (s) {
+      var parts = s.split(':');
+      return [+parts[0], +parts[1]];
+    });
+    var bad = badFlags(qs);
+    for (var r = 1; r <= N; r++) {
+      for (var c = 1; c <= N; c++) {
+        var cell = document.createElement('div');
+        var k = indexOfQueen(qs, r, c);
+        var classes = ['cell'];
+        if ((r + c) % 2 === 1) { classes.push('alt'); }
+        if (k >= 0) {
+          cell.textContent = 'Q';
+          if (bad[k]) { classes.push('bad'); }
+        }
+        cell.className = classes.join(' ');
+        el.appendChild(cell);
+      }
+    }
+  });
+
+  // 排列树：点节点，下面写理由
+  var noteEl = document.getElementById('tree-note');
+  var defaultNote = noteEl.textContent;
+  var nodes = document.querySelectorAll('#tree .node');
+
+  function selectNode(n) {
+    for (var i = 0; i < nodes.length; i++) { nodes[i].classList.remove('on'); }
+    n.classList.add('on');
+    noteEl.textContent = n.dataset.note || defaultNote;
+  }
+
+  nodes.forEach(function (n) {
+    n.addEventListener('click', function () { selectNode(n); });
+    n.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        selectNode(n);
+      }
+    });
+  });
+
+  document.getElementById('tree-reset').addEventListener('click', function () {
+    for (var i = 0; i < nodes.length; i++) { nodes[i].classList.remove('on'); }
+    noteEl.textContent = defaultNote;
+  });
+
+  if (window.lucide && typeof window.lucide.createIcons === 'function') {
+    window.lucide.createIcons();
+  }
+})();
+</script>
+</body>
+</html>

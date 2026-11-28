@@ -1,0 +1,938 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<!-- PLAN
+读者：缺课的同学最可能卡在“版面平衡”：看到一页左边重、右边空，说不出为什么。也可能卡在“连贯”和“封闭”，分不清是哪条准则。
+核心：界面设计准则不是审美，是让用户少猜。三件事：挑内容，让人能分组，让人能预测结果。
+例子：三个问题对应的页面（我在哪、能去哪、这页是什么）；座位预约题；尺码置灰；加入购物车的提示；0.1 秒、1 秒、10 秒。
+颜色线索：课上说深色显得重、鲜艳的东西先被看到、灰色的按钮不能点。主题色墨蓝（深色显重是这节课一直在讲的权重）；配合色柠檬黄=当前位置和需要注意的地方，砖红=出错或不能做，灰=不可用。
+结构：PART 01 内容 / 02 分组 / 03 平衡 / 04 视线 / 05 一致与对比 / 06 简洁与留白 / 07 可供与可见 / 08 反馈 / 09 座位题与作业
+图：F1 三个问题（交互）；F2 7±2 分组；F3 格式塔四例；F4 相似性当前位置（交互）；F5 版面平衡（交互）；F6 视线路径；F7 一致性对照；F8 留白目标；F9 可供性猜一猜（交互）；F10 尺码可见性（交互）；F11 响应时间（交互）；F12 座位预约流程
+图标：三问、并列条目（sun、scan、palette、contrast、maximize-2、target、users、layers、move-horizontal、type）；作业流程（calendar、armchair、user、clipboard-check、circle-check、list）
+补充：7±2 的来历（米勒 1956 年提出的短时记忆容量经验数字）
+亮点：无
+标题装饰：座位图一角，取自座位预约题
+-->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>界面设计准则讲解</title>
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f6f7f9; --fg:#1f2430; --muted:#666e7d; --line:#dfe3ea; --card:#ffffff;
+  --ink:#2b4a7e; --ink-tint:#e7edf7; --ink-on:#ffffff;
+  --lemon:#f1d94a; --lemon-tint:#fbf4cc; --lemon-on:#1f2430;
+  --brick:#a94b36; --brick-tint:#f6e4de;
+  --grey:#8c93a0; --grey-tint:#eceef2;
+  --r:12px; --gap:16px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#14171e; --fg:#e7e9ee; --muted:#9aa2b1; --line:#2c323d; --card:#1b1f28;
+    --ink:#9bb5ea; --ink-tint:#1f2a3f; --ink-on:#14171e;
+    --lemon:#e6cc3c; --lemon-tint:#3a3418; --lemon-on:#14171e;
+    --brick:#e28b74; --brick-tint:#3a2420;
+    --grey:#6d7482; --grey-tint:#23272f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#14171e; --fg:#e7e9ee; --muted:#9aa2b1; --line:#2c323d; --card:#1b1f28;
+  --ink:#9bb5ea; --ink-tint:#1f2a3f; --ink-on:#14171e;
+  --lemon:#e6cc3c; --lemon-tint:#3a3418; --lemon-on:#14171e;
+  --brick:#e28b74; --brick-tint:#3a2420;
+  --grey:#6d7482; --grey-tint:#23272f;
+  color-scheme: dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--bg); color:var(--fg);
+  font-family:"Google Sans","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;
+  font-size:15px; line-height:1.75; overflow-x:hidden;
+}
+.wrap{max-width:680px; margin:0 auto; padding:0 16px}
+.hero{position:relative; padding:56px 0 8px}
+.hero-text{max-width:62%}
+.eyebrow{font-size:13px; color:var(--muted); letter-spacing:.04em; margin:0 0 8px}
+h1{font-size:28px; line-height:1.3; margin:0 0 14px; font-weight:700}
+.lead{color:var(--muted); font-weight:300; font-size:15px; margin:0}
+.deco{position:absolute; right:0; top:44px; width:150px; height:120px; opacity:.2; pointer-events:none}
+@media (max-width:600px){ .hero-text{max-width:100%} .deco{display:none} h1{font-size:24px} }
+
+.part{margin-top:64px; padding-top:28px; border-top:1px solid var(--line)}
+.part-head{display:flex; align-items:baseline; gap:12px; margin:0 0 14px}
+.num{font-size:13px; font-weight:600; color:var(--ink); letter-spacing:.06em}
+h2{font-size:19px; line-height:1.4; margin:0; font-weight:600}
+p{margin:0 0 14px}
+.sub{font-size:15px; font-weight:500; margin:24px 0 8px; color:var(--ink)}
+.quote{font-size:18px; line-height:1.6; font-weight:500; color:var(--ink); margin:22px 0; padding:0 4px}
+.quote small{display:block; font-size:13px; font-weight:400; color:var(--muted); margin-top:6px}
+ul.items{list-style:none; padding:0; margin:12px 0 18px}
+ul.items li{display:flex; gap:12px; align-items:flex-start; padding:8px 0; border-bottom:1px solid var(--line)}
+ul.items li:last-child{border-bottom:none}
+ul.items i, ul.items svg{width:18px; height:18px; flex:0 0 18px; margin-top:3px; color:var(--ink)}
+ul.items b{font-weight:500}
+
+.fig{background:var(--card); border:1px solid var(--line); border-radius:var(--r); padding:20px; margin:24px 0}
+.fig-cap{font-size:13px; color:var(--muted); font-weight:300; margin:14px 0 0; line-height:1.6}
+.fig-title{font-size:13px; color:var(--muted); margin:0 0 14px; font-weight:500}
+.fig-note{font-size:14px; margin:14px 0 0; min-height:3em; color:var(--fg)}
+.fig-note.warn{color:var(--brick)}
+.btnrow{display:flex; flex-wrap:wrap; gap:8px; margin-top:14px}
+.btn{font:inherit; font-size:13px; color:var(--ink); background:var(--ink-tint); border:1px solid var(--ink); border-radius:999px; padding:6px 14px; cursor:pointer}
+.btn:hover{background:var(--ink); color:var(--ink-on)}
+.btn.ghost{background:transparent; color:var(--muted); border-color:var(--line)}
+.btn.ghost:hover{background:var(--grey-tint); color:var(--fg)}
+.btn:focus-visible, .tab:focus-visible, .size:focus-visible{outline:2px solid var(--lemon); outline-offset:2px}
+
+.txt13{font-size:13px}
+.mini{font-size:12px; color:var(--muted)}
+
+/* F1 wireframe */
+.wire{border:1px solid var(--line); border-radius:8px; overflow:hidden; background:var(--bg); font-size:12px}
+.w-bar{padding:10px 12px; background:var(--grey-tint); color:var(--muted); border-bottom:1px solid var(--line)}
+.w-body{display:flex; min-height:150px}
+.w-side{width:30%; padding:10px; border-right:1px solid var(--line); display:flex; flex-direction:column; gap:6px}
+.w-side span{padding:4px 6px; border-radius:6px; color:var(--muted)}
+.w-side span.on{background:var(--ink-tint); color:var(--ink); font-weight:600}
+.w-main{flex:1; padding:12px; display:flex; flex-direction:column; gap:10px}
+.w-crumb{color:var(--muted); padding:4px 6px}
+.w-title{font-size:15px; font-weight:600; padding:4px 6px}
+.w-lines{display:flex; flex-direction:column; gap:8px; padding:0 6px}
+.w-lines i{display:block; height:8px; background:var(--grey-tint); border-radius:4px}
+.w-lines i:nth-child(2){width:70%}
+.w-lines i:nth-child(3){width:45%}
+[data-zone]{transition:background .2s, outline-color .2s}
+[data-zone].hot{background:var(--lemon-tint); outline:2px solid var(--lemon); outline-offset:-2px}
+.w-side [data-zone].hot{background:var(--lemon-tint)}
+
+/* F2 grouping */
+.two{display:grid; grid-template-columns:1fr 1fr; gap:14px}
+.col-h{font-size:12px; color:var(--muted); margin:0 0 8px}
+.rows{display:flex; flex-direction:column; gap:6px}
+.rows span{display:block; font-size:12px; padding:6px 10px; background:var(--grey-tint); border-radius:6px; color:var(--muted)}
+.grp{display:flex; flex-direction:column; gap:8px}
+.grp div{border:1px solid var(--ink); background:var(--ink-tint); border-radius:8px; padding:8px 10px; font-size:12px}
+.grp div b{display:block; font-weight:500; color:var(--ink); margin-bottom:4px}
+.grp div span{display:block; font-size:12px; color:var(--fg); line-height:1.6}
+@media (max-width:560px){ .two{grid-template-columns:1fr} }
+
+/* F3 gestalt */
+.g4{display:grid; grid-template-columns:1fr 1fr; gap:12px}
+.gcell{border:1px dashed var(--line); border-radius:8px; padding:14px 12px 12px; background:var(--bg)}
+.gcell .stage{height:70px; display:flex; align-items:center; justify-content:center; gap:10px}
+.gcell .name{font-size:13px; font-weight:600; color:var(--ink); margin:6px 0 2px}
+.gcell .say{font-size:12px; color:var(--muted)}
+.dot{width:12px; height:12px; border-radius:50%; background:var(--ink); display:inline-block}
+.sq{width:20px; height:20px; border-radius:4px; background:var(--ink); display:inline-block}
+.sq.o{background:transparent; border:2px solid var(--ink)}
+.cl{display:flex; gap:10px; margin-right:24px}
+.gap{width:36px}
+.ico{width:22px; height:22px; border-radius:6px; border:2px solid var(--ink); display:inline-block}
+.ico.fill{background:var(--ink)}
+.seq{display:flex; align-items:center; gap:0}
+.seq .bar{width:60px; height:4px; background:var(--ink); border-radius:2px}
+.seq .bar.gapbar{width:16px; background:transparent}
+.seq .bar.gapbar2{width:16px; background:transparent}
+.close{display:flex; gap:8px; align-items:center}
+.close .ic{width:24px; height:24px; border-radius:6px; background:var(--ink)}
+.close .ic.half{width:12px; overflow:hidden}
+.close .ic.faint{opacity:.25}
+@media (max-width:520px){ .g4{grid-template-columns:1fr} }
+
+/* F4 tabs */
+.tabs{display:flex; flex-wrap:wrap; gap:8px}
+.tab{font:inherit; font-size:13px; padding:9px 14px; border-radius:10px; border:1.5px solid var(--ink); background:var(--card); color:var(--ink); cursor:pointer; display:inline-flex; gap:6px; align-items:center}
+.tab i, .tab svg{width:14px; height:14px}
+.tab.cur{background:var(--lemon); border-color:var(--lemon); color:var(--lemon-on); font-weight:600}
+
+/* F5 balance svg */
+.bal{width:100%; height:auto; display:block; background:var(--bg); border-radius:8px}
+.bal .frame{fill:none; stroke:var(--line); stroke-width:1}
+.blk.dark{fill:var(--ink)}
+.blk.light{fill:var(--ink-tint); stroke:var(--ink); stroke-width:1.2}
+.bal .geo{stroke:var(--muted); stroke-width:1; stroke-dasharray:4 4; fill:none}
+.bal .geo-dot{fill:var(--muted)}
+.bal .vc{fill:var(--lemon); stroke:var(--lemon-on); stroke-width:1.5}
+.bal text{font-size:12px; fill:var(--fg); font-family:inherit}
+.bal text.mut{fill:var(--muted)}
+
+/* F9 cards */
+.aff{display:grid; grid-template-columns:1fr; gap:12px}
+.acard{border:1px solid var(--line); border-radius:10px; padding:14px; background:var(--bg)}
+.acard .vis{display:flex; align-items:center; min-height:46px; margin-bottom:10px}
+.vbtn{font:inherit; font-size:14px; background:var(--ink); color:var(--ink-on); border:none; border-radius:8px; padding:9px 16px}
+.vpic{width:140px; height:56px; border-radius:8px; background:linear-gradient(135deg, var(--grey-tint), var(--line)); display:flex; align-items:center; justify-content:center; font-size:12px; color:var(--muted)}
+.vicon{display:inline-flex; align-items:center; gap:6px; font-size:13px; border:1.5px solid var(--ink); border-radius:999px; padding:5px 12px; color:var(--ink); background:var(--ink-tint)}
+.vicon i, .vicon svg{width:14px; height:14px}
+.acard .q{font-size:13px; color:var(--fg); margin:0 0 8px}
+.gbtn{font:inherit; font-size:13px; padding:5px 12px; border-radius:999px; border:1px solid var(--muted); background:transparent; color:var(--fg); cursor:pointer; margin-right:6px}
+.gbtn:hover{background:var(--grey-tint)}
+.res{font-size:13px; margin:10px 0 0; min-height:1.6em; color:var(--muted)}
+.res.right{color:var(--ink)}
+.res.wrong{color:var(--brick)}
+
+/* F10 sizes */
+.sizes{display:flex; flex-wrap:wrap; gap:8px}
+.size{font:inherit; font-size:14px; min-width:52px; padding:9px 0; border-radius:8px; border:1.5px solid var(--ink); background:var(--card); color:var(--ink); cursor:pointer}
+.size.off{border-color:var(--grey); color:var(--grey); background:var(--grey-tint); text-decoration:line-through; cursor:not-allowed}
+.size.sel{background:var(--ink); color:var(--ink-on)}
+
+/* F11 time */
+.scale{position:relative; height:54px; margin:10px 4px 6px}
+.scale .track{position:absolute; left:0; right:0; top:22px; height:6px; border-radius:3px; background:var(--grey-tint)}
+.scale .zone{position:absolute; top:22px; height:6px; border-radius:3px}
+.scale .z1{left:0; width:50%; background:var(--ink-tint)}
+.scale .z2{left:50%; width:30%; background:var(--lemon-tint)}
+.scale .z3{left:80%; right:0; background:var(--brick-tint)}
+.scale .tick{position:absolute; top:0; font-size:12px; color:var(--muted); transform:translateX(-50%); white-space:nowrap}
+.scale .tline{position:absolute; top:18px; width:1px; height:14px; background:var(--muted)}
+.scale .mark{position:absolute; top:16px; width:14px; height:14px; margin-left:-7px; border-radius:50%; background:var(--lemon); border:2px solid var(--lemon-on); transition:left .3s}
+.legend{display:flex; flex-wrap:wrap; gap:12px; font-size:12px; color:var(--muted); margin-top:4px}
+.legend span::before{content:""; display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:6px; vertical-align:-1px}
+.legend .l1::before{background:var(--ink-tint); border:1px solid var(--ink)}
+.legend .l2::before{background:var(--lemon-tint); border:1px solid var(--lemon)}
+.legend .l3::before{background:var(--brick-tint); border:1px solid var(--brick)}
+
+/* F7 consistency */
+.pages{display:grid; grid-template-columns:1fr 1fr; gap:12px}
+.pg{border:1px solid var(--line); border-radius:8px; background:var(--bg); padding:10px; min-height:132px}
+.pg .hd{display:flex; justify-content:space-between; align-items:center; font-size:11px; color:var(--muted); padding-bottom:6px; border-bottom:1px solid var(--line)}
+.pg .t{font-size:14px; font-weight:600; margin:10px 0 6px; color:var(--fg)}
+.pg .pic{height:26px; border-radius:4px; background:var(--grey-tint); margin-bottom:8px}
+.pg .b{display:inline-block; font-size:11px; padding:4px 10px}
+.pg .lines{display:flex; flex-direction:column; gap:5px; margin-top:6px}
+.pg .lines i{display:block; height:5px; background:var(--grey-tint); border-radius:3px}
+.pg.a .t{text-align:center}
+.pg.a .t{text-transform:none}
+.pg.a .b{background:var(--ink); color:var(--ink-on); border-radius:999px}
+.pg.a{border:1.5px solid var(--ink)}
+.pg.b .t{text-transform:uppercase; letter-spacing:.04em; font-size:13px}
+.pg.b .b{border:1.5px solid var(--brick); color:var(--brick); border-radius:2px; background:transparent}
+.pg.b .pic{background:transparent; border:1px dashed var(--muted)}
+.pg.c .t{text-align:center}
+.pg.c .b{background:var(--ink); color:var(--ink-on); border-radius:999px}
+.pg.c .pic{background:var(--ink-tint)}
+.pg.c{border:1.5px solid var(--ink)}
+.pg.d{border:1.5px solid var(--ink)}
+.pg.d .t{text-align:center}
+.pg.d .b{background:var(--ink); color:var(--ink-on); border-radius:999px}
+.pg.d .pic{background:var(--ink-tint)}
+.cmp-label{font-size:12px; color:var(--muted); margin:14px 0 8px}
+.diffs{display:flex; flex-wrap:wrap; gap:6px; margin-top:12px}
+.diffs span{font-size:12px; padding:4px 10px; border-radius:999px; border:1px solid var(--brick); color:var(--brick)}
+
+/* F8 whitespace */
+.ws-bar{position:relative; height:34px; border-radius:8px; overflow:hidden; border:1px solid var(--line); display:flex}
+.ws-bar .used{width:40%; background:var(--grey-tint); display:flex; align-items:center; justify-content:center; font-size:12px; color:var(--muted)}
+.ws-bar .free{flex:1; background:var(--card); display:flex; align-items:center; justify-content:center; font-size:12px; color:var(--ink)}
+.ws-tgt{position:relative; height:24px; margin-top:4px}
+.ws-tgt .m{position:absolute; left:60%; top:0; transform:translateX(-50%); font-size:12px; color:var(--ink); white-space:nowrap}
+.ws-tgt .m::before{content:""; display:block; width:2px; height:10px; background:var(--lemon); margin:0 auto 2px; border-radius:1px}
+.thumbs{display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:16px}
+.thumb{border:1px solid var(--line); border-radius:8px; padding:8px; background:var(--bg)}
+.thumb .lab{font-size:12px; color:var(--muted); margin-bottom:6px}
+.thumb .grid{display:grid; grid-template-columns:repeat(4,1fr); gap:4px}
+.thumb .grid i{display:block; height:14px; background:var(--grey-tint); border-radius:2px}
+.thumb.spacious .grid{grid-template-columns:repeat(2,1fr); gap:10px; padding:6px}
+.thumb.spacious .grid i{height:22px; background:var(--ink-tint); border:1px solid var(--ink)}
+.thumb.crowded .grid i{background:var(--brick-tint); border:1px solid var(--brick)}
+@media (max-width:520px){ .thumbs{grid-template-columns:1fr} }
+
+/* F12 flow */
+.flow{display:grid; grid-template-columns:repeat(2,1fr); gap:10px}
+.step{border:1px solid var(--line); border-radius:10px; padding:12px; background:var(--bg); display:flex; gap:10px; align-items:flex-start}
+.step .n{font-size:12px; font-weight:600; color:var(--ink); min-width:18px}
+.step i, .step svg{width:18px; height:18px; color:var(--ink); flex:0 0 18px; margin-top:2px}
+.step b{display:block; font-weight:500; font-size:14px}
+.step span{font-size:12px; color:var(--muted); line-height:1.6}
+@media (max-width:520px){ .flow{grid-template-columns:1fr} }
+
+/* blocks */
+.note{border:1px dashed var(--muted); border-radius:var(--r); padding:16px 18px; margin:22px 0; background:var(--bg)}
+.note .nt{display:flex; gap:8px; align-items:center; font-size:14px; font-weight:600; margin:0 0 8px; color:var(--fg)}
+.note .nt i, .note .nt svg{width:16px; height:16px; color:var(--ink)}
+.note p{font-size:14px; margin:0 0 8px}
+.note p:last-child{margin-bottom:0}
+.exam{background:var(--lemon-tint); border-radius:var(--r); padding:18px 18px 12px; margin:24px 0; border:1px solid var(--lemon)}
+.exam .et{display:flex; gap:8px; align-items:center; font-size:15px; font-weight:600; margin:0 0 10px}
+.exam .et i, .exam .et svg{width:18px; height:18px; color:var(--fg)}
+.exam h4{font-size:13px; margin:14px 0 6px; color:var(--fg); font-weight:600}
+.exam ul{margin:0 0 10px; padding-left:18px; font-size:14px}
+.exam li{margin-bottom:6px}
+.exam .tag{font-size:12px; color:var(--muted)}
+.bub{display:flex; flex-direction:column; gap:8px; margin:20px 0}
+.bub .q, .bub .a{max-width:86%; padding:10px 14px; border-radius:14px; font-size:14px; line-height:1.65}
+.bub .q{background:var(--ink-tint); align-self:flex-start; border-bottom-left-radius:4px}
+.bub .a{background:var(--grey-tint); align-self:flex-end; border-bottom-right-radius:4px}
+.bub .who{display:block; font-size:12px; color:var(--muted); margin-bottom:2px}
+.orig{font-size:17px; line-height:1.6; color:var(--ink); font-weight:500; margin:20px 0}
+.orig small{display:block; font-size:13px; font-weight:400; color:var(--muted); margin-top:4px}
+details{border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:12px 0; background:var(--card)}
+details summary{cursor:pointer; font-weight:500; color:var(--ink)}
+details p{margin:10px 0 0; font-size:14px}
+.src{font-size:13px; color:var(--muted); line-height:1.7; border-top:1px solid var(--line); padding-top:18px; margin-top:56px}
+.src p{font-size:13px; margin:0 0 6px; color:var(--muted)}
+.src ul{margin:6px 0 0; padding-left:18px}
+.foot{height:48px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <svg class="deco" viewBox="0 0 150 120" aria-hidden="true" focusable="false">
+    <g fill="none" stroke="#2b4a7e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="14" y="20" width="36" height="28" rx="8"/>
+      <rect x="56" y="20" width="36" height="28" rx="8"/>
+      <rect x="98" y="20" width="36" height="28" rx="8"/>
+      <rect x="14" y="62" width="36" height="28" rx="8"/>
+      <rect x="56" y="62" width="36" height="28" rx="8"/>
+      <rect x="98" y="62" width="36" height="28" rx="8"/>
+    </g>
+  </svg>
+  <div class="hero-text">
+    <p class="eyebrow">人机交互 · 界面设计</p>
+    <h1>界面设计准则</h1>
+    <p class="lead">这一讲讲界面上放什么、怎么摆、用户怎么知道能做什么、系统做了什么。大部分准则背后是两件事。一是人先把东西分组再看；二是哪里重、哪里先被看到，决定了眼睛怎么走。</p>
+  </div>
+</header>
+
+<!-- ============ PART 01 ============ -->
+<section class="part">
+  <div class="part-head"><span class="num">01</span><h2>先挑内容，再谈摆放</h2></div>
+  <p>界面上最常见的错，是想把所有东西都放进去。内容一多，用户就得滚动，尤其是左右滚动，找东西会慢很多。</p>
+  <p>挑内容之前先做用户分析。用户多大年纪，平时用不用电脑，来这个界面要完成什么。这几件事想清楚，哪些内容该放、哪些不放就有了依据。</p>
+  <p>一个页面应该能回答三个问题。我现在在哪里？下一步能去哪里？这一页是什么？下面这张图里，点一个问题，看页面哪里在回答它。</p>
+
+  <figure class="fig" data-visual-type="交互演示" data-visual-relation="三个问题各自对应页面上的一个位置" data-visual-source="我现在在什么地方？我下一步能去哪里？当前页面是哪里？">
+    <p class="fig-title">点一个问题，看页面哪里在回答它</p>
+    <div class="wire" id="f1">
+      <div class="w-bar" data-zone="menu">菜单栏 · 首页 · 课程 · 成绩 · 资料</div>
+      <div class="w-body">
+        <div class="w-side" data-zone="nav">
+          <span>导航</span>
+          <span class="on">课程</span>
+          <span>成绩</span>
+          <span>资料</span>
+        </div>
+        <div class="w-main">
+          <div class="w-crumb" data-zone="crumb">首页 › 课程 › 第 15 讲</div>
+          <div class="w-title" data-zone="title">界面设计准则</div>
+          <div class="w-lines"><i></i><i></i><i></i></div>
+        </div>
+      </div>
+    </div>
+    <div class="btnrow">
+      <button class="btn" data-q="crumb">我现在在哪里？</button>
+      <button class="btn" data-q="nav">下一步能去哪里？</button>
+      <button class="btn" data-q="title">这一页是什么？</button>
+    </div>
+    <p class="fig-note" id="f1-note">点一个问题，看页面哪里在回答它。</p>
+    <div class="btnrow"><button class="btn ghost" id="f1-reset">回到开始</button></div>
+    <p class="fig-cap">面包屑告诉用户所在的层级；左侧导航列出能去的地方，当前项高亮；标题和当前菜单项说明这一页是什么。</p>
+  </figure>
+
+  <p>内容也有上限。一屏同时给用户看的项目数，要控制在人能一眼扫完的范围。短时记忆的容量是经验数字，大约是 7±2 个组块，超过了就要分组。</p>
+
+  <figure class="fig" data-visual-type="对照" data-visual-relation="同样 8 项，直接排成一长列，还是分成三块，哪个更好找" data-visual-source="订单列出来超过 9 个……用双词链接把相关内容放在一起，分成 3 块">
+    <p class="fig-title">同样 8 项，一长列还是三块</p>
+    <div class="two">
+      <div>
+        <p class="col-h">直接排一长列</p>
+        <div class="rows">
+          <span>项 1</span><span>项 2</span><span>项 3</span><span>项 4</span>
+          <span>项 5</span><span>项 6</span><span>项 7</span><span>项 8</span>
+        </div>
+      </div>
+      <div>
+        <p class="col-h">分成三块，块间拉开</p>
+        <div class="grp">
+          <div><b>第一块</b><span>项 1、项 2、项 3</span></div>
+          <div><b>第二块</b><span>项 4、项 5、项 6</span></div>
+          <div><b>第三块</b><span>项 7、项 8</span></div>
+        </div>
+      </div>
+    </div>
+    <p class="fig-cap">块内靠得近，块与块之间拉开距离，用户一眼看出有三类。</p>
+  </figure>
+
+  <aside class="note" data-visual-type="补充卡">
+    <p class="nt"><i data-lucide="lightbulb"></i>补充 · 7±2 从哪里来</p>
+    <p>米勒在 1956 年提出，人在短时记忆里大约能同时保留 7±2 个组块。这是经验数字，不是硬性上限。课上用它来说明，列表太长就要分组。</p>
+  </aside>
+</section>
+
+<!-- ============ PART 02 ============ -->
+<section class="part">
+  <div class="part-head"><span class="num">02</span><h2>先分组，再读字</h2></div>
+  <p>人看界面不是一个像素一个像素地辨认。大脑会先把靠近的、相似的、连成线的、看起来闭合的东西当成一组。这是格式塔知觉。下面四种，是界面里最常用的分组方式。</p>
+
+  <figure class="fig" data-visual-type="并列示意" data-visual-relation="四种分组线索：距离、形状与颜色、连续的线、缺口能被补上" data-visual-source="接近律、相似性、连贯性、封闭性">
+    <p class="fig-title">四种分组线索</p>
+    <div class="g4">
+      <div class="gcell">
+        <div class="stage">
+          <span class="cl"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span>
+          <span class="cl"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span>
+        </div>
+        <p class="name">接近律</p>
+        <p class="say">距离近的，看成一组</p>
+      </div>
+      <div class="gcell">
+        <div class="stage">
+          <span class="sq"></span><span class="sq o"></span><span class="sq"></span><span class="sq o"></span>
+        </div>
+        <p class="name">相似性</p>
+        <p class="say">形状、颜色一样的，看成一类</p>
+      </div>
+      <div class="gcell">
+        <div class="stage">
+          <span class="seq"><span class="bar"></span><span class="bar gapbar"></span><span class="bar"></span></span>
+        </div>
+        <p class="name">连贯性</p>
+        <p class="say">线断了，还是当成一条线</p>
+      </div>
+      <div class="gcell">
+        <div class="stage">
+          <span class="close">
+            <span class="ic"></span><span class="ic"></span><span class="ic"></span><span class="ic half"></span><span class="ic faint"></span>
+          </span>
+        </div>
+        <p class="name">封闭性</p>
+        <p class="say">缺的那部分，脑子会自己补上</p>
+      </div>
+    </div>
+    <p class="fig-cap">四个小例子都只靠排列和形状，不需要文字说明。</p>
+  </figure>
+
+  <p>接近律的例子来自一个新闻网站。相关主题的新闻放在一起，每个栏目用方框圈住，用户不用读标题就能看出哪几条是一组。</p>
+  <p>相似性用来告诉用户“这些是同一类东西”。菜单里的几项形状、大小、颜色都一样，用户就知道它们是一排菜单。当前所在的那一项换成另一种颜色，它就跳出来了。下面这个小条可以试一下。</p>
+
+  <figure class="fig" data-visual-type="交互演示" data-visual-relation="形状相同，只靠颜色标出当前位置" data-visual-source="菜单图标形状都一样，只有当前页的颜色不同，就突出出来">
+    <p class="fig-title">点一个菜单项，看当前位置怎么标出来</p>
+    <div class="tabs" id="f4" role="group" aria-label="菜单示意">
+      <button class="tab cur" data-i="0" aria-pressed="true">首页</button>
+      <button class="tab" data-i="1" aria-pressed="false">课程</button>
+      <button class="tab" data-i="2" aria-pressed="false">成绩</button>
+      <button class="tab" data-i="3" aria-pressed="false">资料</button>
+      <button class="tab" data-i="4" aria-pressed="false">设置</button>
+    </div>
+    <p class="fig-note" id="f4-note">当前位置是首页。只有这一项换了颜色，形状都一样。</p>
+    <div class="btnrow"><button class="btn ghost" id="f4-reset">回到开始</button></div>
+  </figure>
+
+  <p>连贯性是说，眼睛沿着线走，即使中间断开，人还是会把它看成一个整体。一个助学贷款申请页，原来是一条很长的排队线，用户会觉得要排很久。改成两段，中间放一块醒目的说明，线虽然断了，用户仍然把它当成一个流程，重点也更突出。</p>
+  <p>封闭性是说，大脑会补全不完整的图形。课上的题目是，界面里画了五个图标，怎么让用户知道后面还有更多？把最后一个图标画成只露出一半，用户就知道要横向找，不会以为只有五个。</p>
+  <p>对称也是一种分组方式。课上拿人脸打比方。人判断一张脸好不好看，先看左右是不是对称。界面里的元素沿中轴对称排，整体看起来更稳。</p>
+</section>
+
+<!-- ============ PART 03 ============ -->
+<section class="part">
+  <div class="part-head"><span class="num">03</span><h2>看哪里重，哪里轻</h2></div>
+  <p>页面上每个元素都有“重量”。颜色深、饱和度高、面积大的东西重。把重的东西都堆在一边，整页就往那边倒。</p>
+  <p>版面平衡，是指视觉中心和几何中心基本重合。几何中心就是页面的中心点；视觉中心是按重量算出来的平均位置。两者越接近，界面看起来越稳当、正式。</p>
+  <p>下面的图可以试一下。先看一个偏重的页面，再按按钮改一改，看重心怎么移动。虚线十字是几何中心，黄点是视觉重心。</p>
+
+  <figure class="fig" data-visual-type="交互演示" data-visual-relation="深色块越重，视觉重心越偏左；把深色变浅、在右边加一块，重心回到中间" data-visual-source="颜色深、饱和度高的东西显得重；多放浅色、放大浅色来平衡">
+    <p class="fig-title">视觉重心和几何中心</p>
+    <svg class="bal" id="f5" viewBox="0 0 360 240" role="img" aria-label="版面平衡示意：左边一块深色，右边一块浅色，黄点是视觉重心">
+      <rect class="frame" x="0.5" y="0.5" width="359" height="239" rx="8"/>
+      <rect id="f5a" class="blk dark" x="30" y="50" width="130" height="150" rx="6"/>
+      <rect id="f5b" class="blk light" x="245" y="60" width="75" height="55" rx="6"/>
+      <rect id="f5c" class="blk light" x="245" y="150" width="75" height="55" rx="6" style="display:none"/>
+      <line class="geo" x1="180" y1="0" x2="180" y2="240"/>
+      <line class="geo" x1="0" y1="120" x2="360" y2="120"/>
+      <circle class="geo-dot" cx="180" cy="120" r="2.5"/>
+      <circle id="f5vc" class="vc" cx="180" cy="120" r="7"/>
+      <text id="f5lab" class="mut" x="190" y="108">视觉重心</text>
+    </svg>
+    <p class="fig-note" id="f5-note">视觉重心离几何中心较远，偏向左边。</p>
+    <div class="btnrow">
+      <button class="btn" id="f5-toggle">切换左边大块的深浅</button>
+      <button class="btn" id="f5-add">右下加一块浅色</button>
+      <button class="btn ghost" id="f5-reset">回到开始</button>
+    </div>
+  </figure>
+
+  <p>调平衡有两个方向。一是让重的东西轻一些，比如把深色换成浅色，或者少放几个。二是在轻的一边多放一点，浅色的元素可以多放几个，或者放大。课上的例子是颜色比较深的少放一点，颜色比较浅的多放几个。</p>
+</section>
+
+<!-- ============ PART 04 ============ -->
+<section class="part">
+  <div class="part-head"><span class="num">04</span><h2>眼睛先去哪里</h2></div>
+  <p>阅读有固定的走向，从左上开始，从左到右，从上到下。版面要顺着这个走向排，目光才不会上下左右乱跳。</p>
+
+  <figure class="fig" data-visual-type="示意" data-visual-relation="常规顺序是左上到右下；不常见的元素会把视线拉到角落" data-visual-source="不要把不常见的东西放在右下角，眼睛会先到那里">
+    <p class="fig-title">常规的走向，和被抢先看到的元素</p>
+    <svg viewBox="0 0 360 230" role="img" aria-label="页面示意：编号 1 到 4 是常规的阅读顺序，右下角斜纹块先被看到">
+      <defs>
+        <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="8" height="8" style="fill:var(--lemon-tint)"/>
+          <line x1="0" y1="0" x2="0" y2="8" style="stroke:var(--lemon)" stroke-width="3"/>
+        </pattern>
+        <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" style="fill:var(--ink)"/>
+        </marker>
+      </defs>
+      <rect x="0.5" y="0.5" width="359" height="229" rx="8" fill="none" style="stroke:var(--line)"/>
+      <rect x="20" y="18" width="150" height="26" rx="6" style="fill:var(--grey-tint)"/>
+      <rect x="190" y="18" width="150" height="26" rx="6" style="fill:var(--grey-tint)"/>
+      <rect x="20" y="58" width="320" height="42" rx="6" style="fill:var(--ink-tint)"/>
+      <rect x="20" y="114" width="150" height="96" rx="6" style="fill:var(--grey-tint)"/>
+      <rect x="190" y="114" width="150" height="96" rx="6" fill="url(#hatch)" style="stroke:var(--lemon)"/>
+      <polyline points="40,31 210,31 40,71 220,71 40,127 40,159" fill="none" style="stroke:var(--ink)" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+      <g font-size="12" font-family="inherit">
+        <circle cx="34" cy="31" r="10" style="fill:var(--ink)"/><text x="34" y="35" text-anchor="middle" style="fill:var(--ink-on)">1</text>
+        <circle cx="204" cy="31" r="10" style="fill:var(--ink)"/><text x="204" y="35" text-anchor="middle" style="fill:var(--ink-on)">2</text>
+        <circle cx="34" cy="71" r="10" style="fill:var(--ink)"/><text x="34" y="75" text-anchor="middle" style="fill:var(--ink-on)">3</text>
+        <circle cx="34" cy="127" r="10" style="fill:var(--ink)"/><text x="34" y="131" text-anchor="middle" style="fill:var(--ink-on)">4</text>
+      </g>
+      <text x="265" y="178" font-size="12" text-anchor="middle" style="fill:var(--fg)">先被看到</text>
+    </svg>
+    <p class="fig-cap">编号 1 到 4 是眼睛的常规走向。右下角的斜纹块颜色、形状都特别，视线会先跳过去，再绕回左上。</p>
+  </figure>
+
+  <p>有些东西会被先看到。比较亮、颜色饱和度高的；单独放着、没有挨着别的东西的；有颜色的，比黑白的先看到；深色区域先于浅色区域；大的，或者形状奇怪的，先于小的。</p>
+
+  <ul class="items">
+    <li><i data-lucide="sun"></i><span><b>亮和鲜艳的对象</b>，比暗淡的先被看到。</span></li>
+    <li><i data-lucide="scan"></i><span><b>孤立的对象</b>，单独放着，也容易被注意。</span></li>
+    <li><i data-lucide="palette"></i><span><b>有颜色的东西</b>先于黑白的被看到。</span></li>
+    <li><i data-lucide="contrast"></i><span><b>深色区域</b>先于浅色区域被看到。</span></li>
+    <li><i data-lucide="maximize-2"></i><span><b>大的，或形状奇怪的</b>，先于小的、常规的。</span></li>
+  </ul>
+
+  <p>所以不要为了好看，把奇怪的图片放到右下角。那里一旦最显眼，视线会先跑到那里，再绕回左上去读正文。</p>
+  <p>课上还拿一则广告做了反例。广告的文字排法没有顺着眼睛的走向，第一次读的人要绕着排版去猜句子从哪里开始读，读通了也要花时间。后来换成从左到右、从上到下的排法，就顺了。</p>
+</section>
+
+<!-- ============ PART 05 ============ -->
+<section class="part">
+  <div class="part-head"><span class="num">05</span><h2>相关的看起来一样，不相关的看起来不一样</h2></div>
+  <p>一致性是说，相关的对象要看起来一样。同一个系统里的界面，要用同样的规则。标题放在同样的位置，字的大小写一样，按钮样式一样，导航条的按钮大小一样。</p>
+  <p>下面这两个页面来自同一个系统。标题位置不同，大小写不同，图片有没有底色不同，有没有边框不同，按钮样式也不同。用户会以为这是两个不同的系统。</p>
+
+  <figure class="fig" data-visual-type="对照" data-visual-relation="同一系统的两个页面：不一致时像两个系统，统一后用户只需学一次" data-visual-source="标题位置、大小写、有没有底图、有没有边框、按钮样式，都要统一">
+    <p class="fig-title">同一系统的两个页面</p>
+    <p class="cmp-label">改之前</p>
+    <div class="pages">
+      <div class="pg a">
+        <div class="hd"><span>页面 A</span><span>菜单</span></div>
+        <div class="t">课程列表</div>
+        <div class="pic"></div>
+        <span class="b">查看</span>
+        <div class="lines"><i></i><i></i></div>
+      </div>
+      <div class="pg b">
+        <div class="hd"><span>页面 B</span><span>菜单</span></div>
+        <div class="t">course list</div>
+        <div class="pic"></div>
+        <span class="b">Open</span>
+        <div class="lines"><i></i><i></i></div>
+      </div>
+    </div>
+    <div class="diffs">
+      <span>标题位置不同</span><span>大小写不同</span><span>底图有无不同</span><span>按钮样式不同</span>
+    </div>
+    <p class="cmp-label">改之后</p>
+    <div class="pages">
+      <div class="pg c">
+        <div class="hd"><span>页面 A</span><span>菜单</span></div>
+        <div class="t">课程列表</div>
+        <div class="pic"></div>
+        <span class="b">查看</span>
+        <div class="lines"><i></i><i></i></div>
+      </div>
+      <div class="pg d">
+        <div class="hd"><span>页面 B</span><span>菜单</span></div>
+        <div class="t">成绩列表</div>
+        <div class="pic"></div>
+        <span class="b">查看</span>
+        <div class="lines"><i></i><i></i></div>
+      </div>
+    </div>
+    <p class="fig-cap">改之后，标题位置、按钮、底图的样式都固定下来，用户换一个页面，也知道去哪里找东西。</p>
+  </figure>
+
+  <p>做到一致，有两个办法。一是先看现有系统用的是什么设计模式，尽量沿用它。二是把页面框架做成模板，每一页都用同一个模板。这样做，用户换到新页面，不用重新学。</p>
+  <p>对比是说，不同性质的东西要看起来不同。标题要比正文大，或者加粗、换字体，用户一眼就能分清哪里是标题。当前所在的位置用颜色标出来，用户就知道自己在哪一项里。</p>
+  <p>格式上也一样。课上提醒，项目报告的字体、间距、大小写要统一；有的同学段落间距忽大忽小，读起来很乱。</p>
+</section>
+
+<!-- ============ PART 06 ============ -->
+<section class="part">
+  <div class="part-head"><span class="num">06</span><h2>简洁，但不能少了要用的</h2></div>
+  <p>课上引用爱因斯坦的一句话，大意是一切应该尽可能简单，但不能更简单。简化是有度的。该删的是和需求无关的东西，用户要用的内容必须留下。</p>
+  <p class="orig">“尽可能简单，但不能更简单。”<small>课上引用的爱因斯坦的话，原文大意相同。</small></p>
+
+  <p>具体做法有这几条。</p>
+  <ul class="items">
+    <li><i data-lucide="target"></i><span><b>服务于系统的用途。</b>界面设计要先看这个软件是做什么的，内容围绕它展开。</span></li>
+    <li><i data-lucide="users"></i><span><b>照顾使用的人。</b>如果用户是老人、小孩，或者视力不好，就把图标和文字放大，内容再删一些。</span></li>
+    <li><i data-lucide="layers"></i><span><b>一个界面只讲一个主题。</b>主题一多，用户要先花时间把它们分开。</span></li>
+    <li><i data-lucide="move-horizontal"></i><span><b>尽量不要左右滚动。</b>左右滚动要把眼睛来回拉，要对比的内容也就分散了。</span></li>
+    <li><i data-lucide="type"></i><span><b>重要的列名放大</b>，让注意力先落在那里。</span></li>
+  </ul>
+
+  <p>留白也是设计的一部分。课上提出一个参考目标，页面上大约六成是空白。这个数不是硬性要求，要根据内容调整。内容越多，留白越难做到，但空隙能帮用户找到自己要读的那一块。</p>
+
+  <figure class="fig" data-visual-type="示意" data-visual-relation="留白约六成是参考目标；内容太满时用户很难找到要读的那一块" data-visual-source="目标是每个页面上大约 60% 的空白，可以根据自己的内容调整">
+    <p class="fig-title">页面留白的参考目标</p>
+    <div class="ws-bar" role="img" aria-label="内容约占四成，留白约占六成">
+      <div class="used">内容约 40%</div>
+      <div class="free">留白约 60%</div>
+    </div>
+    <div class="ws-tgt"><span class="m">参考目标</span></div>
+    <div class="thumbs">
+      <div class="thumb crowded">
+        <div class="lab">内容塞满，找不到重点</div>
+        <div class="grid">
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        </div>
+      </div>
+      <div class="thumb spacious">
+        <div class="lab">留出空隙，重点突出</div>
+        <div class="grid">
+          <i></i><i></i><i></i><i></i>
+        </div>
+      </div>
+    </div>
+    <p class="fig-cap">示意图，块的数量只为对比疏密，不代表实际页面。</p>
+  </figure>
+</section>
+
+<!-- ============ PART 07 ============ -->
+<section class="part">
+  <div class="part-head"><span class="num">07</span><h2>能不能点，看得出来吗</h2></div>
+  <p>可供性（课上也叫示能）指用户感知到的“能做什么”，要和系统实际能做的一致。能点的东西要看起来能点，不能点的东西也要一眼看出来不能点。</p>
+  <p>先猜一下，下面三个元素哪些能点？猜完再点开看。</p>
+
+  <figure class="fig" data-visual-type="交互演示" data-visual-relation="外观和实际能否点击要对应；看起来能点但不能点，会让用户白白尝试" data-visual-source="按钮、图片、看起来能点的图标三种情况">
+    <p class="fig-title">先猜，再看答案</p>
+    <div class="aff" id="f9">
+      <div class="acard guess" data-ans="yes" data-why="按钮的样子就是能按，这一类最容易理解。">
+        <div class="vis"><span class="vbtn">查看详情</span></div>
+        <p class="q">这个按钮能点吗？</p>
+        <div><button class="gbtn" data-g="yes">能</button><button class="gbtn" data-g="no">不能</button></div>
+        <p class="res"></p>
+      </div>
+      <div class="acard guess" data-ans="yes" data-why="鼠标移上去会有变化，点进去能看到详情。这种可以点的东西，平常只像一张图片，用户不容易发现。">
+        <div class="vis"><span class="vpic">客厅 · 图片</span></div>
+        <p class="q">这张图片能点吗？</p>
+        <div><button class="gbtn" data-g="yes">能</button><button class="gbtn" data-g="no">不能</button></div>
+        <p class="res"></p>
+      </div>
+      <div class="acard guess" data-ans="no" data-why="图标看起来是可以点的，但其实只是装饰。用户点了没有反应，就会怀疑界面坏了。">
+        <div class="vis"><span class="vicon"><i data-lucide="sparkles"></i>智能推荐</span></div>
+        <p class="q">这个图标能点吗？</p>
+        <div><button class="gbtn" data-g="yes">能</button><button class="gbtn" data-g="no">不能</button></div>
+        <p class="res"></p>
+      </div>
+    </div>
+    <div class="btnrow"><button class="btn ghost" id="f9-reset">回到开始</button></div>
+  </figure>
+
+  <p>课上举的例子是这样，有些页面上的图片和文字看起来只是普通内容，实际点进去能看详情；有些图标看起来能点，点了却没有反应。两种情况都会让用户浪费时间，或者错过重要信息。</p>
+
+  <p>可见性是说，重要的控件要一眼能找到。课上的例子是紧急报警，如果一按就能报警，按钮就该放在一眼能看到的地方，不能藏在菜单里找半天。</p>
+  <p>操作之前，用户最好就能预计结果。买鞋的时候，如果到最后一步才发现没有货，前面选好的尺码、填好的信息都白费了。把没货的尺码在一开始就灰掉，用户就不会走到那一步。</p>
+
+  <figure class="fig" data-visual-type="交互演示" data-visual-relation="有货的号码能选，没货的灰掉，点了给出原因" data-visual-source="没有尺码的号，是灰色的，点不了，让用户知道系统的状态">
+    <p class="fig-title">选尺码，没货的号一开始就灰掉</p>
+    <div class="sizes" id="f10-sizes" role="group" aria-label="尺码示意"></div>
+    <p class="fig-note" id="f10-note">请选一个号码。灰色的号码已经没有货。</p>
+    <div class="btnrow"><button class="btn ghost" id="f10-reset">回到开始</button></div>
+    <p class="fig-cap">示意，号码和库存为演示用，不是实际数据。</p>
+  </figure>
+</section>
+
+<!-- ============ PART 08 ============ -->
+<section class="part">
+  <div class="part-head"><span class="num">08</span><h2>点了之后，系统要有回应</h2></div>
+  <p>用户做了操作，就要有结果。前面讲记忆时提过三个时间点，0.1 秒和 1 秒，用户不觉得等得久，不用额外处理；超过 10 秒，如果还没给出结果，就一定要给反馈。</p>
+  <p>下面的图可以选一个等待时长，看系统该怎么做。</p>
+
+  <figure class="fig" data-visual-type="交互演示" data-visual-relation="等待时间越长，越需要反馈；超过 10 秒必须给出反馈" data-visual-source="0.1 秒和 1 秒不觉得久；超过 10 秒一定要有反馈；用状态条和百分比进度">
+    <p class="fig-title">等待多久，要不要给反馈</p>
+    <div class="scale" aria-hidden="true">
+      <div class="track"></div>
+      <div class="zone z1"></div>
+      <div class="zone z2"></div>
+      <div class="zone z3"></div>
+      <div class="tline" style="left:20%"></div>
+      <div class="tline" style="left:50%"></div>
+      <div class="tline" style="left:80%"></div>
+      <span class="tick" style="left:20%">0.1 秒</span>
+      <span class="tick" style="left:50%">1 秒</span>
+      <span class="tick" style="left:80%">10 秒</span>
+      <div class="mark" id="f11-mark" style="left:50%"></div>
+    </div>
+    <div class="legend"><span class="l1">不用额外处理</span><span class="l2">中间地带</span><span class="l3">必须反馈</span></div>
+    <div class="btnrow">
+      <button class="btn" data-t="0.1">0.1 秒</button>
+      <button class="btn" data-t="1">1 秒</button>
+      <button class="btn" data-t="5">5 秒</button>
+      <button class="btn" data-t="12">12 秒</button>
+    </div>
+    <p class="fig-note" id="f11-note">不用额外处理。用户不觉得等得久。</p>
+  </figure>
+
+  <p>等待的时候，进度条、状态条或者百分比，都能告诉用户系统在忙。用户知道自己提交的任务在进行，就不会那么焦虑，也不会反复点按钮。</p>
+  <p>加入购物车是常见的反馈例子。点了之后弹出“已加入”，用户就放心。没有提示的时候，用户不确定有没有加上，要去购物车里找，找不到就开始怀疑是不是没点中。</p>
+</section>
+
+<!-- ============ PART 09 ============ -->
+<section class="part">
+  <div class="part-head"><span class="num">09</span><h2>座位预约题，用准则设计一套界面</h2></div>
+  <p>课上留了一道练习，设计一个自习室的座位预约系统，只设计界面。要求如下。可以预约从今天起七天之内的座位；每天只能预约一个座位，但可以连续预约好几天；选座位的方式可以像电影院选座；选完要有一个确认页，确认之前能修改；确认后出现预订成功的页面，并能查看自己的预订。</p>
+
+  <figure class="fig" data-visual-type="流程" data-visual-relation="从选日期到查看预订，六个页面的先后关系" data-visual-source="选座、填信息、确认、修改、预订成功、查看预订">
+    <p class="fig-title">预约流程，六个页面</p>
+    <div class="flow">
+      <div class="step"><i data-lucide="calendar"></i><div><b>选日期</b><span>今天起 7 天内，可以选多天，每天一个座位。</span></div></div>
+      <div class="step"><i data-lucide="armchair"></i><div><b>选座位</b><span>像电影院选座。已被订走的座位直接灰掉。</span></div></div>
+      <div class="step"><i data-lucide="user"></i><div><b>填个人信息</b><span>可以假设已经登录，姓名、ID 已经有了。</span></div></div>
+      <div class="step"><i data-lucide="clipboard-check"></i><div><b>确认页</b><span>确认前可以修改选择。</span></div></div>
+      <div class="step"><i data-lucide="circle-check"></i><div><b>预订成功</b><span>告诉用户预订已完成。</span></div></div>
+      <div class="step"><i data-lucide="list"></i><div><b>查看我的预订</b><span>列出和自己相关的预订。</span></div></div>
+    </div>
+    <p class="fig-cap">流程只是一种组织方式，页面之间的关系也可以用自己的方式画。</p>
+  </figure>
+
+  <p>作业要求画出界面，不能只写文字。可以手画，也可以用原型或线框图工具画。每个界面底下要有文字说明，写清这一页用了哪些准则、准则叫什么、含义是什么、在这里怎么用。</p>
+
+  <div class="exam" data-visual-type="考核块">
+    <p class="et"><i data-lucide="clipboard-list"></i>作业与项目安排</p>
+
+    <h4>已定（老师当堂说的）</h4>
+    <ul>
+      <li>作业交文档，Word 或 PDF 都可以。要有界面图和准则说明。</li>
+      <li>可以用 AI 辅助，但要有自己的思考，不要全部交给 AI。</li>
+      <li>做不完的，第二天晚上前交都可以，即 11 月 27 日晚前（口头说法，具体时刻没有定）。</li>
+      <li>项目第二次 Diary 在 Canvas 里加了入口，大家上传。</li>
+      <li>项目的 Diary 从第 14 周周四开始，第 15 周、第 16 周各两次，一共五次。</li>
+      <li>第一次答辩约三周后开始。项目主体要在答辩前做完，报告在全部答辩结束后交，报告计入期末成绩。</li>
+    </ul>
+
+    <h4>待定</h4>
+    <ul>
+      <li>这次作业占平时成绩多少，老师说可能是 5 分，还没有完全决定。</li>
+      <li>平时成绩里已有 6 分，还有 4 分会再出一次题，具体以钉钉群的通知为准（录音转写，待确认）。</li>
+      <li>项目相关部分，老师口头估计至少约 55 分。录音识别里还出现过 50 分，以课程公布的材料为准。</li>
+      <li>下周四有企业专家来讲测试，活动按小组进行。</li>
+    </ul>
+
+    <p class="tag">这是课堂口头说明，不是书面通知。</p>
+  </div>
+
+  <p>课上有人问，已经交的作业全都是文字，要不要重做？</p>
+  <div class="bub">
+    <div class="q"><span class="who">提问的同学</span>已经交的同学全部都是文字，要重做吗？</div>
+    <div class="a"><span class="who">老师</span>要打回重新做一下。</div>
+  </div>
+  <p class="orig">“因为我看不到你的界面。”<small>课上老师的原话，说明为什么只写文字不行。</small></p>
+
+  <p>下面两道自测题，用座位题的例子改一个条件。先想，再展开看答案。</p>
+
+  <details>
+    <summary>先猜一下，如果预约范围改成最多 3 天，哪里要改？</summary>
+    <p>选日期的页面要改，把可选范围限制在 3 天；提示文字也要改。“每天只能预约一个座位”这条规则不用动。</p>
+  </details>
+  <details>
+    <summary>先猜一下，一个页面要放 12 个订单，按 7±2 怎么排？</summary>
+    <p>分成三到四组，每组三到四项，组与组之间拉开距离。这样每组都在短时记忆能保留的范围内，用户也能看出组与组的关系。</p>
+  </details>
+</section>
+
+<footer class="src">
+  <p>来源</p>
+  <ul>
+    <li>课堂逐字稿，实用人机交互第 15 讲，录于 2026 年 11 月 26 日。逐字稿由机器转写，未逐句人工听校。</li>
+    <li>没有课件，内容只依据逐字稿。</li>
+  </ul>
+  <p style="margin-top:12px">待回听</p>
+  <ul>
+    <li>00:57:00 至 00:57:13 附近，转写的衔接不清楚，这里没有写入正文。</li>
+    <li>00:43:56 至 00:54:18 是课间，没有写入正文。</li>
+    <li>作业截止时间、平时成绩的分值、项目部分的分数（50 或 55），需要以课程公布的材料为准。</li>
+  </ul>
+</footer>
+<div class="foot"></div>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+<script>
+(function(){
+  function $(s, r){ return (r || document).querySelector(s); }
+  function $$(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
+
+  /* F1 three questions */
+  var f1 = $('#f1');
+  var f1Notes = {
+    crumb: '面包屑：首页 › 课程 › 第 15 讲，告诉用户现在在哪一层。',
+    nav: '左侧导航：列出下一步能去的地方，当前项用颜色标出。',
+    title: '标题和当前菜单项：说明这一页是什么。'
+  };
+  function f1Set(zone){
+    $$('[data-zone]', f1).forEach(function(z){
+      z.classList.toggle('hot', !!zone && z.getAttribute('data-zone') === zone);
+    });
+    $('#f1-note').textContent = zone ? f1Notes[zone] : '点一个问题，看页面哪里在回答它。';
+  }
+  $$('[data-q]').forEach(function(b){
+    b.addEventListener('click', function(){ f1Set(b.getAttribute('data-q')); });
+  });
+  $('#f1-reset').addEventListener('click', function(){ f1Set(null); });
+
+  /* F4 similarity tabs */
+  var tabs = $$('#f4 .tab');
+  var tabNames = ['首页', '课程', '成绩', '资料', '设置'];
+  function setTab(i){
+    tabs.forEach(function(t, j){
+      t.classList.toggle('cur', j === i);
+      t.setAttribute('aria-pressed', j === i ? 'true' : 'false');
+    });
+    $('#f4-note').textContent = '当前位置是' + tabNames[i] + '。只有这一项换了颜色，形状都一样。';
+  }
+  tabs.forEach(function(t, j){ t.addEventListener('click', function(){ setTab(j); }); });
+  $('#f4-reset').addEventListener('click', function(){ setTab(0); });
+
+  /* F5 balance */
+  var blocks = {
+    a: { x: 30, y: 50, w: 130, h: 150, dark: true },
+    b: { x: 245, y: 60, w: 75, h: 55, dark: false },
+    c: { x: 245, y: 150, w: 75, h: 55, dark: false, on: false }
+  };
+  var elA = $('#f5a'), elB = $('#f5b'), elC = $('#f5c');
+  var vc = $('#f5vc'), vcLab = $('#f5lab');
+  function f5Draw(){
+    var items = [
+      { el: elA, b: blocks.a, on: true },
+      { el: elB, b: blocks.b, on: true },
+      { el: elC, b: blocks.c, on: !!blocks.c.on }
+    ];
+    var sw = 0, sx = 0, sy = 0;
+    items.forEach(function(it){
+      var b = it.b;
+      it.el.setAttribute('x', b.x);
+      it.el.setAttribute('y', b.y);
+      it.el.setAttribute('width', b.w);
+      it.el.setAttribute('height', b.h);
+      it.el.setAttribute('class', 'blk ' + (b.dark ? 'dark' : 'light'));
+      it.el.style.display = it.on ? '' : 'none';
+      if (it.on){
+        var wgt = b.w * b.h * (b.dark ? 1 : 0.35);
+        sw += wgt;
+        sx += wgt * (b.x + b.w / 2);
+        sy += wgt * (b.y + b.h / 2);
+      }
+    });
+    var cx = sx / sw, cy = sy / sw;
+    vc.setAttribute('cx', cx.toFixed(1));
+    vc.setAttribute('cy', cy.toFixed(1));
+    vcLab.setAttribute('x', (cx + 10).toFixed(1));
+    vcLab.setAttribute('y', (cy - 10).toFixed(1));
+    var d = Math.round(Math.hypot(cx - 180, cy - 120));
+    $('#f5-note').textContent = '视觉重心离几何中心约 ' + d + ' 像素。' +
+      (d < 12 ? '基本平衡了。' : '还偏着，可以把深的变浅，或在轻的一边多放。');
+  }
+  $('#f5-toggle').addEventListener('click', function(){ blocks.a.dark = !blocks.a.dark; f5Draw(); });
+  $('#f5-add').addEventListener('click', function(){ blocks.c.on = true; f5Draw(); });
+  $('#f5-reset').addEventListener('click', function(){
+    blocks.a.dark = true; blocks.c.on = false; f5Draw();
+  });
+  f5Draw();
+
+  /* F9 affordance guesses */
+  var cards = $$('#f9 .guess');
+  cards.forEach(function(card){
+    var ans = card.getAttribute('data-ans') === 'yes';
+    var why = card.getAttribute('data-why');
+    var res = $('.res', card);
+    $$('button[data-g]', card).forEach(function(b){
+      b.addEventListener('click', function(){
+        var guessYes = b.getAttribute('data-g') === 'yes';
+        var right = guessYes === ans;
+        res.className = 'res ' + (right ? 'right' : 'wrong');
+        res.textContent = (right ? '猜对了。' : '猜错了。') + why;
+      });
+    });
+  });
+  $('#f9-reset').addEventListener('click', function(){
+    cards.forEach(function(card){
+      var res = $('.res', card);
+      res.className = 'res';
+      res.textContent = '';
+    });
+  });
+
+  /* F10 sizes */
+  var sizeWrap = $('#f10-sizes');
+  var sizeList = ['36', '37', '38', '39', '40', '41', '42'];
+  var offSet = { '37': true, '40': true, '41': true };
+  var sizeNote = $('#f10-note');
+  var defaultSizeNote = '请选一个号码。灰色的号码已经没有货。';
+  sizeList.forEach(function(s){
+    var b = document.createElement('button');
+    b.className = 'size' + (offSet[s] ? ' off' : '');
+    b.textContent = s;
+    b.setAttribute('data-s', s);
+    b.setAttribute('aria-disabled', offSet[s] ? 'true' : 'false');
+    sizeWrap.appendChild(b);
+  });
+  $$('.size', sizeWrap).forEach(function(b){
+    b.addEventListener('click', function(){
+      var s = b.getAttribute('data-s');
+      if (offSet[s]){
+        sizeNote.className = 'fig-note warn';
+        sizeNote.textContent = s + ' 号已经没有货，按钮不能选。这一步在选尺码时就该让用户知道。';
+        return;
+      }
+      $$('.size', sizeWrap).forEach(function(x){ x.classList.remove('sel'); });
+      b.classList.add('sel');
+      sizeNote.className = 'fig-note';
+      sizeNote.textContent = '已选 ' + s + ' 号，可以进入下一步。';
+    });
+  });
+  $('#f10-reset').addEventListener('click', function(){
+    $$('.size', sizeWrap).forEach(function(x){ x.classList.remove('sel'); });
+    sizeNote.className = 'fig-note';
+    sizeNote.textContent = defaultSizeNote;
+  });
+
+  /* F11 response time */
+  var mark = $('#f11-mark');
+  var timeNote = $('#f11-note');
+  function f11(t){
+    var pos = Math.max(4, Math.min(96, 50 + 30 * Math.log10(t)));
+    mark.style.left = pos.toFixed(1) + '%';
+    var msg;
+    if (t <= 1){
+      msg = '不用额外处理。用户不觉得等得久，结果出来就行。';
+      timeNote.className = 'fig-note';
+    } else if (t < 10){
+      msg = '这一段没有硬性数字。课上举的例子是状态条和百分比进度，让用户知道系统在忙。';
+      timeNote.className = 'fig-note';
+    } else {
+      msg = '超过 10 秒还没出结果，一定要给反馈，让用户知道系统在忙，而不是死机。';
+      timeNote.className = 'fig-note warn';
+    }
+    timeNote.textContent = msg;
+  }
+  $$('[data-t]').forEach(function(b){
+    b.addEventListener('click', function(){ f11(parseFloat(b.getAttribute('data-t'))); });
+  });
+  f11(1);
+
+  if (window.lucide && typeof window.lucide.createIcons === 'function'){
+    window.lucide.createIcons();
+  }
+})();
+</script>
+</body>
+</html>
