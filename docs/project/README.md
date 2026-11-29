@@ -13,6 +13,8 @@
 | [materials/测试用例.md](materials/测试用例.md) | 每场讲座的“结论 → 远处补充”时间点、正式测试题和标准答案、原型要用的要点和片段 |
 | [materials/字幕扫描结果.md](materials/字幕扫描结果.md) | 字幕扫描脚本的输出 |
 | [research/访谈提纲.md](research/访谈提纲.md) | 线上访谈提纲（英文）：开场白、4 个问题、文字版、记录表；末尾附中文译文。可直接放进报告附录 |
+| [设计原则.md](设计原则.md) | 6 条设计原则（课上出处 + 调研依据 + demo 上的位置）和 demo 的布局说明 |
+| [sketches/tidb-notes-demo.html](sketches/tidb-notes-demo.html) | Demo：TiDB 讲座的图文笔记 + 双时间轴，右键听原声。浏览器直接打开；视频和字幕要在页面里选本地文件 |
 | [diary/](diary/) | Diary 草稿（英文），定稿后再复制进 Word 模板 |
 | `figures/` | 报告要用的图。`F02-late-caveat-gaps.svg` 是远距离补充的统计图 |
 | `../../tools/scan_caveats.py` | 扫描讲座字幕，找出“隔很久才补充或改口”的候选句子 |

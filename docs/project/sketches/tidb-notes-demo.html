@@ -1,0 +1,823 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TiDB 讲座笔记 · 双时间轴 demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!-- PLAN
+核心：讲者开场就说“能用 TiDB 就不再用 MySQL”，但适用前提到第 28 分钟才补。笔记按主题重排，右侧双时间轴把每节笔记连回讲座里的几段原声。
+材料：冯光普《MySQL 又不是不能用，为什么用 TiDB？》B 站 BV1pb421Y74c 的本地视频与自动字幕。
+颜色线索：数据库常见的湖蓝界面；“后面补充”用砖橙提醒；“又讲到”用紫；举例用橄榄绿。
+交互：笔记任意处右键 = 从这段原声开始播放；右侧 笔记线 ↔ 讲座线 连线；点讲座线上的色块跳播并滚到对应笔记。
+-->
+<style>
+:root {
+  --bg: #F4F6F7;
+  --paper: #FFFFFF;
+  --ink: #1C2329;
+  --ink2: #3A444D;
+  --muted: #6A757F;
+  --line: #DCE2E6;
+  --soft: #EDF1F3;
+  --theme: #17808E;
+  --theme-soft: #DCEFF1;
+  --again: #7656C6;
+  --again-soft: #ECE6F9;
+  --caveat: #C25419;
+  --caveat-soft: #FBE8DC;
+  --example: #5A8A2B;
+  --example-soft: #E8F1DC;
+  --radius: 16px;
+  --font: "Google Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111518; --paper: #1A2025; --ink: #E7EBEE; --ink2: #C3CBD2; --muted: #8E99A3; --line: #2C353C; --soft: #222A30;
+    --theme: #4FC1CF; --theme-soft: #163338; --again: #B39CF5; --again-soft: #2A2441;
+    --caveat: #F08A4B; --caveat-soft: #3A2417; --example: #9CCB64; --example-soft: #22301A;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 16.5px; line-height: 1.8; font-variant-numeric: tabular-nums; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--theme); outline-offset: 2px; }
+.lucide { width: 16px; height: 16px; stroke-width: 2; flex: none; }
+
+.layout { display: grid; grid-template-columns: 200px minmax(0, 720px) 250px; gap: 36px; max-width: 1330px; margin: 0 auto; padding: 0 24px; }
+
+/* ---------- 左：大纲 ---------- */
+.toc { position: sticky; top: 0; height: 100vh; padding: 40px 0 24px; overflow-y: auto; font-size: 14px; line-height: 1.5; }
+.toc .tl { font-size: 12px; color: var(--muted); letter-spacing: .08em; margin-bottom: 10px; }
+.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.toc a { display: grid; grid-template-columns: 26px 1fr; gap: 4px; padding: 7px 8px; border-radius: 10px; color: var(--ink2); text-decoration: none; }
+.toc a .n { font-family: var(--mono); font-size: 12px; color: var(--muted); padding-top: 1px; }
+.toc a:hover { background: var(--soft); }
+.toc a.on { background: var(--theme-soft); color: var(--ink); font-weight: 600; }
+.toc a.on .n { color: var(--theme); }
+.toc .kinds { margin-top: 22px; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.toc .kinds span { display: inline-flex; gap: 8px; align-items: center; }
+.sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.sw.main { background: var(--theme); } .sw.again { background: var(--again); } .sw.caveat { background: var(--caveat); } .sw.example { background: var(--example); }
+
+/* ---------- 中：笔记 ---------- */
+main { padding: 44px 0 120px; min-width: 0; }
+.kicker { font-size: 13px; color: var(--theme); letter-spacing: .1em; }
+h1 { font-size: 31px; line-height: 1.3; margin: 6px 0 10px; text-wrap: balance; }
+.meta { color: var(--muted); font-size: 14px; }
+.lead { color: var(--ink2); margin: 14px 0 0; max-width: 40em; }
+.tip { margin: 22px 0 8px; display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-radius: 12px; background: var(--theme-soft); color: var(--ink); font-size: 14.5px; line-height: 1.6; }
+.tip b { color: var(--theme); }
+.tip .x { margin-left: auto; border: 0; background: transparent; color: var(--muted); padding: 2px 6px; }
+
+.part { padding-top: 56px; }
+.ph { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.ph .num { font-family: var(--mono); font-size: 13px; padding: 2px 8px; border-radius: 7px; background: var(--theme-soft); color: var(--theme); }
+.ph h2 { font-size: 21px; margin: 0; line-height: 1.4; }
+.ph::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.part > p, .card > p { margin: 0 0 12px; }
+.card { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px 20px; margin: 14px 0; }
+.card h3 { font-size: 17px; margin: 0 0 12px; line-height: 1.45; }
+.small { font-size: 13.5px; color: var(--muted); }
+
+/* 可右键的块 */
+[data-seg] { position: relative; border-radius: 12px; }
+@media (hover: none) { main [data-seg] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } }
+main [data-seg]:hover { outline: 1.5px solid color-mix(in srgb, var(--theme) 55%, transparent); outline-offset: 3px; }
+main [data-seg].playing { background-color: color-mix(in srgb, var(--theme-soft) 70%, transparent); outline: 2px solid var(--theme); outline-offset: 3px; }
+.hint { position: fixed; z-index: 30; pointer-events: none; font-size: 12px; line-height: 1; padding: 6px 8px; border-radius: 7px; background: var(--ink); color: var(--paper); white-space: nowrap; opacity: 0; transition: opacity .12s; }
+.hint.show { opacity: .92; }
+.hint .k { font-weight: 700; }
+
+/* 引语 */
+.quote { font-size: 22px; line-height: 1.55; font-weight: 600; padding: 6px 4px; }
+.quote .who { display: block; font-size: 13px; font-weight: 400; color: var(--muted); margin-top: 8px; }
+
+/* 四次重复的小时间线 */
+.repeat { position: relative; margin: 8px 0 4px; padding-top: 30px; }
+.repeat .bar { position: absolute; left: 0; right: 0; top: 14px; height: 4px; border-radius: 2px; background: var(--soft); }
+.repeat .dot { position: absolute; top: 9px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; border: 3px solid var(--paper); }
+.repeat .labels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.chipcard { padding: 8px 10px; border-radius: 10px; background: var(--soft); font-size: 14px; line-height: 1.5; }
+.chipcard .t { font-family: var(--mono); font-size: 12px; font-weight: 600; display: block; }
+.k-main .t, .k-main.t { color: var(--theme); } .k-again .t { color: var(--again); } .k-caveat .t { color: var(--caveat); } .k-example .t { color: var(--example); }
+.dot.k-main { background: var(--theme); } .dot.k-again { background: var(--again); } .dot.k-caveat { background: var(--caveat); }
+
+.caveat-box { border: 1.5px dashed var(--caveat); background: var(--caveat-soft); border-radius: var(--radius); padding: 16px 18px; margin: 14px 0; }
+.caveat-box h3 { color: var(--caveat); margin: 0 0 8px; font-size: 16.5px; display: flex; gap: 8px; align-items: center; }
+.caveat-box p { margin: 0 0 8px; }
+.caveat-box a { color: var(--caveat); font-weight: 600; }
+
+/* 四种变更卡 */
+.grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.op { background: var(--soft); border-radius: 12px; padding: 12px; font-size: 14px; line-height: 1.55; display: flex; flex-direction: column; gap: 6px; }
+.op .ic { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: var(--paper); color: var(--theme); }
+.op b { font-size: 15px; }
+.tag { align-self: flex-start; font-size: 12px; padding: 1px 8px; border-radius: 999px; }
+.tag.bad { background: var(--caveat-soft); color: var(--caveat); }
+.tag.good { background: var(--theme-soft); color: var(--theme); }
+
+/* 三个特点 → 结果 */
+.flow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) 28px minmax(0, 1.1fr); gap: 10px; align-items: stretch; }
+.flow .arrow { display: grid; place-items: center; color: var(--muted); }
+.flow .res { background: var(--caveat-soft); color: var(--ink); border-radius: 12px; padding: 12px; font-size: 14px; display: flex; flex-direction: column; justify-content: center; }
+.flow .res b { color: var(--caveat); font-size: 15px; }
+
+/* 脑裂分步 */
+.steps-fig svg { display: block; width: 100%; height: auto; }
+.steps-ctl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.steps-ctl button { border: 1px solid var(--line); background: var(--paper); border-radius: 10px; padding: 5px 12px; font-size: 14px; }
+.steps-ctl button.primary { background: var(--theme); border-color: var(--theme); color: var(--paper); }
+.steps-ctl button:disabled { opacity: .4; cursor: default; }
+.steps-ctl .cnt { font-family: var(--mono); font-size: 12.5px; color: var(--muted); margin-left: auto; }
+.step-text { margin-top: 8px; font-size: 15px; min-height: 3.4em; }
+.n-box { fill: var(--soft); stroke: var(--line); stroke-width: 1.5; }
+.n-box.master { fill: var(--theme-soft); stroke: var(--theme); }
+.n-box.down { fill: var(--soft); stroke: var(--muted); stroke-dasharray: 5 4; }
+.n-box.danger { fill: var(--caveat-soft); stroke: var(--caveat); }
+.n-t { fill: var(--ink); font-size: 14px; font-weight: 600; }
+.n-s { fill: var(--muted); font-size: 12px; }
+.w-line { stroke: var(--theme); stroke-width: 2.5; fill: none; }
+.w-line.bad { stroke: var(--caveat); }
+.w-line.hb { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 3 4; }
+.arrowhead { fill: var(--theme); } .arrowhead.bad { fill: var(--caveat); } .arrowhead.hb { fill: var(--muted); }
+
+/* 两条路 */
+.fork { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.fork .path { border-radius: 12px; padding: 12px 14px; background: var(--soft); font-size: 14.5px; line-height: 1.6; }
+.fork .path h4 { margin: 0 0 6px; font-size: 15px; display: flex; gap: 8px; align-items: center; }
+.fork .no { color: var(--muted); text-decoration: line-through; }
+
+/* 对比表 */
+table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14.5px; line-height: 1.55; }
+table.cmp th { text-align: left; font-size: 12.5px; color: var(--muted); font-weight: 600; padding: 4px 10px 8px; }
+table.cmp td { padding: 10px; vertical-align: top; border-top: 1px solid var(--line); }
+table.cmp td:first-child { font-weight: 600; width: 22%; }
+table.cmp td:nth-child(2) { color: var(--ink2); width: 32%; }
+table.cmp tr[data-seg] td:first-child { border-radius: 10px 0 0 10px; }
+.hl { color: var(--theme); font-weight: 600; }
+
+.feat { display: flex; flex-wrap: wrap; gap: 8px; }
+.feat span { padding: 4px 12px; border-radius: 999px; background: var(--soft); color: var(--muted); font-size: 14px; }
+.feat span.pick { background: var(--theme); color: var(--paper); font-weight: 600; }
+
+/* Top SQL & 热力图 */
+.topsql { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-family: var(--mono); }
+.topsql .row { display: grid; grid-template-columns: 70px 1fr 44px; gap: 8px; align-items: center; }
+.topsql .b { height: 14px; border-radius: 4px; background: var(--line); }
+.topsql .row.top .b { background: var(--theme); }
+.heat { display: grid; grid-template-columns: 76px repeat(12, 1fr); gap: 3px; font-size: 12px; font-family: var(--mono); align-items: center; }
+.heat i { display: block; height: 16px; border-radius: 3px; }
+.heat .lab { color: var(--muted); }
+
+/* 趋势时间线 */
+.vt { list-style: none; margin: 0; padding: 0; position: relative; }
+.vt::before { content: ""; position: absolute; left: 58px; top: 10px; bottom: 10px; width: 2px; background: var(--line); }
+.vt li { display: grid; grid-template-columns: 50px 18px 1fr; gap: 8px; padding: 8px 6px; align-items: start; }
+.vt .y { font-family: var(--mono); font-size: 13px; color: var(--muted); text-align: right; padding-top: 2px; }
+.vt .pt { width: 12px; height: 12px; border-radius: 50%; background: var(--paper); border: 2.5px solid var(--theme); margin: 6px 0 0 1px; position: relative; z-index: 1; }
+.vt li.last .pt { background: var(--theme); }
+.vt b { display: block; }
+.vt .d { font-size: 14px; color: var(--ink2); }
+.words { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; text-align: center; }
+.words div { padding: 12px 8px; border-radius: 12px; background: var(--theme-soft); }
+.words b { display: block; font-size: 19px; color: var(--theme); }
+.words span { font-size: 13px; color: var(--ink2); }
+.arch { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.arch .col h4 { margin: 0 0 8px; font-size: 14.5px; text-align: center; }
+.arch .layer { border-radius: 10px; padding: 8px 10px; text-align: center; font-size: 13.5px; line-height: 1.5; }
+.arch .l1 { background: var(--theme-soft); }
+.arch .l2 { background: var(--soft); margin-top: 6px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 6px; }
+.arch .l2 span { background: var(--paper); border-radius: 7px; padding: 6px 2px; }
+.arch .eq { grid-column: 1 / -1; text-align: center; font-size: 14px; color: var(--ink2); }
+
+/* 阻碍 */
+.block4 .op .ic { color: var(--caveat); }
+.share { display: flex; height: 28px; border-radius: 8px; overflow: hidden; font-size: 12.5px; font-family: var(--mono); }
+.share div { display: grid; place-items: center; color: var(--paper); }
+.share .a { background: var(--theme); }
+.share .b { background: var(--muted); }
+
+.src { margin-top: 56px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 14px; }
+.src a { color: var(--muted); }
+
+/* ---------- 右：双时间轴 + 播放器 ---------- */
+.rail { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; padding: 24px 0 16px; }
+.rail-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); padding: 0 0 6px; }
+#rail { flex: 1; min-height: 200px; width: 100%; display: block; }
+.r-track { fill: var(--soft); stroke: var(--line); stroke-width: 1; }
+.r-band { fill: var(--line); cursor: pointer; }
+.r-band.on { fill: var(--theme); }
+.r-sec { fill: var(--muted); font-size: 11px; font-family: var(--mono); font-weight: 600; pointer-events: none; }
+.r-sec.on { fill: var(--paper); font-weight: 700; }
+.r-tick { stroke: var(--line); stroke-width: 1.5; }
+.r-tlab { fill: var(--muted); font-size: 10px; font-family: var(--mono); pointer-events: none; paint-order: stroke; stroke: var(--soft); stroke-width: 3px; stroke-linejoin: round; }
+.r-faint { fill: var(--line); }
+.r-seg { cursor: pointer; }
+.r-seg.main { fill: var(--theme); } .r-seg.again { fill: var(--again); } .r-seg.caveat { fill: var(--caveat); } .r-seg.example { fill: var(--example); }
+.r-con { fill: none; stroke-width: 2; opacity: .6; }
+.r-con.main { stroke: var(--theme); } .r-con.again { stroke: var(--again); } .r-con.caveat { stroke: var(--caveat); stroke-dasharray: 5 4; } .r-con.example { stroke: var(--example); }
+.r-con.hov { stroke-width: 3.5; opacity: 1; }
+.r-read { fill: var(--ink); pointer-events: none; }
+.r-play { fill: var(--ink); pointer-events: none; }
+.r-pdot { fill: var(--paper); stroke: var(--ink); stroke-width: 2; pointer-events: none; }
+.r-hit { fill: transparent; cursor: pointer; }
+
+.player { border: 1px solid var(--line); background: var(--paper); border-radius: 14px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.player video { width: 100%; aspect-ratio: 16 / 9; border-radius: 8px; background: #000; display: block; }
+.player video.hide { display: none; }
+.pctl { display: flex; align-items: center; gap: 8px; }
+.pbtn { width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--theme); color: var(--paper); display: grid; place-items: center; flex: none; }
+.ptime { font-family: var(--mono); font-size: 12.5px; }
+.pvid { margin-left: auto; border: 1px solid var(--line); background: transparent; border-radius: 8px; padding: 2px 8px; font-size: 12px; color: var(--muted); }
+.sub { font-size: 13.5px; line-height: 1.55; min-height: 3.1em; color: var(--ink2); }
+.sub .muted { color: var(--muted); }
+.perr { font-size: 13px; color: var(--caveat); display: none; }
+.perr.show { display: block; }
+.perr label { color: var(--theme); text-decoration: underline; cursor: pointer; }
+
+@media (max-width: 1180px) {
+  .layout { grid-template-columns: minmax(0, 1fr) 240px; }
+  .toc { display: none; }
+}
+@media (max-width: 700px) {
+  .layout { grid-template-columns: minmax(0, 1fr); padding: 0 16px; }
+  .rail { position: fixed; left: 0; right: 0; bottom: 0; top: auto; height: auto; padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)); background: var(--bg); border-top: 1px solid var(--line); z-index: 20; }
+  #rail, .rail-head { display: none; }
+  .player video { display: none; }
+  .grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .flow { grid-template-columns: minmax(0, 1fr); }
+  .flow .arrow { transform: rotate(90deg); }
+  .repeat .labels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fork, .arch, .grid2 { grid-template-columns: minmax(0, 1fr); }
+  .heat { grid-template-columns: 64px repeat(12, 1fr); }
+  main { padding-bottom: 200px; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="layout">
+
+<nav class="toc" aria-label="大纲">
+  <div class="tl">大纲</div>
+  <ol id="toc">
+    <li><a href="#p1" data-sec="p1"><span class="n">01</span>结论：能用 TiDB 就不用 MySQL</a></li>
+    <li><a href="#p2" data-sec="p2"><span class="n">02</span>用 MySQL 头疼在哪</a></li>
+    <li><a href="#p3" data-sec="p3"><span class="n">03</span>换成 TiDB，DBA 省了什么</a></li>
+    <li><a href="#p4" data-sec="p4"><span class="n">04</span>趋势：AWS 一路走到 Limitless</a></li>
+    <li><a href="#p5" data-sec="p5"><span class="n">05</span>迁移前先看四个阻碍</a></li>
+  </ol>
+  <div class="kinds">
+    <span><i class="sw main"></i>首次讲解</span>
+    <span><i class="sw again"></i>又讲到</span>
+    <span><i class="sw caveat"></i>后面补充</span>
+    <span><i class="sw example"></i>举例</span>
+  </div>
+</nav>
+
+<main id="note">
+  <div class="kicker">技术讲座 · 数据库</div>
+  <h1>MySQL 又不是不能用，为什么用 TiDB？</h1>
+  <div class="meta">冯光普 · TiDB 地区交流活动成都站 · 33 分钟</div>
+  <p class="lead" data-seg="01:23-02:21:main">讲者负责多点（Dmall）的数据库团队，手上的 MySQL 和 TiDB 实例加起来超过一万个。他的结论很直接：能用 TiDB，就不再用 MySQL。</p>
+  <div class="tip" id="tip"><i data-lucide="mouse-pointer-click"></i><span>在笔记任意位置<b>右键</b>（平板上<b>长按</b>），就从讲者说这段话的地方开始播放；空格暂停。右边两条粗线：左边是笔记，右边是讲座时间。</span><button class="x" id="tipX" aria-label="关闭提示">知道了</button></div>
+
+  <!-- PART 01 -->
+  <section class="part" id="p1">
+    <div class="ph"><span class="num">01</span><h2>结论：能用 TiDB 就不用 MySQL</h2></div>
+    <div class="card" data-seg="01:02-01:23:main">
+      <div class="quote">“如果能用 TiDB，我们就不会继续用 MySQL，因为我们觉得它是正确的趋势。”<span class="who">开场第 1 分钟，讲者先亮出结论</span></div>
+    </div>
+    <p>同一个结论，他在讲座里一共说了四次：</p>
+    <div class="card">
+      <div class="repeat" id="repeat">
+        <div class="bar"></div>
+        <div class="labels">
+          <div class="chipcard k-main" data-seg="01:02-01:23:main"><span class="t">01:02 首次讲解</span>开场亮出观点</div>
+          <div class="chipcard k-again" data-seg="13:01-13:26:again"><span class="t">13:01 又讲到</span>自建数据库就别再折腾主从，TiDB 是很好的选择</div>
+          <div class="chipcard k-again" data-seg="27:22-28:02:again"><span class="t">27:22 又讲到</span>公司正在把业务往分布式数据库迁</div>
+          <div class="chipcard k-again" data-seg="32:01-33:02:again"><span class="t">32:01 又讲到</span>总结：更简单、更可靠、代表方向</div>
+        </div>
+      </div>
+    </div>
+    <div class="caveat-box" data-seg="28:02-30:01:caveat">
+      <h3><i data-lucide="alert-triangle"></i>到第 28 分钟，他补了前提</h3>
+      <p>下游依赖 binlog 的、对延迟很敏感的、用了存储过程和触发器的、只有两台机器的业务，不能直接换。想把上百套 MySQL 合进一个集群，还得先有资源隔离。</p>
+      <p class="small">这几条离开场结论隔了 27 分钟。只听开头，很容易以为什么业务都该迁。<a href="#p5">详见 05 →</a></p>
+    </div>
+  </section>
+
+  <!-- PART 02 -->
+  <section class="part" id="p2">
+    <div class="ph"><span class="num">02</span><h2>用 MySQL 头疼在哪</h2></div>
+    <p data-seg="05:40-06:00:main">讲者先从 DBA 每天都躲不开的四种变更说起。</p>
+    <div class="card" data-seg="05:40-07:01:main">
+      <h3>这四件事，在 MySQL 上做都会影响业务</h3>
+      <div class="grid4">
+        <div class="op"><span class="ic"><i data-lucide="server"></i></span><b>实例迁移</b>机器资源不够，把实例搬到富余的机器上<span class="tag bad">有损</span></div>
+        <div class="op"><span class="ic"><i data-lucide="repeat"></i></span><b>主从切换</b>主库出故障或要维护，切到从库<span class="tag bad">有损</span></div>
+        <div class="op"><span class="ic"><i data-lucide="split"></i></span><b>库表拆分</b>数据一直涨，拆到多个实例里很难做到平滑<span class="tag bad">有损</span></div>
+        <div class="op"><span class="ic"><i data-lucide="arrow-up-circle"></i></span><b>版本升级</b>5.7 升 8.0，要检查的东西最多，最头疼<span class="tag bad">有损</span></div>
+      </div>
+    </div>
+    <div class="card" data-seg="07:01-08:41:main">
+      <h3>共同的毛病：有损、复杂、要拉一堆人</h3>
+      <div class="flow">
+        <div class="op"><b>变更有损</b>连接会断，正在跑的事务会失败</div>
+        <div class="op"><b>方案复杂</b>要和研发约时间点，上线后还要一起验证</div>
+        <div class="op"><b>参与方多</b>DBA 不能自己拍板，研发、业务都得在场</div>
+        <div class="arrow"><i data-lucide="arrow-right"></i></div>
+        <div class="res"><b>效率低，容易出问题</b>没有 SOP 时，不同的人做出来结果还不一样</div>
+      </div>
+    </div>
+    <p data-seg="08:41-09:01:example">他问台下：“你现在准备好把 5.7 升到 8.0 了吗？”大多数人会很谨慎。<span class="small">后面讲 TiDB 时，他又拿这件事做对比（16:20）。</span></p>
+
+    <div class="card steps-fig" data-seg="09:01-11:21:main">
+      <h3>单机架构的老问题：脑裂</h3>
+      <p class="small">MySQL 是单机数据库，高可用（HA）要自己搭。讲者讲了一次真实事故，按下面的按钮一步步看。</p>
+      <svg viewBox="0 0 660 210" role="img" aria-label="脑裂过程示意">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="arrowhead" d="M0,0 L10,5 L0,10 z"/></marker>
+          <marker id="ahb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="arrowhead bad" d="M0,0 L10,5 L0,10 z"/></marker>
+          <marker id="ahh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path class="arrowhead hb" d="M0,0 L10,5 L0,10 z"/></marker>
+        </defs>
+        <g id="bsSvg"></g>
+      </svg>
+      <div class="step-text" id="bsText"></div>
+      <div class="steps-ctl">
+        <button id="bsPrev">上一步</button>
+        <button id="bsNext" class="primary">主库失联 30 秒</button>
+        <button id="bsReset">回到开始</button>
+        <span class="cnt" id="bsCnt">1 / 5</span>
+      </div>
+    </div>
+    <p data-seg="11:00-11:21:example">那次只写了不到一分钟的双主数据，DBA 和业务同学一起修了<b>七八个小时</b>：DBA 自己决定不了数据该怎么修，只能找业务的人一条条判断。</p>
+    <p data-seg="11:21-11:41:main">再加上分库分表：数据一直涨，拆库拆表的门槛很高，还要 DBA 一直配合。</p>
+    <div class="card" data-seg="11:41-13:26:main">
+      <h3>讲者给的两条路</h3>
+      <div class="fork">
+        <div class="path"><h4><i data-lucide="cloud"></i>业务在云上</h4>用云原生数据库，比如 AWS Aurora、阿里云 PolarDB，扩展性交给云厂商。<br><span class="no">直接用 RDS MySQL 主从</span><span class="small">　还是有脑裂和容量问题</span></div>
+        <div class="path"><h4><i data-lucide="server-cog"></i>自建数据库</h4>用分布式数据库，比如 TiDB、OceanBase。<br><span class="no">继续折腾 MySQL 主从</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PART 03 -->
+  <section class="part" id="p3">
+    <div class="ph"><span class="num">03</span><h2>换成 TiDB，DBA 省了什么</h2></div>
+    <div class="card" data-seg="13:26-14:42:main">
+      <h3>分布式数据库的卖点很多，他只挑两个讲</h3>
+      <div class="feat"><span>透明扩展</span><span>HTAP</span><span>强一致、高可用</span><span>高压缩</span><span>多租户</span><span class="pick">无损变更</span><span class="pick">可观测性</span></div>
+      <p class="small" style="margin-top:10px">理由：这两个和 DBA、研发每天的工作关系最大。</p>
+    </div>
+    <div class="card" data-seg="14:42-18:21:main">
+      <h3>同样的变更，在 TiDB 上业务基本无感</h3>
+      <table class="cmp">
+        <thead><tr><th>变更</th><th>在 MySQL 上</th><th>在 TiDB 上</th></tr></thead>
+        <tbody>
+          <tr data-seg="15:00-15:40:main"><td>迁移、扩缩容</td><td>要切主，有损</td><td><span class="hl">加节点就是加能力</span>，存储层加节点就是扩容；rebalance 速度可以自己控制</td></tr>
+          <tr data-seg="15:40-16:20:main"><td>升级机器规格<br><span class="small">4C16G → 8C32G</span></td><td>主从切换，有损</td><td>三副本自动 balance，<span class="hl">leader 迁移无损</span></td></tr>
+          <tr data-seg="16:20-17:41:main"><td>版本升级</td><td>旧连接要断、新连接要建，一定有损</td><td><span class="hl">TiProxy</span> 在连接空闲或事务结束时，把连接迁到新版本节点</td></tr>
+        </tbody>
+      </table>
+      <p class="small" style="margin:10px 0 0" data-seg="17:41-18:21:main">结果：DBA 少依赖研发配合，变更更有信心。他们已经从 4.x 一路升到 7.5。</p>
+    </div>
+    <div class="grid2">
+      <div class="card" data-seg="18:21-19:40:main">
+        <h3>Top SQL：全量，不只慢日志</h3>
+        <div class="topsql">
+          <div class="row top"><span>SQL #1</span><div class="b" style="width:100%"></div><span>52%</span></div>
+          <div class="row"><span>SQL #2</span><div class="b" style="width:24%"></div><span>12%</span></div>
+          <div class="row"><span>SQL #3</span><div class="b" style="width:16%"></div><span>8%</span></div>
+          <div class="row"><span>其余</span><div class="b" style="width:54%"></div><span>28%</span></div>
+        </div>
+        <p class="small" style="margin:10px 0 0">MySQL 慢日志只记超过阈值的 SQL。Top SQL 记全部流量，一眼看到哪条 SQL 占了一半以上 CPU，先优化它收益最大。<br>（比例为示意）</p>
+      </div>
+      <div class="card" data-seg="19:40-20:40:main">
+        <h3>Key Visualizer：定位到索引</h3>
+        <div class="heat" id="heat"></div>
+        <p class="small" style="margin:10px 0 0">纵轴是库、表、索引，横轴是时间，越亮读写越多。比 Top SQL 更细，能直接定位到某一个索引。（图为示意）</p>
+      </div>
+    </div>
+    <p data-seg="32:22-32:40:again">最后总结时，他把这一节归成一句：TiDB <b>更简单</b>，透明扩展、无损维护、研发容易观测。</p>
+  </section>
+
+  <!-- PART 04 -->
+  <section class="part" id="p4">
+    <div class="ph"><span class="num">04</span><h2>趋势：AWS 一路走到 Limitless</h2></div>
+    <p data-seg="20:40-21:03:main">讲者拿做得最早、定了很多行业标准的 AWS 来看数据库往哪走。</p>
+    <div class="card">
+      <ol class="vt">
+        <li data-seg="21:03-21:40:main"><span class="y">2009</span><span class="pt"></span><div><b>RDS</b><span class="d">托管数据库，多可用区主从，不用自己搭 HA。国外能卖到虚机价格的两倍。</span></div></li>
+        <li data-seg="21:40-23:00:main"><span class="y">2014</span><span class="pt"></span><div><b>Aurora</b><span class="d">存算分离，“log is data”；仍是一写多读，但存储和计算都能扩，支持 100 TB 以上。</span></div></li>
+        <li data-seg="23:00-23:20:main"><span class="y">2018</span><span class="pt"></span><div><b>Aurora Serverless</b><span class="d">按负载自动升降规格，业务无感。</span></div></li>
+        <li data-seg="23:20-24:01:main"><span class="y">之后</span><span class="pt"></span><div><b>Serverless v2</b><span class="d">粒度更细，从 0.5 个单位（约 1 GB 内存）起线性扩展，几秒内完成变更。</span></div></li>
+        <li class="last" data-seg="24:01-24:20:main"><span class="y">2023</span><span class="pt"></span><div><b>Aurora Limitless</b><span class="d">读写都能无限扩展；当时只有 PostgreSQL 版，MySQL 版在开发中。</span></div></li>
+      </ol>
+    </div>
+    <div class="card" data-seg="24:20-25:00:main">
+      <h3>方向就是三个词</h3>
+      <div class="words">
+        <div><b>按需</b><span>跟着业务需求走</span></div>
+        <div><b>弹性</b><span>扩缩容业务感知不到，不用改代码</span></div>
+        <div><b>无限</b><span>容量不再有上限</span></div>
+      </div>
+    </div>
+    <div class="card" data-seg="25:00-26:21:main">
+      <h3>Limitless 的架构，几乎就是 TiDB</h3>
+      <div class="arch">
+        <div class="col"><h4>Aurora Limitless</h4><div class="layer l1">分布式路由层<br><span class="small">元数据 · SQL 路由 · 分布式事务</span></div><div class="layer l2"><span>分片</span><span>分片</span><span>分片</span></div></div>
+        <div class="col"><h4>TiDB</h4><div class="layer l1">TiDB 计算层<br><span class="small">SQL · 事务 · PD 授时</span></div><div class="layer l2"><span>TiKV</span><span>TiKV</span><span>TiKV</span></div></div>
+        <div class="eq">区别主要在存储层：Limitless 每个分片是一个 Aurora，用的是云上的共享存储。</div>
+      </div>
+    </div>
+    <p data-seg="26:21-27:22:main">按 AWS 的说法，这类架构能撑到 PB 级；讲者自己见过 500–600 TB 规模的 TiDB。</p>
+    <p data-seg="32:40-33:02:again">总结里的最后一点：从这条发展路线看，TiDB 代表的是数据库的发展方向。</p>
+  </section>
+
+  <!-- PART 05 -->
+  <section class="part" id="p5">
+    <div class="ph"><span class="num">05</span><h2>迁移前先看四个阻碍</h2></div>
+    <p data-seg="27:42-28:02:main">这一节在讲座第 28 分钟才出现。开头那句“能用就用”，要加上下面这些条件。</p>
+    <div class="card block4">
+      <div class="grid4">
+        <div class="op" data-seg="28:02-28:42:caveat"><span class="ic"><i data-lucide="git-branch"></i></span><b>下游依赖 binlog</b>TiDB 有 TiCDC，但输出格式和 MySQL binlog 不一样</div>
+        <div class="op" data-seg="28:42-29:10:caveat"><span class="ic"><i data-lucide="timer"></i></span><b>延迟敏感</b>网络多跳、计算存储分离、PD 授时，一些 SQL 会比 MySQL 慢一点</div>
+        <div class="op" data-seg="29:10-29:56:caveat"><span class="ic"><i data-lucide="puzzle"></i></span><b>兼容性</b>存储过程、触发器、自定义函数支持得不好；他们自己的规范里不用这些</div>
+        <div class="op" data-seg="29:56-30:10:caveat"><span class="ic"><i data-lucide="server-off"></i></span><b>机器太少</b>只有两台机器就部署不了，生产环境至少三台</div>
+      </div>
+    </div>
+    <div class="card" data-seg="30:01-31:21:main">
+      <h3>他们正在做的：把长尾 MySQL 合进 TiDB</h3>
+      <div class="share"><div class="a" style="width:20%">20% 的库</div><div class="b" style="width:80%">80% 的长尾库</div></div>
+      <div class="share" style="margin-top:6px"><div class="a" style="width:90%">约 90% 的 QPS</div><div class="b" style="width:10%"></div></div>
+      <p class="small" style="margin:10px 0 0">一两百个库里，前 20% 扛了大部分流量。剩下的长尾库流量很小，计划把 100 多套这样的 MySQL 合进 TiDB，集群数和管理复杂度都能降很多。</p>
+    </div>
+    <div class="caveat-box" data-seg="31:21-32:01:caveat">
+      <h3><i data-lucide="alert-triangle"></i>合并的前提：资源隔离</h3>
+      <p>多个库放进一个集群，一个库跑出慢 SQL 就可能拖垮别人。TiDB 7.5 能按 Resource Unit 给每组业务分配计算资源，有了它合并才现实。</p>
+      <p class="small">不然，“到时候全都是慢 SQL，你影响我我影响你，大家一起挂”。</p>
+    </div>
+  </section>
+
+  <div class="src">来源：冯光普《MySQL 又不是不能用，为什么用 TiDB？》，TiDB 地区交流活动成都站，<a href="https://www.bilibili.com/video/BV1pb421Y74c" target="_blank" rel="noopener">B 站 BV1pb421Y74c</a>。字幕为自动转写，原声为本地视频。这是 demo 草图，笔记由组内手工整理，图中标“示意”的比例不是讲座数据。</div>
+</main>
+
+<aside class="rail" aria-label="双时间轴与播放器">
+  <div class="rail-head"><span>笔记</span><span>讲座 0–33 分</span></div>
+  <svg id="rail" role="group" aria-label="笔记位置与讲座时间的对应"></svg>
+  <div class="player">
+    <video id="vid" preload="metadata" playsinline></video>
+    <div class="pctl">
+      <button class="pbtn" id="pbtn" aria-label="播放"><i data-lucide="play"></i></button>
+      <span class="ptime" id="ptime">00:00 / 33:15</span>
+      <button class="pvid" id="pvid">隐藏画面</button>
+    </div>
+    <div class="sub" id="sub"><span class="muted">还没开始播放。在笔记上右键试试。</span></div>
+    <div class="perr" id="perr"><span id="perrMsg">没找到讲座视频。</span><label for="pick">选择本地视频和字幕文件</label>（.mp4 和 .srt 可以一起选）<input type="file" id="pick" accept="video/*,audio/*,.srt" multiple hidden></div>
+  </div>
+</aside>
+</div>
+
+<div class="hint" id="hint"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+<script>
+(function () {
+  let CUES = [];
+  const VIDEO_CANDIDATES = ["tidb-talk.mp4"];
+  const DUR = 1995;
+  const KIND = { main: '首次讲解', again: '又讲到', caveat: '后面补充', example: '举例' };
+  const $ = id => document.getElementById(id);
+  const T = s => { const [m, x] = s.split(':').map(Number); return m * 60 + x; };
+  const fmt = s => String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+
+  /* ---------- 收集笔记里的片段 ---------- */
+  function segOf(el) {
+    return el.dataset.seg.trim().split(/\s+/).map(x => {
+      const m = x.match(/^(\d+:\d+)-(\d+:\d+):(\w+)$/);
+      return { s: T(m[1]), e: T(m[2]), kind: m[3], el };
+    });
+  }
+  const note = $('note');
+  const sections = [...document.querySelectorAll('.part')].map((sec, i) => ({ id: sec.id, el: sec, n: String(i + 1).padStart(2, '0') }));
+  const segEls = [...note.querySelectorAll('[data-seg]')];
+  const SEGS = [];
+  segEls.forEach(el => segOf(el).forEach(sg => { sg.sec = el.closest('.part') ? el.closest('.part').id : null; SEGS.push(sg); }));
+
+  /* 第一节四次重复的小时间线：点位置 */
+  (function () {
+    const rep = $('repeat'); if (!rep) return;
+    rep.querySelectorAll('.chipcard').forEach(c => {
+      const sg = segOf(c)[0];
+      const d = document.createElement('span');
+      d.className = 'dot k-' + sg.kind;
+      d.style.left = (sg.s / DUR * 100) + '%';
+      rep.appendChild(d);
+    });
+  })();
+
+  /* Key Visualizer 示意热力图 */
+  (function () {
+    const heat = $('heat'); if (!heat) return;
+    const rows = ['orders', 'orders.idx_t', 'stock', 'users', 'logs'];
+    const hot = { '1,7': 1, '1,8': 1, '1,6': .7, '1,9': .6, '0,7': .5, '2,3': .4, '4,10': .35 };
+    let h = '';
+    rows.forEach((r, i) => {
+      h += `<span class="lab">${r}</span>`;
+      for (let j = 0; j < 12; j++) {
+        const v = hot[i + ',' + j] || (0.06 + ((i * 7 + j * 3) % 5) * 0.03);
+        h += `<i style="background:color-mix(in srgb, var(--caveat) ${Math.round(v * 100)}%, var(--soft))"></i>`;
+      }
+    });
+    heat.innerHTML = h;
+  })();
+
+  /* ---------- 视频 ---------- */
+  const vid = $('vid');
+  let cand = 0;
+  function loadNext() {
+    if (cand >= VIDEO_CANDIDATES.length) { $('perr').classList.add('show'); return; }
+    vid.src = VIDEO_CANDIDATES[cand++];
+  }
+  vid.addEventListener('error', loadNext);
+  loadNext();
+  function needFiles() {
+    const noVid = !vid.currentSrc || vid.error, noSub = !CUES.length;
+    if (!noVid && !noSub) { $('perr').classList.remove('show'); return; }
+    $('perrMsg').textContent = noVid && noSub ? '没找到讲座视频和字幕。' : noVid ? '没找到讲座视频。' : '没有字幕。';
+    $('perr').classList.add('show');
+  }
+  vid.addEventListener('loadedmetadata', needFiles);
+  if (!CUES.length) setTimeout(needFiles, 0);
+  const FIX = [['泰迪迪','TiDB'],['泰迪币','TiDB'],['泰迪比','TiDB'],['泰迪B','TiDB'],['泰迪V','TiDB'],['泰迪命','TiDB'],['泰迪','TiDB'],['泰勒比','TiDB'],['太dB','TiDB'],['太低V','TiDB'],['TDP','TiDB'],['TDB','TiDB'],['TDV','TiDB'],['TAPV','TiDB'],['TEIP','TiDB'],['tag b','TiDB'],['pd b','TiDB'],['太proxy','TiProxy'],['type c','TiProxy'],['TD里面','TiDB 里面'],['MYSQL','MySQL'],['my SQL','MySQL']];
+  function parseSrt(text) {
+    const out = [];
+    text.replace(/\r/g, '').trim().split(/\n\s*\n/).forEach(b => {
+      const l = b.trim().split('\n');
+      const m = l.length >= 3 && l[1].match(/(\d+):(\d+):(\d+)[,.](\d+)\s*-->\s*(\d+):(\d+):(\d+)[,.](\d+)/);
+      if (!m) return;
+      const a = +m[1] * 3600 + +m[2] * 60 + +m[3] + +m[4] / 1000, e = +m[5] * 3600 + +m[6] * 60 + +m[7] + +m[8] / 1000;
+      let t = l.slice(2).join('').trim();
+      FIX.forEach(([k, v]) => { t = t.split(k).join(v); });
+      out.push([a, e, t]);
+    });
+    return out;
+  }
+  $('pick').addEventListener('change', async e => {
+    for (const f of e.target.files) {
+      if (/\.srt$/i.test(f.name)) CUES = parseSrt(await f.text());
+      else { cand = VIDEO_CANDIDATES.length; vid.src = URL.createObjectURL(f); }
+    }
+    needFiles();
+  });
+
+  function playFrom(t) {
+    try { vid.currentTime = t; } catch (e) {}
+    const p = vid.play(); if (p && p.catch) p.catch(() => {});
+    $('tip') && ($('tip').style.display = 'none');
+  }
+  function togglePlay() { if (vid.paused) { const p = vid.play(); if (p && p.catch) p.catch(() => {}); } else vid.pause(); }
+  $('pbtn').addEventListener('click', togglePlay);
+  $('pvid').addEventListener('click', () => { vid.classList.toggle('hide'); $('pvid').textContent = vid.classList.contains('hide') ? '显示画面' : '隐藏画面'; });
+  $('tipX').addEventListener('click', () => { $('tip').style.display = 'none'; });
+
+  function setPlayIcon() {
+    $('pbtn').innerHTML = `<i data-lucide="${vid.paused ? 'play' : 'pause'}"></i>`;
+    $('pbtn').setAttribute('aria-label', vid.paused ? '播放' : '暂停');
+    if (window.lucide) lucide.createIcons();
+  }
+  vid.addEventListener('play', setPlayIcon);
+  vid.addEventListener('pause', setPlayIcon);
+
+  function cueAt(t) {
+    let lo = 0, hi = CUES.length - 1, ans = -1;
+    while (lo <= hi) { const mid = (lo + hi) >> 1; if (CUES[mid][0] <= t) { ans = mid; lo = mid + 1; } else hi = mid - 1; }
+    return ans;
+  }
+  let lastPlaying = '';
+  function onTime() {
+    const t = vid.currentTime || 0;
+    $('ptime').textContent = fmt(t) + ' / ' + fmt(DUR);
+    const i = cueAt(t);
+    if (i >= 0 && t <= CUES[i][1] + 1.5) {
+      const prev = i > 0 ? CUES[i - 1][2] : '';
+      $('sub').innerHTML = `<span class="muted">${esc(prev)}</span><br>${esc(CUES[i][2])}`;
+    }
+    const playingEls = new Set();
+    if (!vid.paused || t > 0) SEGS.forEach(sg => { if (t >= sg.s && t < sg.e) playingEls.add(sg.el); });
+    const key = [...playingEls].map(el => segEls.indexOf(el)).join(',');
+    if (key !== lastPlaying) {
+      segEls.forEach(el => el.classList.toggle('playing', playingEls.has(el)));
+      lastPlaying = key;
+    }
+    drawRail();
+  }
+  vid.addEventListener('timeupdate', onTime);
+  vid.addEventListener('seeked', onTime);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  /* ---------- 右键播放 ---------- */
+  function segFromTarget(target) {
+    const el = target.closest('[data-seg]');
+    let sg = el ? segOf(el)[0] : null;
+    if (!sg) { const sec = target.closest('.part'); if (sec) sg = SEGS.find(x => x.sec === sec.id); }
+    return sg;
+  }
+  // 平板：长按 0.5 秒 = 右键
+  let lpTimer = 0, lpX = 0, lpY = 0, lpFired = 0;
+  note.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse') return;
+    const sg = segFromTarget(e.target);
+    if (!sg) return;
+    lpX = e.clientX; lpY = e.clientY;
+    clearTimeout(lpTimer);
+    lpTimer = setTimeout(() => { lpFired = Date.now(); if (navigator.vibrate) navigator.vibrate(15); playFrom(sg.s); }, 500);
+  });
+  note.addEventListener('pointermove', e => { if (lpTimer && Math.hypot(e.clientX - lpX, e.clientY - lpY) > 10) { clearTimeout(lpTimer); lpTimer = 0; } });
+  ['pointerup', 'pointercancel'].forEach(ev => note.addEventListener(ev, () => { clearTimeout(lpTimer); lpTimer = 0; }));
+  note.addEventListener('contextmenu', e => {
+    if (Date.now() - lpFired < 1200) { e.preventDefault(); return; }
+    const el = e.target.closest('[data-seg]');
+    let sg = el ? segOf(el)[0] : null;
+    if (!sg) {
+      const sec = e.target.closest('.part');
+      if (sec) sg = SEGS.find(x => x.sec === sec.id);
+    }
+    if (!sg) return;
+    e.preventDefault();
+    playFrom(sg.s);
+  });
+  document.addEventListener('keydown', e => {
+    if (e.target.matches('input, textarea, button')) return;
+    if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+  });
+
+  /* 悬停提示 */
+  const hint = $('hint');
+  let hoverEl = null;
+  note.addEventListener('mousemove', e => {
+    const el = e.target.closest('[data-seg]');
+    if (el !== hoverEl) { hoverEl = el; drawRail(); }
+    if (!el) { hint.classList.remove('show'); return; }
+    const sg = segOf(el)[0];
+    hint.innerHTML = `右键播放 <span class="k">${fmt(sg.s)}</span> · ${KIND[sg.kind]}`;
+    hint.style.left = (e.clientX + 14) + 'px';
+    hint.style.top = (e.clientY + 16) + 'px';
+    hint.classList.add('show');
+  });
+  note.addEventListener('mouseleave', () => { hoverEl = null; hint.classList.remove('show'); drawRail(); });
+
+  /* ---------- 双时间轴 ---------- */
+  const svg = $('rail');
+  const NS = 'http://www.w3.org/2000/svg';
+  let activeSec = 'p1';
+  function docTop(el) { return el.getBoundingClientRect().top + window.scrollY; }
+  function drawRail() {
+    const W = svg.clientWidth, H = svg.clientHeight;
+    if (!W || !H) return;
+    const B = 26, NX = B / 2 + 8, TX = W - B / 2 - 1, top = 4, h = H - 8;
+    const nTop = docTop(sections[0].el) - 40, nBot = docTop(sections[sections.length - 1].el) + sections[sections.length - 1].el.offsetHeight;
+    const ny = y => top + Math.max(0, Math.min(1, (y - nTop) / (nBot - nTop))) * h;
+    const ty = t => top + (t / DUR) * h;
+    let s = '';
+    // 两条粗轨道
+    s += `<rect class="r-track" x="${NX - B / 2}" y="${top}" width="${B}" height="${h}" rx="8"/>`;
+    s += `<rect class="r-track" data-talk="1" x="${TX - B / 2}" y="${top}" width="${B}" height="${h}" rx="8" style="cursor:pointer"/>`;
+    // 笔记轨：每节一段，节号写在段里
+    sections.forEach(sec => {
+      const y1 = ny(docTop(sec.el)), y2 = ny(docTop(sec.el) + sec.el.offsetHeight);
+      const on = sec.id === activeSec;
+      const bh = Math.max(4, y2 - y1 - 3);
+      s += `<rect class="r-band${on ? ' on' : ''}" x="${NX - B / 2 + 3}" y="${y1 + 1.5}" width="${B - 6}" height="${bh}" rx="6" data-go="${sec.id}"><title>${sec.n}</title></rect>`;
+      if (bh >= 16) s += `<text class="r-sec${on ? ' on' : ''}" x="${NX}" y="${(y1 + y2) / 2 + 4}" text-anchor="middle">${String(sec.n).match(/\d+/) ? String(sec.n).match(/\d+/)[0] : sec.n}</text>`;
+    });
+    // 讲座轨：其他节的片段（浅色）
+    SEGS.forEach((sg, i) => {
+      if (sg.sec === activeSec) return;
+      s += `<rect class="r-faint r-seg" data-i="${i}" x="${TX - B / 2 + 4}" y="${ty(sg.s)}" width="${B - 8}" height="${Math.max(2.5, ty(sg.e) - ty(sg.s))}" rx="2"/>`;
+    });
+    // 当前节：连线 + 彩色片段
+    const hovSet = hoverEl ? new Set(SEGS.filter(x => x.el === hoverEl)) : new Set();
+    const act = SEGS.filter(sg => sg.sec === activeSec || hovSet.has(sg));
+    act.forEach(sg => {
+      const r = sg.el.getBoundingClientRect();
+      const y0 = ny(r.top + window.scrollY + r.height / 2);
+      const y1 = ty((sg.s + sg.e) / 2);
+      const hv = hovSet.has(sg);
+      const x0 = NX + B / 2 + 2, x1 = TX - B / 2 - 2;
+      s += `<path class="r-con ${sg.kind}${hv ? ' hov' : ''}" d="M${x0},${y0} C${x0 + 60},${y0} ${x1 - 60},${y1} ${x1},${y1}"/>`;
+    });
+    act.forEach(sg => {
+      const i = SEGS.indexOf(sg);
+      const hv = hovSet.has(sg);
+      const inset = hv ? 1 : 3;
+      s += `<rect class="r-seg ${sg.kind}" data-i="${i}" x="${TX - B / 2 + inset}" y="${ty(sg.s)}" width="${B - inset * 2}" height="${Math.max(5, ty(sg.e) - ty(sg.s))}" rx="3"><title>${KIND[sg.kind]} · ${fmt(sg.s)}–${fmt(sg.e)}</title></rect>`;
+    });
+    // 讲座轨：分钟数写在轨道里
+    for (let m = 5; m <= 30; m += 5) {
+      const y = ty(m * 60);
+      if (act.some(sg => y > ty(sg.s) - 7 && y < ty(sg.e) + 7)) continue;
+      s += `<text class="r-tlab" x="${TX}" y="${y + 3.5}" text-anchor="middle">${m}′</text>`;
+    }
+    // 阅读位置：笔记轨上的一道横杠
+    const ry = ny(window.scrollY + window.innerHeight * 0.35);
+    s += `<path class="r-read" d="M${NX - B / 2 - 6},${ry - 5} L${NX - B / 2 + 1},${ry} L${NX - B / 2 - 6},${ry + 5} z"/>`;
+    // 播放位置：讲座轨上的一道横杠
+    const t = vid.currentTime || 0;
+    if (t > 0) {
+      const py = ty(t);
+      s += `<rect class="r-play" x="${TX - B / 2 - 3}" y="${py - 1.5}" width="${B + 6}" height="3" rx="1.5"/>`;
+      segEls.filter(el => el.classList.contains('playing')).forEach(el => {
+        const r = el.getBoundingClientRect();
+        s += `<circle class="r-pdot" cx="${NX + B / 2 + 2}" cy="${ny(r.top + window.scrollY + r.height / 2)}" r="4"/>`;
+      });
+    }
+    svg.innerHTML = s;
+  }
+  svg.addEventListener('click', e => {
+    const seg = e.target.closest('[data-i]');
+    if (seg) {
+      const sg = SEGS[+seg.dataset.i];
+      sg.el.scrollIntoView({ block: 'center' });
+      playFrom(sg.s);
+      return;
+    }
+    const go = e.target.closest('[data-go]');
+    if (go) { document.getElementById(go.dataset.go).scrollIntoView({ block: 'start' }); return; }
+    if (e.target.closest('[data-talk]')) {
+      const r = svg.getBoundingClientRect();
+      const t = Math.max(0, Math.min(DUR, (e.clientY - r.top - 4) / (r.height - 8) * DUR));
+      const hit = SEGS.filter(x => t >= x.s && t < x.e).sort((a, b) => (a.e - a.s) - (b.e - b.s))[0];
+      if (hit) hit.el.scrollIntoView({ block: 'center' });
+      playFrom(t);
+    }
+  });
+
+  /* ---------- 滚动：当前节 ---------- */
+  function updateActive() {
+    const y = window.scrollY + window.innerHeight * 0.35;
+    let cur = sections[0].id;
+    sections.forEach(sec => { if (docTop(sec.el) <= y) cur = sec.id; });
+    if (cur !== activeSec) {
+      activeSec = cur;
+      document.querySelectorAll('#toc a').forEach(a => a.classList.toggle('on', a.dataset.sec === cur));
+    }
+    drawRail();
+  }
+  let raf = 0;
+  window.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; updateActive(); }); }, { passive: true });
+  window.addEventListener('scrollend', updateActive);
+  window.addEventListener('resize', drawRail);
+
+  /* ---------- 脑裂分步 ---------- */
+  const BS = [
+    { btn: '主库失联 30 秒', text: '正常时：应用只往主库 A 写，HA 组件一直在检查 A 还活着没有，从库 B 跟着复制。', a: 'master', b: 'replica', wa: 1, wb: 0, hb: 'ok' },
+    { btn: 'HA 提升新主', text: 'A 30 秒没响应。其实 A 还活着，只是网络抖了一下，但 HA 判定它挂了。', a: 'down', b: 'replica', wa: 0, wb: 0, hb: 'lost' },
+    { btn: 'A 恢复了', text: 'HA 把从库 B 提升为新主库，应用的连接开始改写 B。', a: 'down', b: 'master', wa: 0, wb: 1, hb: 'lost' },
+    { btn: '看后果', text: 'A 又恢复了。一部分连接还在写 A，另一部分在写 B：同时有两个主库，数据开始分叉。', a: 'danger', b: 'danger', wa: 2, wb: 2, hb: 'lost' },
+    { btn: '', text: '他们遇到的那次，双主只写了不到一分钟，却修了七八个小时：DBA 自己没法决定以哪边为准，要业务同学一条条判断。', a: 'danger', b: 'danger', wa: 2, wb: 2, hb: 'lost', end: true }
+  ];
+  let bs = 0;
+  function drawBS() {
+    const st = BS[bs];
+    const box = (x, y, w, cls, t1, t2) => `<rect class="n-box ${cls}" x="${x}" y="${y}" width="${w}" height="62" rx="12"/><text class="n-t" x="${x + w / 2}" y="${y + 27}" text-anchor="middle">${t1}</text><text class="n-s" x="${x + w / 2}" y="${y + 46}" text-anchor="middle">${t2}</text>`;
+    const lab = { master: '主库 · 在写', replica: '从库 · 复制中', down: '失联？', danger: '主库 · 在写' };
+    let s = '';
+    s += box(20, 74, 130, '', '应用', '读写请求');
+    s += box(320, 10, 160, st.a, 'MySQL A', lab[st.a]);
+    s += box(320, 138, 160, st.b, 'MySQL B', lab[st.b]);
+    s += box(540, 74, 100, st.hb === 'ok' ? '' : 'down', 'HA', st.hb === 'ok' ? '心跳正常' : 'A 没回应');
+    const wl = (on, y2) => on ? `<path class="w-line${on === 2 ? ' bad' : ''}" d="M150,105 C230,105 240,${y2} 316,${y2}" marker-end="url(#${on === 2 ? 'ahb' : 'ah'})"/>` : '';
+    s += wl(st.wa, 41);
+    s += wl(st.wb, 169);
+    s += `<path class="w-line hb" d="M540,98 C510,90 510,50 484,44" marker-end="url(#ahh)"/>`;
+    if (st.a === 'replica' || st.b === 'replica') s += `<path class="w-line hb" d="M400,74 L400,134" marker-end="url(#ahh)"/>`;
+    if (st.end) s += `<text class="n-t" x="240" y="200" text-anchor="middle" style="fill:var(--caveat)">不到 1 分钟的数据 → 修了 7–8 小时</text>`;
+    $('bsSvg').innerHTML = s;
+    $('bsText').textContent = st.text;
+    $('bsPrev').disabled = bs === 0;
+    $('bsNext').disabled = !!st.end;
+    $('bsNext').textContent = st.end ? '已到最后' : st.btn;
+    $('bsCnt').textContent = (bs + 1) + ' / ' + BS.length;
+  }
+  $('bsNext').addEventListener('click', () => { if (bs < BS.length - 1) { bs++; drawBS(); } });
+  $('bsPrev').addEventListener('click', () => { if (bs > 0) { bs--; drawBS(); } });
+  $('bsReset').addEventListener('click', () => { bs = 0; drawBS(); });
+  drawBS();
+
+  if (window.lucide) lucide.createIcons();
+  updateActive();
+  document.querySelectorAll('#toc a').forEach(a => a.classList.toggle('on', a.dataset.sec === activeSec));
+  setTimeout(drawRail, 300);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawRail);
+})();
+</script>
+</body>
+</html>

@@ -16,4 +16,4 @@ This repository holds the **Taplog v0.7.0 demo** (`src/`, `public/`, `test/`) an
 ## Project documents
 
 - The plan is `docs/project/项目总计划.md` and the task list is `docs/project/任务表.md`. Follow them for scope: interactive diagram notes, audio replay, marks for points covered again later, and live Q&A while recording.
-- The UI, notes and report are in English.
+- Language: sketches and the working demo use a Chinese UI for now. The final prototype, its notes and the report are in English.

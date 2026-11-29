@@ -17,3 +17,6 @@ specification.md
 *.wav
 *.srt
 *.vtt
+
+# 本地 demo 版本（内嵌字幕和本机视频路径），不进仓库
+*.local.html
