@@ -10,7 +10,7 @@
 核心：讲者开场就说“能用 TiDB 就不再用 MySQL”，但适用前提到第 28 分钟才补。笔记按主题重排，右侧双时间轴把每节笔记连回讲座里的几段原声。
 材料：冯光普《MySQL 又不是不能用，为什么用 TiDB？》B 站 BV1pb421Y74c 的本地视频与自动字幕。
 颜色线索：数据库常见的湖蓝界面；“后面补充”用砖橙提醒；“又讲到”用紫；举例用橄榄绿。
-交互：笔记任意处右键 = 从这段原声开始播放；右侧 笔记线 ↔ 讲座线 连线；点讲座线上的色块跳播并滚到对应笔记。
+交互：笔记任意处右键 = 从这段原声开始播放；右侧 笔记缩略图 ↔ 讲座线 连线；点讲座线上的色块跳播并滚到对应笔记。
 -->
 <style>
 :root {
@@ -209,13 +209,23 @@ table.cmp tr[data-seg] td:first-child { border-radius: 10px 0 0 10px; }
 /* ---------- 右：双时间轴 + 播放器 ---------- */
 .rail { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; padding: 24px 0 16px; }
 .rail-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); padding: 0 0 6px; }
-#rail { flex: 1; min-height: 200px; width: 100%; display: block; }
+.stage { position: relative; flex: 1; min-height: 200px; }
+#mini { position: absolute; left: 0; top: 0; display: block; border-radius: 8px; cursor: pointer; touch-action: none; }
+#mini.drag { cursor: grabbing; }
+#rail { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+#rail [data-i], #rail [data-talk] { pointer-events: auto; }
+.mini-grip { position: absolute; top: 0; bottom: 0; width: 8px; margin-left: -4px; cursor: ew-resize; touch-action: none; border-radius: 4px; }
+.mini-grip:hover, .mini-grip.drag { background: color-mix(in srgb, var(--theme) 45%, transparent); }
 .r-track { fill: var(--soft); stroke: var(--line); stroke-width: 1; }
-.r-band { fill: var(--line); cursor: pointer; }
-.r-band.on { fill: var(--theme); }
-.r-sec { fill: var(--muted); font-size: 11px; font-family: var(--mono); font-weight: 600; pointer-events: none; }
-.r-sec.on { fill: var(--paper); font-weight: 700; }
-.r-tick { stroke: var(--line); stroke-width: 1.5; }
+.r-panel { fill: none; stroke: var(--line); stroke-width: 1; }
+.r-dim { fill: var(--bg); opacity: .42; }
+.r-sec { fill: var(--muted); font-size: 10.5px; font-family: var(--mono); font-weight: 600; }
+.r-sec.on { fill: var(--theme); font-weight: 700; }
+.r-frame { fill: color-mix(in srgb, var(--ink) 7%, transparent); stroke: var(--ink2); stroke-width: 1.5; }
+.r-mark.main { fill: var(--theme); } .r-mark.again { fill: var(--again); } .r-mark.caveat { fill: var(--caveat); } .r-mark.example { fill: var(--example); }
+.r-box { fill: none; stroke-width: 1.5; }
+.r-box.main { stroke: var(--theme); } .r-box.again { stroke: var(--again); } .r-box.caveat { stroke: var(--caveat); } .r-box.example { stroke: var(--example); }
+.r-box.now { stroke: var(--ink); stroke-width: 2; }
 .r-tlab { fill: var(--muted); font-size: 10px; font-family: var(--mono); pointer-events: none; paint-order: stroke; stroke: var(--soft); stroke-width: 3px; stroke-linejoin: round; }
 .r-faint { fill: var(--line); }
 .r-seg { cursor: pointer; }
@@ -223,9 +233,7 @@ table.cmp tr[data-seg] td:first-child { border-radius: 10px 0 0 10px; }
 .r-con { fill: none; stroke-width: 2; opacity: .6; }
 .r-con.main { stroke: var(--theme); } .r-con.again { stroke: var(--again); } .r-con.caveat { stroke: var(--caveat); stroke-dasharray: 5 4; } .r-con.example { stroke: var(--example); }
 .r-con.hov { stroke-width: 3.5; opacity: 1; }
-.r-read { fill: var(--ink); pointer-events: none; }
 .r-play { fill: var(--ink); pointer-events: none; }
-.r-pdot { fill: var(--paper); stroke: var(--ink); stroke-width: 2; pointer-events: none; }
 .r-hit { fill: transparent; cursor: pointer; }
 
 .player { border: 1px solid var(--line); background: var(--paper); border-radius: 14px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
@@ -248,7 +256,7 @@ table.cmp tr[data-seg] td:first-child { border-radius: 10px 0 0 10px; }
 @media (max-width: 700px) {
   .layout { grid-template-columns: minmax(0, 1fr); padding: 0 16px; }
   .rail { position: fixed; left: 0; right: 0; bottom: 0; top: auto; height: auto; padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)); background: var(--bg); border-top: 1px solid var(--line); z-index: 20; }
-  #rail, .rail-head { display: none; }
+  .stage, .rail-head { display: none; }
   .player video { display: none; }
   .grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .flow { grid-template-columns: minmax(0, 1fr); }
@@ -286,7 +294,7 @@ table.cmp tr[data-seg] td:first-child { border-radius: 10px 0 0 10px; }
   <h1>MySQL 又不是不能用，为什么用 TiDB？</h1>
   <div class="meta">冯光普 · TiDB 地区交流活动成都站 · 33 分钟</div>
   <p class="lead" data-seg="01:23-02:21:main">讲者负责多点（Dmall）的数据库团队，手上的 MySQL 和 TiDB 实例加起来超过一万个。他的结论很直接：能用 TiDB，就不再用 MySQL。</p>
-  <div class="tip" id="tip"><i data-lucide="mouse-pointer-click"></i><span>在笔记任意位置<b>右键</b>（平板上<b>长按</b>），就从讲者说这段话的地方开始播放；空格暂停。右边两条粗线：左边是笔记，右边是讲座时间。</span><button class="x" id="tipX" aria-label="关闭提示">知道了</button></div>
+  <div class="tip" id="tip"><i data-lucide="mouse-pointer-click"></i><span>在笔记任意位置<b>右键</b>（平板上<b>长按</b>），就从讲者说这段话的地方开始播放；空格暂停。右边是笔记缩略图（点一下或拖动就跳过去）和讲座时间。</span><button class="x" id="tipX" aria-label="关闭提示">知道了</button></div>
 
   <!-- PART 01 -->
   <section class="part" id="p1">
@@ -471,7 +479,11 @@ table.cmp tr[data-seg] td:first-child { border-radius: 10px 0 0 10px; }
 
 <aside class="rail" aria-label="双时间轴与播放器">
   <div class="rail-head"><span>笔记</span><span>讲座 0–33 分</span></div>
-  <svg id="rail" role="group" aria-label="笔记位置与讲座时间的对应"></svg>
+  <div class="stage" id="stage">
+    <canvas id="mini" aria-label="笔记缩略图，点击或拖动跳转"></canvas>
+    <svg id="rail" role="group" aria-label="笔记位置与讲座时间的对应"></svg>
+    <div class="mini-grip" id="grip" title="拖动调整缩略图宽度"></div>
+  </div>
   <div class="player">
     <video id="vid" preload="metadata" playsinline></video>
     <div class="pctl">
@@ -679,25 +691,135 @@ table.cmp tr[data-seg] td:first-child { border-radius: 10px 0 0 10px; }
   const NS = 'http://www.w3.org/2000/svg';
   let activeSec = 'p1';
   function docTop(el) { return el.getBoundingClientRect().top + window.scrollY; }
+  const mini = $('mini'), grip = $('grip');
+  const GUT = 20, PAD = 5, TOP = 4;   // 左侧留一条放节号
+  let miniW = 100;
+  try { miniW = +localStorage.getItem('miniW') || 100; } catch (e) {}
+  const clampW = w => Math.max(76, Math.min(Math.max(76, svg.clientWidth - 110), w));
+  // 笔记坐标 → 缩略图坐标：整篇笔记压进一屏高
+  function geo() {
+    const r = note.getBoundingClientRect(), src = note.querySelector('.src').getBoundingClientRect();
+    const top = r.top + window.scrollY + 30, bot = src.bottom + window.scrollY + 20;
+    const w = clampW(miniW), h = svg.clientHeight - TOP * 2;
+    const sx = (w - GUT - PAD) / r.width, sy = h / (bot - top);
+    return { top, bot, w, h, sx, sy, left: r.left + window.scrollX,
+      y: dy => TOP + Math.max(0, Math.min(1, (dy - top) / (bot - top))) * h,
+      x: dx => GUT + (dx - r.left - window.scrollX) * sx };
+  }
+  function drawMini() {
+    const W = svg.clientWidth, H = svg.clientHeight;
+    if (!W || !H) return;
+    const g = geo(), dpr = window.devicePixelRatio || 1, ctx = mini.getContext('2d');
+    mini.width = Math.round(g.w * dpr); mini.height = Math.round(H * dpr);
+    mini.style.width = g.w + 'px'; mini.style.height = H + 'px';
+    grip.style.left = g.w + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, g.w, H);
+    const clear = c => !c || c === 'transparent' || /^rgba\(.*, 0\)$/.test(c) || /\/ 0\)$/.test(c);
+    const box = r => ({ x: g.x(r.left + window.scrollX), y: g.y(r.top + window.scrollY), w: r.width * g.sx, h: r.height * g.sy });
+    const rr = (b, rad) => { ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, Math.min(rad, b.w / 2, b.h / 2)); };
+    // 1. 色块：有底色或整圈边框的元素
+    note.querySelectorAll('*').forEach(el => {
+      if (el.closest('svg')) return;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const cs = getComputedStyle(el), b = box(r);
+      const bordered = parseFloat(cs.borderLeftWidth) > 0 && parseFloat(cs.borderTopWidth) > 0 && !clear(cs.borderLeftColor);
+      const filled = !clear(cs.backgroundColor) && !el.classList.contains('playing');
+      if (!bordered && !filled) return;
+      b.w = Math.max(b.w, 1.5); b.h = Math.max(b.h, 1.5);
+      const small = b.w < 6 && b.h < 6;
+      if (small) { ctx.fillStyle = bordered ? cs.borderLeftColor : cs.backgroundColor; ctx.beginPath(); ctx.arc(b.x + b.w / 2, b.y + b.h / 2, 1.6, 0, 7); ctx.fill(); return; }
+      rr(b, 2.5);
+      if (filled) { ctx.fillStyle = cs.backgroundColor; ctx.fill(); }
+      if (bordered) { ctx.strokeStyle = cs.borderLeftColor; ctx.lineWidth = 1; ctx.stroke(); }
+    });
+    // 2. 图：把 SVG 里的形状和连线简化后画出来；小图标只画一个点
+    note.querySelectorAll('svg').forEach(sv => {
+      const r = sv.getBoundingClientRect();
+      if (!r.width) return;
+      if (sv.classList.contains('lucide')) {
+        const b = box(r); ctx.fillStyle = getComputedStyle(sv).color;
+        ctx.beginPath(); ctx.arc(b.x + b.w / 2, b.y + b.h / 2, 1.5, 0, 7); ctx.fill(); return;
+      }
+      sv.querySelectorAll('rect, circle, ellipse, path, line, text').forEach(el => {
+        if (el.closest('defs, marker')) return;
+        const cs = getComputedStyle(el), er = el.getBoundingClientRect(), b = box(er);
+        if (el.tagName === 'path' || el.tagName === 'line') {
+          const m = el.getScreenCTM(), L = el.getTotalLength();
+          ctx.beginPath();
+          for (let i = 0; i <= 10; i++) {
+            const p = el.getPointAtLength(L * i / 10).matrixTransform(m);
+            const X = g.x(p.x + window.scrollX), Y = g.y(p.y + window.scrollY);
+            i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y);
+          }
+          ctx.strokeStyle = clear(cs.stroke) || cs.stroke === 'none' ? cs.fill : cs.stroke; ctx.lineWidth = 1; ctx.stroke();
+        } else if (el.tagName === 'text') {
+          if (parseFloat(cs.fontSize) < 13) return;   // 图里的小字不画
+          ctx.globalAlpha = .6; ctx.fillStyle = cs.fill; ctx.fillRect(b.x, b.y + b.h / 2 - .75, b.w, 1.5); ctx.globalAlpha = 1;
+        } else {
+          rr(b, 2);
+          if (cs.fill !== 'none') { ctx.fillStyle = cs.fill; ctx.fill(); }
+          if (cs.stroke !== 'none') { ctx.strokeStyle = cs.stroke; ctx.lineWidth = 1; ctx.stroke(); }
+        }
+      });
+    });
+    // 3. 文字：同一段合并成几条横条，行多时减少条数，不逐行画
+    const groups = new Map();
+    const tw = document.createTreeWalker(note, NodeFilter.SHOW_TEXT);
+    while (tw.nextNode()) {
+      const n = tw.currentNode;
+      if (!n.nodeValue.trim() || n.parentElement.closest('svg')) continue;
+      let el = n.parentElement;
+      while (el !== note && getComputedStyle(el).display === 'inline') el = el.parentElement;
+      const range = document.createRange(); range.selectNodeContents(n);
+      const rects = [...range.getClientRects()].filter(q => q.width > 1);
+      if (rects.length) groups.set(el, (groups.get(el) || []).concat(rects));
+    }
+    groups.forEach((rects, el) => {
+      const cs = getComputedStyle(el), fs = parseFloat(cs.fontSize), head = fs >= 19;
+      const lines = [];
+      rects.sort((p, q) => p.top - q.top).forEach(q => {
+        const l = lines[lines.length - 1];
+        if (l && q.top < l.bottom - q.height * .4) { l.left = Math.min(l.left, q.left); l.right = Math.max(l.right, q.right); l.bottom = Math.max(l.bottom, q.bottom); }
+        else lines.push({ left: q.left, right: q.right, top: q.top, bottom: q.bottom });
+      });
+      const y0 = g.y(lines[0].top + window.scrollY), y1 = g.y(lines[lines.length - 1].bottom + window.scrollY);
+      const k = Math.max(1, Math.min(lines.length, Math.floor((y1 - y0) / 4.5), 4));
+      const x0 = Math.min(...lines.map(l => l.left)), x1 = Math.max(...lines.map(l => l.right));
+      const th = head ? 2.6 : 1.4, step = (y1 - y0) / k;
+      ctx.fillStyle = cs.color; ctx.globalAlpha = head ? .95 : .34;
+      for (let i = 0; i < k; i++) {
+        const last = i === k - 1 && k > 1, right = last ? x0 + Math.max((x1 - x0) * .35, lines[lines.length - 1].right - lines[lines.length - 1].left) : x1;
+        const X = g.x(x0 + window.scrollX), w2 = Math.max(2, (right - x0) * g.sx);
+        ctx.beginPath(); ctx.roundRect(X, y0 + step * (i + .5) - th / 2, w2, th, th / 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    });
+  }
+  let miniRaf = 0;
+  function refreshMini() { if (!miniRaf) miniRaf = requestAnimationFrame(() => { miniRaf = 0; drawMini(); drawRail(); }); }
+
   function drawRail() {
     const W = svg.clientWidth, H = svg.clientHeight;
     if (!W || !H) return;
-    const B = 26, NX = B / 2 + 8, TX = W - B / 2 - 1, top = 4, h = H - 8;
-    const nTop = docTop(sections[0].el) - 40, nBot = docTop(sections[sections.length - 1].el) + sections[sections.length - 1].el.offsetHeight;
-    const ny = y => top + Math.max(0, Math.min(1, (y - nTop) / (nBot - nTop))) * h;
-    const ty = t => top + (t / DUR) * h;
+    const g = geo(), B = 26, TX = W - B / 2 - 1, top = TOP, h = g.h;
+    const ny = g.y, ty = t => top + (t / DUR) * h;
+    const miniBox = (el, grow) => {
+      const r = el.getBoundingClientRect(), y0 = ny(r.top + window.scrollY), y1 = ny(r.bottom + window.scrollY);
+      return { x: g.x(r.left + window.scrollX) - grow, y: y0 - grow, w: r.width * g.sx + grow * 2, h: Math.max(3, y1 - y0) + grow * 2 };
+    };
     let s = '';
-    // 两条粗轨道
-    s += `<rect class="r-track" x="${NX - B / 2}" y="${top}" width="${B}" height="${h}" rx="8"/>`;
-    s += `<rect class="r-track" data-talk="1" x="${TX - B / 2}" y="${top}" width="${B}" height="${h}" rx="8" style="cursor:pointer"/>`;
-    // 笔记轨：每节一段，节号写在段里
-    sections.forEach(sec => {
-      const y1 = ny(docTop(sec.el)), y2 = ny(docTop(sec.el) + sec.el.offsetHeight);
+    // 缩略图：外框、非当前节变淡、节号
+    const end = docTop(note.querySelector('.src')) + note.querySelector('.src').offsetHeight;
+    sections.forEach((sec, k) => {
+      const y1 = ny(docTop(sec.el) + 30), y2 = k < sections.length - 1 ? ny(docTop(sections[k + 1].el) + 30) : ny(end + 20);
       const on = sec.id === activeSec;
-      const bh = Math.max(4, y2 - y1 - 3);
-      s += `<rect class="r-band${on ? ' on' : ''}" x="${NX - B / 2 + 3}" y="${y1 + 1.5}" width="${B - 6}" height="${bh}" rx="6" data-go="${sec.id}"><title>${sec.n}</title></rect>`;
-      if (bh >= 16) s += `<text class="r-sec${on ? ' on' : ''}" x="${NX}" y="${(y1 + y2) / 2 + 4}" text-anchor="middle">${String(sec.n).match(/\d+/) ? String(sec.n).match(/\d+/)[0] : sec.n}</text>`;
+      if (!on) s += `<rect class="r-dim" x="${GUT - 1}" y="${y1}" width="${g.w - GUT - 1}" height="${y2 - y1}"/>`;
+      s += `<text class="r-sec${on ? ' on' : ''}" x="${GUT / 2 + 1}" y="${y1 + 12}" text-anchor="middle">${sec.n}</text>`;
     });
+    s += `<rect class="r-panel" x=".5" y="${top - 3.5}" width="${g.w - 1}" height="${h + 7}" rx="8"/>`;
+    s += `<rect class="r-track" data-talk="1" x="${TX - B / 2}" y="${top}" width="${B}" height="${h}" rx="8" style="cursor:pointer"/>`;
     // 讲座轨：其他节的片段（浅色）
     SEGS.forEach((sg, i) => {
       if (sg.sec === activeSec) return;
@@ -711,8 +833,11 @@ table.cmp tr[data-seg] td:first-child { border-radius: 10px 0 0 10px; }
       const y0 = ny(r.top + window.scrollY + r.height / 2);
       const y1 = ty((sg.s + sg.e) / 2);
       const hv = hovSet.has(sg);
-      const x0 = NX + B / 2 + 2, x1 = TX - B / 2 - 2;
-      s += `<path class="r-con ${sg.kind}${hv ? ' hov' : ''}" d="M${x0},${y0} C${x0 + 60},${y0} ${x1 - 60},${y1} ${x1},${y1}"/>`;
+      const x0 = g.w + 1, x1 = TX - B / 2 - 2, mid = (x1 - x0) / 2;
+      const b = miniBox(sg.el, 1);
+      s += `<rect class="r-mark ${sg.kind}" x="${g.w - 4}" y="${b.y + 1}" width="3" height="${b.h - 2}" rx="1.5"/>`;
+      if (hv) s += `<rect class="r-box ${sg.kind}" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="3"/>`;
+      s += `<path class="r-con ${sg.kind}${hv ? ' hov' : ''}" d="M${x0},${y0} C${x0 + mid},${y0} ${x1 - mid},${y1} ${x1},${y1}"/>`;
     });
     act.forEach(sg => {
       const i = SEGS.indexOf(sg);
@@ -726,17 +851,17 @@ table.cmp tr[data-seg] td:first-child { border-radius: 10px 0 0 10px; }
       if (act.some(sg => y > ty(sg.s) - 7 && y < ty(sg.e) + 7)) continue;
       s += `<text class="r-tlab" x="${TX}" y="${y + 3.5}" text-anchor="middle">${m}′</text>`;
     }
-    // 阅读位置：笔记轨上的一道横杠
-    const ry = ny(window.scrollY + window.innerHeight * 0.35);
-    s += `<path class="r-read" d="M${NX - B / 2 - 6},${ry - 5} L${NX - B / 2 + 1},${ry} L${NX - B / 2 - 6},${ry + 5} z"/>`;
+    // 当前屏幕：缩略图上的取景框
+    const f0 = ny(window.scrollY), f1 = ny(window.scrollY + window.innerHeight);
+    s += `<rect class="r-frame" x="2" y="${f0}" width="${g.w - 8}" height="${Math.max(8, f1 - f0)}" rx="5"/>`;
     // 播放位置：讲座轨上的一道横杠
     const t = vid.currentTime || 0;
     if (t > 0) {
       const py = ty(t);
       s += `<rect class="r-play" x="${TX - B / 2 - 3}" y="${py - 1.5}" width="${B + 6}" height="3" rx="1.5"/>`;
       segEls.filter(el => el.classList.contains('playing')).forEach(el => {
-        const r = el.getBoundingClientRect();
-        s += `<circle class="r-pdot" cx="${NX + B / 2 + 2}" cy="${ny(r.top + window.scrollY + r.height / 2)}" r="4"/>`;
+        const b = miniBox(el, 1);
+        s += `<rect class="r-box now" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="3"/>`;
       });
     }
     svg.innerHTML = s;
@@ -749,8 +874,6 @@ table.cmp tr[data-seg] td:first-child { border-radius: 10px 0 0 10px; }
       playFrom(sg.s);
       return;
     }
-    const go = e.target.closest('[data-go]');
-    if (go) { document.getElementById(go.dataset.go).scrollIntoView({ block: 'start' }); return; }
     if (e.target.closest('[data-talk]')) {
       const r = svg.getBoundingClientRect();
       const t = Math.max(0, Math.min(DUR, (e.clientY - r.top - 4) / (r.height - 8) * DUR));
@@ -759,6 +882,28 @@ table.cmp tr[data-seg] td:first-child { border-radius: 10px 0 0 10px; }
       playFrom(t);
     }
   });
+
+  /* 缩略图：点一下跳过去，按住拖动连续滚动 */
+  let grab = null;
+  function miniScroll(e) {
+    const g = geo(), y = e.clientY - svg.getBoundingClientRect().top;
+    window.scrollTo({ top: g.top + (y - TOP) / g.h * (g.bot - g.top) - grab, behavior: 'instant' });
+  }
+  mini.addEventListener('pointerdown', e => {
+    if (e.button) return;
+    const g = geo(), y = e.clientY - svg.getBoundingClientRect().top;
+    const dy = g.top + (y - TOP) / g.h * (g.bot - g.top) - window.scrollY;
+    grab = dy >= 0 && dy <= window.innerHeight ? dy : window.innerHeight / 2;
+    mini.setPointerCapture(e.pointerId); mini.classList.add('drag');
+    miniScroll(e);
+  });
+  mini.addEventListener('pointermove', e => { if (grab !== null) miniScroll(e); });
+  ['pointerup', 'pointercancel'].forEach(ev => mini.addEventListener(ev, () => { grab = null; mini.classList.remove('drag'); }));
+  /* 拖动右边缘调整缩略图宽度 */
+  let gx = null;
+  grip.addEventListener('pointerdown', e => { gx = e.clientX - geo().w; grip.setPointerCapture(e.pointerId); grip.classList.add('drag'); });
+  grip.addEventListener('pointermove', e => { if (gx !== null) { miniW = clampW(e.clientX - gx); refreshMini(); } });
+  ['pointerup', 'pointercancel'].forEach(ev => grip.addEventListener(ev, () => { gx = null; grip.classList.remove('drag'); try { localStorage.setItem('miniW', miniW); } catch (e) {} }));
 
   /* ---------- 滚动：当前节 ---------- */
   function updateActive() {
@@ -774,7 +919,11 @@ table.cmp tr[data-seg] td:first-child { border-radius: 10px 0 0 10px; }
   let raf = 0;
   window.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; updateActive(); }); }, { passive: true });
   window.addEventListener('scrollend', updateActive);
-  window.addEventListener('resize', drawRail);
+  window.addEventListener('resize', refreshMini);
+  new ResizeObserver(refreshMini).observe(note);
+  new ResizeObserver(refreshMini).observe($('stage'));
+  new MutationObserver(refreshMini).observe(note, { childList: true, subtree: true });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => setTimeout(refreshMini, 50));
 
   /* ---------- 脑裂分步 ---------- */
   const BS = [
@@ -815,8 +964,8 @@ table.cmp tr[data-seg] td:first-child { border-radius: 10px 0 0 10px; }
   if (window.lucide) lucide.createIcons();
   updateActive();
   document.querySelectorAll('#toc a').forEach(a => a.classList.toggle('on', a.dataset.sec === activeSec));
-  setTimeout(drawRail, 300);
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawRail);
+  setTimeout(refreshMini, 300);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(refreshMini);
 })();
 </script>
 </body>
