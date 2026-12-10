@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>专家可用性评价</title>
+<meta name="description" content="不找用户也能先找出明显的可用性问题：启发式评价、认知走查和预测模型（KLM、Fitts 定律）。">
+<!-- PLAN
+核心：不请用户，先请专家按准则挑出明显的可用性问题；专家评价便宜、快，适合在大规模用户测试之前先排掉肯定不行的设计，但替代不了用户测试。
+颜色线索：Fitts 定律里的「靶心」→ 暖橙；评审报告的冷灰纸面 → 冷灰底。选：靶心橙（暖）配冷灰底。
+结构：PART 01 为什么请专家 / PART 02 三类方法 / PART 03 启发式评价 / PART 04 认知走查 / PART 05 预测模型（KLM、Fitts 定律、菜单与右键）/ PART 06 局限与小结
+图：
+- [PART 01] 1995 年改版：三个按钮 vs 一个 → 对照卡（代价一眼可比）
+- [PART 01] 专家评价的分类 → 层级图（三列，各列列出具体方法）
+- [PART 02] 5 人与 15 人的发现比例、费用 → 横向条形（5 人实心，15 人虚线，只示意「只高一点、费用翻倍」）
+- [PART 02] 启发式评价的四步流程 → 编号步骤
+- [PART 03] 认知走查的四个问题 → 竖排问题卡，任一为否即需修改
+- [PART 04] 整理报告的五步 → 横条逐级收窄（漏斗）
+- [PART 05] KLM 串的化简 PMK → PK，6 位保密号只留一个 M → 芯片序列
+- [PART 05] Fitts 定律：距离 D、大小 S 与时间的关系 → SVG（空间关系，形状有意义）
+- [PART 05] Windows 标题栏菜单 vs Mac 顶边菜单栏 → SVG（鼠标冲到顶边会停住，面积「无限大」一眼看出）
+- [PART 05] 右键菜单：距离为零但功能藏起来 → 对照卡
+- [PART 05] 网页效率预测：输入（网站信息+用户信息）→ 模型 → 预测 22.43 秒 → 流程图
+亮点：Mac 菜单栏贴顶的画法——鼠标冲过头也停在菜单栏上，SVG 里用一根越过屏幕顶边的虚线表示「面积无限」。
+标题装饰：要。Fitts 定律的靶心 + 一条指针轨迹，放在标题右上角，低透明度，窄屏隐藏。
+-->
+<style>
+:root {
+  --bg: #f3f5f6;
+  --card: #ffffff;
+  --fg: #1c2226;
+  --muted: #66727b;
+  --line: #d8dee2;
+  --theme: #e0622b;
+  --theme-soft: rgba(224, 98, 43, 0.12);
+  --theme-line: rgba(224, 98, 43, 0.5);
+  --on-theme: #ffffff;
+  --r: 14px;
+  --gap: 16px;
+  --fs-sm: 13px;
+  --fs-body: 16px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14171a;
+    --card: #1b2024;
+    --fg: #e7ebee;
+    --muted: #8f9ba4;
+    --line: #2c353b;
+    --theme: #ff8a52;
+    --theme-soft: rgba(255, 138, 82, 0.14);
+    --theme-line: rgba(255, 138, 82, 0.55);
+    --on-theme: #1a0f08;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14171a;
+  --card: #1b2024;
+  --fg: #e7ebee;
+  --muted: #8f9ba4;
+  --line: #2c353b;
+  --theme: #ff8a52;
+  --theme-soft: rgba(255, 138, 82, 0.14);
+  --theme-line: rgba(255, 138, 82, 0.55);
+  --on-theme: #1a0f08;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: "Google Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  font-size: var(--fs-body);
+  line-height: 1.7;
+  -webkit-text-size-adjust: 100%;
+}
+.wrap {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 0 16px 64px;
+  overflow-x: hidden;
+}
+
+/* hero */
+.hero { position: relative; padding: 48px 0 24px; overflow: hidden; }
+.hero .deco {
+  position: absolute;
+  top: 8px;
+  right: -40px;
+  width: 240px;
+  height: 240px;
+  opacity: 0.2;
+  pointer-events: none;
+}
+.kicker { margin: 0 0 10px; font-size: var(--fs-sm); color: var(--theme); font-weight: 600; letter-spacing: 0.02em; }
+h1 { margin: 0 0 14px; font-size: 32px; line-height: 1.25; font-weight: 700; max-width: 68%; }
+.lead { margin: 0; color: var(--muted); font-size: 17px; max-width: 34em; }
+
+h2 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.3; }
+h3 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
+p { margin: 0 0 12px; }
+
+/* parts */
+.part { padding: 36px 0 8px; border-top: 1px solid var(--line); margin-top: 28px; }
+.part-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 14px; }
+.num { font-size: 14px; font-weight: 600; color: var(--theme); font-variant-numeric: tabular-nums; }
+
+/* figures */
+.fig {
+  margin: 20px 0 24px;
+  padding: 18px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.fig figcaption { margin-top: 12px; font-size: var(--fs-sm); color: var(--muted); font-weight: 300; }
+
+/* comparison cards */
+.cmp { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); }
+.cmp-card { padding: 16px; border-radius: 10px; border: 1px dashed var(--line); }
+.cmp-card.on { background: var(--theme-soft); border: none; }
+.cmp-card .big { font-size: 26px; font-weight: 700; margin: 4px 0 8px; }
+.cmp-card p:last-child { margin: 0; font-size: 14px; color: var(--muted); }
+.cmp-card.on .big { color: var(--theme); }
+
+/* hierarchy */
+.tree { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.tree-root {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--fg);
+  color: var(--card);
+  font-weight: 600;
+  text-align: center;
+}
+.tree-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.tree-col { border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.tree-col h3 { color: var(--theme); }
+.tree-col ul { margin: 0; padding-left: 18px; font-size: 15px; }
+.tree-col li { margin-bottom: 4px; }
+
+/* bars */
+.bars { display: grid; gap: 14px; }
+.bar-row { display: grid; grid-template-columns: 84px 1fr; gap: 6px 12px; align-items: center; }
+.bar-row span { font-size: 15px; }
+.bar-row b { grid-column: 2; font-weight: 400; font-size: var(--fs-sm); color: var(--muted); }
+.bar { height: 14px; border-radius: 7px; background: var(--theme-soft); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--theme); border-radius: 7px; }
+.bar.ghost { background: none; border: 1px dashed var(--theme-line); }
+.bar.ghost i { background: var(--theme-soft); }
+
+/* steps */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; counter-reset: st; }
+.steps li {
+  counter-increment: st;
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  gap: 12px;
+  align-items: start;
+}
+.steps li::before {
+  content: counter(st, decimal-leading-zero);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--on-theme);
+  background: var(--theme);
+  border-radius: 8px;
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.steps li.plain::before { background: var(--theme-soft); color: var(--theme); }
+.steps b { font-weight: 600; }
+.steps small { display: block; color: var(--muted); font-size: var(--fs-sm); font-weight: 300; }
+
+/* question cards */
+.qs { display: grid; gap: 10px; }
+.q {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  align-items: center;
+}
+.q .n { font-size: 18px; font-weight: 700; color: var(--theme); font-variant-numeric: tabular-nums; }
+.q p { margin: 0; }
+.q .ask { font-weight: 600; }
+.q .hint { font-size: var(--fs-sm); color: var(--muted); font-weight: 300; }
+.note { margin-top: 12px; padding: 10px 14px; border-radius: 10px; background: var(--theme-soft); font-size: 15px; }
+
+/* funnel */
+.funnel { display: grid; gap: 8px; justify-items: center; }
+.funnel div {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--theme-soft);
+  font-size: 15px;
+  text-align: center;
+}
+.funnel div:nth-child(1) { width: 100%; }
+.funnel div:nth-child(2) { width: 92%; }
+.funnel div:nth-child(3) { width: 84%; }
+.funnel div:nth-child(4) { width: 76%; }
+.funnel div:nth-child(5) { width: 68%; }
+.funnel div:nth-child(6) { width: 60%; background: var(--theme); color: var(--on-theme); font-weight: 600; }
+
+/* chips */
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0 14px; }
+.row .lbl { font-size: var(--fs-sm); color: var(--muted); width: 100%; }
+.chip {
+  display: inline-block;
+  font-size: 15px;
+  font-weight: 500;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+.chip.m { border: 1px dashed var(--theme-line); color: var(--theme); }
+.chip.k { background: var(--fg); color: var(--card); border-color: var(--fg); }
+.chip.p { background: var(--theme); color: var(--on-theme); border-color: var(--theme); }
+.arrow { color: var(--muted); font-size: 15px; }
+.result { font-size: 22px; font-weight: 700; color: var(--theme); }
+
+/* formula */
+.formula {
+  font-size: 18px;
+  font-weight: 600;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--theme-soft);
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* predictive flow */
+.flow { display: grid; gap: 10px; }
+.flow .box { padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); }
+.flow .box h3 { margin-bottom: 4px; }
+.flow .box p { margin: 0; font-size: 15px; }
+.flow .down { text-align: center; color: var(--muted); font-size: 18px; line-height: 1; }
+.flow .box.out { background: var(--theme); color: var(--on-theme); border-color: var(--theme); }
+.flow .box.out p { color: var(--on-theme); }
+
+/* svg */
+svg { width: 100%; height: auto; display: block; }
+svg text { font-family: inherit; fill: var(--fg); font-size: 14px; }
+svg .mu { fill: var(--muted); }
+svg .ln { stroke: var(--muted); fill: none; stroke-width: 2; }
+svg .frame { fill: var(--card); stroke: var(--line); stroke-width: 2; }
+svg .soft { fill: var(--theme-soft); }
+svg .solid { fill: var(--theme); }
+svg .cursor { fill: var(--fg); }
+
+details {
+  margin: 14px 0 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+details summary { cursor: pointer; font-weight: 600; font-size: 15px; }
+details ul { margin: 10px 0 0; padding-left: 20px; font-size: 15px; }
+details li { margin-bottom: 4px; }
+
+.sum-list { display: grid; gap: 10px; }
+.sum-list div { padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); }
+.sum-list b { color: var(--theme); font-weight: 600; }
+.sum-list p { margin: 4px 0 0; font-size: 15px; color: var(--muted); }
+
+/* title decoration hidden on narrow screens */
+@media (max-width: 560px) {
+  .hero .deco { display: none; }
+  h1 { max-width: none; font-size: 27px; }
+  .cmp { grid-template-columns: 1fr; }
+  .tree-cols { grid-template-columns: 1fr; }
+  .bar-row { grid-template-columns: 1fr; }
+  .bar-row b { grid-column: 1; }
+  .wrap { padding: 0 16px 56px; }
+}
+</style>
+</head>
+<body>
+<main class="wrap">
+
+<header class="hero">
+  <svg class="deco" viewBox="0 0 240 240" aria-hidden="true" focusable="false">
+    <g fill="none" stroke="var(--theme)" stroke-width="10" stroke-linecap="round">
+      <circle cx="170" cy="120" r="100"/>
+      <circle cx="170" cy="120" r="60"/>
+      <circle cx="170" cy="120" r="22"/>
+    </g>
+    <path d="M24 214 L140 118" fill="none" stroke="var(--theme)" stroke-width="8" stroke-linecap="round" stroke-dasharray="2 16"/>
+  </svg>
+  <p class="kicker">可用性评价 · 专家评价</p>
+  <h1>不找用户，也能先找出明显的问题</h1>
+  <p class="lead">请懂设计的专家拿着界面和准则逐条检查。它便宜、快，适合在大规模用户测试之前，先把肯定不行的设计排掉。但它替代不了用户测试。</p>
+</header>
+
+<section class="part">
+  <div class="part-head"><span class="num">01</span><h2>为什么要请专家</h2></div>
+  <p>有时候找不到合适的受试用户，或者请用户来测的费用太高，就改用专家作为评价的主体。</p>
+  <p>一个例子：1995 年某公司改版网站，只有 24 个小时给出建议，网站上有三个按钮计划开发。没有时间去找用户，专家评价认为多加按钮会增加用户的使用成本，最后只加了一个。</p>
+
+  <figure class="fig" data-visual-type="对照卡" data-visual-relation="同样的改版，多一个按钮就多一份使用成本，专家在没有用户的情况下先把它指出来" data-visual-source="网站上有三个按钮是需要开发的，只有 24 个小时来做出这样的一个建议……后来决定只增加一个">
+    <div class="cmp">
+      <div class="cmp-card">
+        <h3>原计划</h3>
+        <p class="big">3 个按钮</p>
+        <p>每个按钮都要开发，用户要多看、多想一步。</p>
+      </div>
+      <div class="cmp-card on">
+        <h3>最终决定</h3>
+        <p class="big">1 个按钮</p>
+        <p>专家评价认为多出的按钮会增加使用成本，因此只保留一个。</p>
+      </div>
+    </div>
+    <figcaption>24 个小时内，没有用户参与，专家评价就做出了判断。</figcaption>
+  </figure>
+
+  <p>专家评价主要分三类：检查（Inspection）、走查（Walkthrough）和预测模型。</p>
+
+  <figure class="fig" data-visual-type="层级图" data-visual-relation="专家评价分三类，每一类下面有具体的方法" data-visual-source="Inspection；Models：Evaluation、Walkthrough；多元核查；GMS 模型、菲茨定律">
+    <div class="tree">
+      <div class="tree-root">以专家为主体的评价</div>
+      <div class="tree-cols">
+        <div class="tree-col">
+          <h3>检查 Inspection</h3>
+          <ul>
+            <li>启发式评价（按准则检查）</li>
+            <li>多元检查（专家之外还有其他人参与）</li>
+          </ul>
+        </div>
+        <div class="tree-col">
+          <h3>走查 Walkthrough</h3>
+          <ul>
+            <li>认知走查（模拟新手第一次使用）</li>
+            <li>多源走查（设计师等角色一起参与）</li>
+          </ul>
+        </div>
+        <div class="tree-col">
+          <h3>预测模型</h3>
+          <ul>
+            <li>GOMS / KLM（算操作时间）</li>
+            <li>Fitts 定律（点击时间）</li>
+            <li>UMS（按钮的时间成本）</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <figcaption>检查是看做好的产品，走查是模拟用户走一遍，模型是不找用户，直接算。</figcaption>
+  </figure>
+</section>
+
+<section class="part">
+  <div class="part-head"><span class="num">02</span><h2>启发式评价</h2></div>
+  <p>专家按一组准则检查界面，逐条记下哪里违背了准则，并写下建议怎么改。这组准则是 90 年代提出的 10 条，来自之前发现的 249 个可用性问题。</p>
+  <p>大家可以直接打开准则文件，看每一条准则是什么意思、该怎么用。</p>
+
+  <figure class="fig" data-visual-type="条形对比" data-visual-relation="请 5 位专家就能发现大部分问题；再多请专家，发现的比例只略高，费用却翻倍" data-visual-source="5 个专家评审就能发现 75%~80% 的这类问题……如果请了 15 个专家，发现问题的比例也没有高太多，但费用就会翻倍">
+    <div class="bars">
+      <div class="bar-row">
+        <span>5 位专家</span>
+        <div class="bar"><i style="width:78%"></i></div>
+        <b>约 75%–80% 的问题</b>
+      </div>
+      <div class="bar-row">
+        <span>15 位专家</span>
+        <div class="bar ghost"><i style="width:86%"></i></div>
+        <b>只高一点点，费用翻倍</b>
+      </div>
+    </div>
+    <figcaption>柱子长度只是示意，不代表精确数字。5 人通常就够了。</figcaption>
+  </figure>
+
+  <p>实际流程分四步。专家可以互相请同学来担任。</p>
+
+  <figure class="fig" data-visual-type="编号步骤" data-visual-relation="启发式评价先开场，再独立评，然后集中讨论，最后排优先级" data-visual-source="开始阶段；独立评价，大概一到两个小时；集中讨论；评估重要性">
+    <ol class="steps">
+      <li><div><b>开始</b><small>简单说明要做什么、怎么做。</small></div></li>
+      <li><div><b>独立评价</b><small>每位专家单独看，大约一到两个小时。先粗看一遍，再仔细看；按准则逐条考虑，做得好的地方也可以写下来。</small></div></li>
+      <li><div><b>集中讨论</b><small>意见可能重复，也可能有出入，大家坐在一起把问题理清楚。</small></div></li>
+      <li><div><b>评估重要性</b><small>常用的部分先改；少用的放在后面。会严重拉低整体体验的问题要先改。</small></div></li>
+    </ol>
+  </figure>
+
+  <details>
+    <summary>十条准则（按需展开）</summary>
+    <ul>
+      <li>系统状态的可见性：用户要知道操作执行到了什么状态</li>
+      <li>系统与真实世界匹配：用用户熟悉的语言和概念，遵循现实惯例</li>
+      <li>用户控制与自由：误操作要有明确的出口，能撤销</li>
+      <li>一致性与标准：同一个概念在不同页面用同样的词和样式</li>
+      <li>错误预防：设计上避免犯错，或在操作前给出确认</li>
+      <li>识别胜于回忆：把选项和信息摆出来，不要让用户靠记忆</li>
+      <li>灵活性与效率：给熟练用户快捷方式</li>
+      <li>美观与极简设计：不放无关的信息</li>
+      <li>帮助用户识别、诊断并从错误中恢复：错误提示要说清楚是什么、怎么办</li>
+      <li>帮助与文档：需要时能方便地搜索到帮助</li>
+    </ul>
+  </details>
+</section>
+
+<section class="part">
+  <div class="part-head"><span class="num">03</span><h2>认知走查：新手第一次用会怎样</h2></div>
+  <p>认知走查关注的是易学性。设计者给出原型和使用场景，专家以目标用户的身份，逐个界面走一遍。专家要先知道这个用户是谁，比如年龄、电脑水平、使用经历。</p>
+  <p>专家在每个界面都要问四个问题。只要有一个回答是「否」，这个设计就需要改。</p>
+
+  <figure class="fig" data-visual-type="问题卡" data-visual-relation="认知走查：每个界面问四个问题，任一为否就要改" data-visual-source="Will users try to achieve the correct result；找到正确的操作；把操作和结果联系起来；看到离最终目标更近了">
+    <div class="qs">
+      <div class="q">
+        <span class="n">1</span>
+        <p><span class="ask">用户会想去做正确的操作吗？</span><br><span class="hint">能不能明白这一步对完成总目标有用。</span></p>
+      </div>
+      <div class="q">
+        <span class="n">2</span>
+        <p><span class="ask">用户能找到正确的操作，并知道要去做吗？</span><br><span class="hint">比如按钮是不是一眼就能发现。</span></p>
+      </div>
+      <div class="q">
+        <span class="n">3</span>
+        <p><span class="ask">用户能把这个操作和得到的结果联系起来吗？</span><br><span class="hint">我按了这个，就知道会得到那个。</span></p>
+      </div>
+      <div class="q">
+        <span class="n">4</span>
+        <p><span class="ask">操作确认后，用户能看到离最终目标更近了吗？</span><br><span class="hint">能感到这一步真的在推进任务。</span></p>
+      </div>
+    </div>
+    <div class="note">任一问题回答「否」，就说明这里的易学性不够，需要改。</div>
+    <figcaption>认知走查适合发现新手会卡住的地方，遇到的通常是不常用的问题。</figcaption>
+  </figure>
+
+  <p>多源走查是认知走查的一种变化。除了专家，团队里还有设计师等其他角色。每个人先独立走一遍，然后一起讨论，得出结论。</p>
+  <p>要注意：不管用哪种评价方法，任务和过程都要写清楚，包括测试任务、过程和指标。只写一句「我用了认知走查，得到了这些结果」，别人看不出你是不是真的做过。</p>
+</section>
+
+<section class="part">
+  <div class="part-head"><span class="num">04</span><h2>专家的报告怎么整理</h2></div>
+  <p>拿到好几份专家报告后，有一套整理方法，最终得到一份「可用性检查报告」（Possibility Inspection Report）。</p>
+
+  <figure class="fig" data-visual-type="漏斗" data-visual-relation="从杂乱的意见逐步收敛到一份可执行的问题清单" data-visual-source="编码；拆成原子问题；排除 false positive；抽象相似问题；去除重复">
+    <div class="funnel">
+      <div>1 把所有可用性问题编码，便于后续处理</div>
+      <div>2 把整段话拆成一个个原子问题</div>
+      <div>3 排除 false positive，即解决了也不能提高可用性的问题</div>
+      <div>4 把相似的问题抽象到更高一层</div>
+      <div>5 去掉重复的问题</div>
+      <div>6 生成报告</div>
+    </div>
+    <figcaption>每一步都让问题更明确，最后剩下的才是真正要处理的。</figcaption>
+  </figure>
+
+  <p>为了检验这类方法，有研究做过对比实验：请 5 位专家，成本较高；如果用众包，请约 100 位有启发式设计经验但不是专家的人来评，成本可能低很多。实验围绕三个假设：找到的问题、费用和时间是否与专家不同。</p>
+</section>
+
+<section class="part">
+  <div class="part-head"><span class="num">05</span><h2>预测模型：不找用户，先算时间</h2></div>
+  <p>有些评价不需要用户参与，而是直接算一个操作要花多少时间。这种方法便宜，但只能覆盖特定的方面。</p>
+
+  <h3>KLM：把一个任务拆成按键和点击，再把时间加起来</h3>
+  <p>KLM（Keystroke-Level Model）把操作拆成基本动作：按键 K、指向 P、就位 H、思考 M、系统响应 RT。算法是：列出每一步，给每一步加上时间，最后相加。</p>
+
+  <figure class="fig" data-visual-type="序列化简" data-visual-relation="操作串先在每个 K 和 P 前加 M，再删掉不需要的 M，得到的串加起来就是时间" data-visual-source="在所有的 K 和指向的 P 之间把 M 都插进去；PMK 换成 PK；6 位保密号算作一个认知单元，只保留第一栏的 M；加起来得到 7.55 秒">
+    <div class="row">
+      <span class="lbl">第一步：在每个 K 和指向 P 前都插入 M</span>
+      <span class="chip m">M</span><span class="chip">P</span><span class="chip m">M</span><span class="chip k">K</span>
+      <span class="arrow">……</span>
+    </div>
+    <div class="row">
+      <span class="lbl">第二步：删掉不需要的 M。鼠标已经移到位置上，PMK 就变成 PK；6 位保密号算作一个认知单元，只留第一个 M</span>
+      <span class="chip m">M</span><span class="chip">P</span><span class="chip k">K</span>
+      <span class="arrow">× 6 位数字</span>
+    </div>
+    <div class="row">
+      <span class="lbl">第三步：把所有时间加起来</span>
+      <span class="result">7.55 秒</span>
+    </div>
+    <figcaption>原文以一个考试成绩录入界面为例：保密号要 7.55 秒才能录入。时间这么长，就值得重新设计。</figcaption>
+  </figure>
+
+  <p>想让 M 更准确，可以先把所有需要的 M 都加上，再删掉可以预期的那些。比如，后面的操作可以完全预期，就删掉它前面的 M；连续键之前的多余分隔符，也可以删掉前面的 M。</p>
+  <p>KLM 也适合用来比较设计。原文里，作者先算出老界面的时间，发现太长，于是改了界面，再算一次，时间就短了。最好的做法是，再用用户测试对比实际时间和预计时间，看差距多大。</p>
+
+  <h3>Fitts 定律：距离越远、目标越小，点到它越慢</h3>
+  <p>指向一个对象所花的时间，可以用 Fitts 定律估计。它是一个预测值，b 是实验得到的经验值。</p>
+
+  <figure class="fig" data-visual-type="SVG 示意" data-visual-relation="点击时间与距离成正比，与目标大小成反比" data-visual-source="a + b log(D/S + 1)；距离越远、目标越小，定位和指向的时间越长">
+    <div class="formula">T = a + b · log(D / S + 1)</div>
+    <svg viewBox="0 0 560 220" role="img" aria-label="鼠标从左侧起点移动到右侧圆形目标，标出距离 D 和目标直径 S">
+      <line class="ln" x1="72" y1="100" x2="398" y2="100" stroke-dasharray="6 6"/>
+      <circle class="cursor" cx="60" cy="100" r="9"/>
+      <circle class="solid" cx="440" cy="100" r="44"/>
+      <circle cx="440" cy="100" r="18" fill="var(--on-theme)"/>
+      <text x="230" y="84" text-anchor="middle">D 距离</text>
+      <line class="ln" x1="396" y1="170" x2="484" y2="170"/>
+      <line class="ln" x1="396" y1="162" x2="396" y2="178"/>
+      <line class="ln" x1="484" y1="162" x2="484" y2="178"/>
+      <text x="440" y="200" text-anchor="middle">S 大小</text>
+      <text x="60" y="140" text-anchor="middle" class="mu">起点</text>
+    </svg>
+    <figcaption>目标越近、越大，点到它就越快。图标和按钮的大小要算出有根据，而不是随手画。</figcaption>
+  </figure>
+
+  <p>这个道理解释了很多界面设计。比如：图标下面加文字，既好找，又更清楚；一个文件菜单，如果贴着屏幕边缘，就更容易点到。</p>
+
+  <h3>菜单栏：贴着屏幕顶边，鼠标冲过头也不会出界</h3>
+  <p>同样是一个菜单，Windows 的标题栏菜单离屏幕顶边有一段距离，鼠标必须精确地移到那一小块上。Mac 的菜单栏贴着屏幕顶边，鼠标快速冲过去，也会停在菜单栏上。从 Fitts 定律看，顶边相当于面积无限大，所以更容易点到。</p>
+
+  <figure class="fig" data-visual-type="SVG 对照" data-visual-relation="贴边的菜单栏面积实际上是无限的，鼠标冲过去也会停住；离开顶边的小菜单必须精确地瞄准" data-visual-source="苹果的设计顶到顶上；鼠标快速移过去，这些面积都是可以用的；Windows 菜单只有字那么大">
+    <svg viewBox="0 0 640 270" role="img" aria-label="左边是 Windows 标题栏菜单，菜单项很小，鼠标要精确瞄准；右边是 Mac 菜单栏贴着屏幕顶边，鼠标冲过头也停在上面">
+      <!-- Windows -->
+      <rect class="frame" x="20" y="20" width="290" height="210" rx="12"/>
+      <rect class="soft" x="20" y="20" width="290" height="32" rx="12"/>
+      <rect class="solid" x="152" y="28" width="46" height="16" rx="4"/>
+      <text x="175" y="26" text-anchor="middle" class="mu" style="font-size:12px">文件</text>
+      <line class="ln" x1="175" y1="230" x2="175" y2="62" stroke-dasharray="5 6"/>
+      <circle class="cursor" cx="175" cy="230" r="8"/>
+      <text x="165" y="262" text-anchor="middle">Windows：只有字那么大</text>
+      <!-- Mac -->
+      <rect class="frame" x="330" y="20" width="290" height="210" rx="12"/>
+      <rect class="soft" x="330" y="20" width="290" height="24"/>
+      <rect class="solid" x="354" y="25" width="46" height="14" rx="4"/>
+      <text x="377" y="22" text-anchor="middle" class="mu" style="font-size:12px">文件</text>
+      <line class="ln" x1="475" y1="230" x2="475" y2="8" stroke-dasharray="5 6"/>
+      <circle class="cursor" cx="475" cy="230" r="8"/>
+      <text x="475" y="262" text-anchor="middle">Mac：贴着顶边，冲过头也停住</text>
+    </svg>
+    <figcaption>同样的菜单，位置不同，点到它的难度就不同。</figcaption>
+  </figure>
+
+  <h3>右键菜单：没有距离，但功能藏起来了</h3>
+  <p>右键菜单的好处很明显：鼠标不用移动，距离为零，马上就能选中「打印」之类的功能。从 Fitts 定律看，它很快。</p>
+
+  <figure class="fig" data-visual-type="对照卡" data-visual-relation="右键菜单省了移动距离，但功能平时看不见，不熟的用户找不到" data-visual-source="右键菜单距离为 0；如果把功能全放在右键菜单里，平时是看不到的，不按右键就不会出来">
+    <div class="cmp">
+      <div class="cmp-card on">
+        <h3>好处</h3>
+        <p class="big">距离为 0</p>
+        <p>鼠标不用动，一按右键，菜单就出来。</p>
+      </div>
+      <div class="cmp-card">
+        <h3>坏处</h3>
+        <p class="big">功能看不见</p>
+        <p>功能如果只放在右键里，不熟的用户根本不知道它存在。</p>
+      </div>
+    </div>
+    <figcaption>设计时要同时看两边：快，但发现性差。</figcaption>
+  </figure>
+
+  <h3>用模型预测网页的使用时间</h3>
+  <p>还有一种思路是用机器学习来预测。输入网站的信息和用户的信息，就能预测用户完成任务需要多少时间。原文里的例子，训练出的模型准确率还不到 90%，所以只能作为早期参考。</p>
+
+  <figure class="fig" data-visual-type="流程图" data-visual-relation="把网站和用户的数据输入训练好的模型，得到完成任务的预测时间；超时就再做测试" data-visual-source="网站信息：操作、结构、视觉效果；用户信息：年龄、性别、熟悉度、上网时长；预测时间 22.43 秒；准确率不到 90%">
+    <div class="flow">
+      <div class="box">
+        <h3>网站信息</h3>
+        <p>操作次数、页面结构（对象和页数）、视觉效果（颜色、饱和度）</p>
+      </div>
+      <div class="box">
+        <h3>用户信息</h3>
+        <p>年龄、性别、对内容的熟悉程度、上网时长</p>
+      </div>
+      <div class="down">↓</div>
+      <div class="box">
+        <h3>训练好的模型</h3>
+        <p>准确率不到 90%，还有优化空间</p>
+      </div>
+      <div class="down">↓</div>
+      <div class="box out">
+        <h3>预测完成任务的时间</h3>
+        <p>例子中为 22.43 秒。如果超出可以接受的范围，说明界面需要改，再去做测试。</p>
+      </div>
+    </div>
+    <figcaption>在大规模用户测试之前，先用它估一个时间，省下测试的时间和费用。</figcaption>
+  </figure>
+
+  <details>
+    <summary>KLM 的常用操作符（按需展开）</summary>
+    <ul>
+      <li>K：按一下键盘上的键，或点一下屏幕上的按钮。时间因人而异，熟练打字的人最短。</li>
+      <li>P：用鼠标或其他设备指向一个对象。时间可以用 Fitts 定律估算。</li>
+      <li>H：把手移到键盘或鼠标上，就位的时间。</li>
+      <li>M：在操作前的思考时间，同一认知单元内的 M 可以删掉。</li>
+      <li>RT：系统响应时间，和算法及系统速度有关。</li>
+    </ul>
+  </details>
+</section>
+
+<section class="part">
+  <div class="part-head"><span class="num">06</span><h2>局限与小结</h2></div>
+  <p>专家评价的好处是全面，像撒网一样把可能的问题都覆盖到，成本也比用户测试低。它适合在设计早期找出重要的问题，减少后面用户测试的负担。</p>
+  <p>它也有局限：没有真实用户参与，专家可能漏掉将来真正会出问题的关键点，专家自己的理论知识和偏见也会影响结果。这些只能靠后续的评估测试和用户测试来弥补。</p>
+
+  <div class="sum-list">
+    <div>
+      <b>检查（Inspection）</b>
+      <p>专家看已经做好的界面，按启发式准则或多人一起检查，得到报告和建议。</p>
+    </div>
+    <div>
+      <b>认知走查（Walkthrough）</b>
+      <p>模拟新手第一次使用，对每个界面问四个问题，关注易学性。</p>
+    </div>
+    <div>
+      <b>预测模型（UMS、KLM、Fitts 定律）</b>
+      <p>不找用户，算操作时间或点击时间，用来在测试前排除不可行的设计。</p>
+    </div>
+  </div>
+</section>
+
+</main>
+</body>
+</html>

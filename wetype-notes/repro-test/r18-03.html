@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>一次误删事故到开源之路</title>
+<!-- PLAN
+核心：一次误删让人想清楚两件事——重要文件要用版本管理留痕；愿意把东西拿出来给别人看，才会发现自己的不足，也才明白开源的价值。
+颜色线索：深圳深夜酒店、改材料的那盏灯 → 墨蓝作主题色（夜里、专注、稳住）；误删、损失 → 珊瑚（配合色，只用在「丢失」的地方）；分享、开源、被看见 → 薄荷绿（配合色，只用在「打开」的地方）。
+结构：
+PART 01 一次误删：材料从 80 多页被删到 40 多页（事故本身和没用 git 的反思）
+PART 02 从「不愿分享」到「愿意开源」（个人态度的转变，用人生阶段串起来）
+PART 03 把引擎拿出来给人看（写完、给同学看、开源、被行业里的人看见，明白自己的「宝贝」没那么珍贵）
+PART 04 师傅那句话：学得越多，越知道学不完（同样的起点，思考深度不同）
+PART 05 开源之后的顾虑（原文在这里中断，只写到这里）
+图：
+- [PART 01] 材料页数前后变化 → 两根条形并排对比（数字一眼看出损失一半）
+- [PART 01] 那天晚上到汇报前的时间线 → 横向步骤点（时间的先后最直观）
+- [PART 01] 没用版本管理 vs 用 git → 左虚右实两张卡（被淘汰的做法用虚线，推荐的做法用实心）
+- [PART 02] 从小学到大学到面试的态度变化 → 一排圆角小卡串成链（人生阶段的先后）
+- [PART 03] 写引擎到被看见的过程 → 带箭头的流程（因果顺序）
+- [PART 04] 同样的起点，不同的深度 → 左右对照两张卡
+亮点：「同样的起点」用两人的头像式小圆点并排，一个圆点变深、一个变浅，不写字也能看出差距。（只做两个小圆点，不做复杂插图）
+标题装饰：要。取自原文的「材料页数」：一叠纸，中间一条虚线切口，右上角留空，透明度低，不压字。
+-->
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --theme: #2c4a73;          /* 墨蓝：深夜、专注 */
+  --theme-soft: #e4ebf5;
+  --coral: #e0705f;          /* 珊瑚：丢失、误删 */
+  --coral-soft: #fbe6e2;
+  --mint: #2fa584;           /* 薄荷绿：分享、开源 */
+  --mint-soft: #dff3ec;
+  --bg: #f3f5f8;
+  --card: #ffffff;
+  --ink: #1d2430;
+  --muted: #6b7587;
+  --line: #d5dbe5;
+  --radius: 14px;
+  --gap: 16px;
+  --lw: 2px;
+  --fs-body: 17px;
+  --fs-fig: 14px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --theme: #9db9e3;
+    --theme-soft: #1f2b3d;
+    --coral: #f08f7f;
+    --coral-soft: #3a2420;
+    --mint: #6fd3b3;
+    --mint-soft: #193a31;
+    --bg: #0f141c;
+    --card: #161d28;
+    --ink: #e7ebf2;
+    --muted: #97a1b3;
+    --line: #2a3446;
+  }
+}
+:root[data-theme="dark"] {
+  --theme: #9db9e3;
+  --theme-soft: #1f2b3d;
+  --coral: #f08f7f;
+  --coral-soft: #3a2420;
+  --mint: #6fd3b3;
+  --mint-soft: #193a31;
+  --bg: #0f141c;
+  --card: #161d28;
+  --ink: #e7ebf2;
+  --muted: #97a1b3;
+  --line: #2a3446;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Google Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  font-size: var(--fs-body);
+  line-height: 1.75;
+  overflow-x: hidden;
+}
+.wrap { max-width: 760px; margin: 0 auto; padding: 0 16px; }
+
+/* 标题区 */
+header.hero {
+  position: relative;
+  padding: 56px 0 28px;
+  overflow: visible;
+}
+.hero .deco {
+  position: absolute;
+  right: -24px;
+  top: 8px;
+  width: 200px;
+  height: 200px;
+  color: var(--theme);
+  opacity: 0.16;
+  pointer-events: none;
+}
+.eyebrow {
+  font-size: 13px;
+  letter-spacing: .08em;
+  color: var(--theme);
+  font-weight: 500;
+}
+h1 {
+  font-size: 34px;
+  line-height: 1.3;
+  font-weight: 700;
+  margin: 10px 0 14px;
+  max-width: 460px;
+}
+.lede {
+  color: var(--muted);
+  font-weight: 300;
+  max-width: 480px;
+  margin: 0;
+}
+@media (max-width: 560px) {
+  h1 { font-size: 28px; }
+  .hero .deco { width: 120px; height: 120px; right: -20px; }
+}
+
+/* 部分 */
+section.part { padding: 28px 0 8px; }
+.part-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+  margin-bottom: 16px;
+}
+.num {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--theme);
+  font-variant-numeric: tabular-nums;
+}
+h2 { font-size: 22px; font-weight: 600; margin: 0; line-height: 1.4; }
+p { margin: 10px 0; }
+.note { color: var(--muted); font-size: 15px; font-weight: 300; }
+
+/* 图的公共样式 */
+figure.fig {
+  margin: 18px 0;
+  padding: 16px;
+  background: var(--card);
+  border-radius: var(--radius);
+  border: var(--lw) solid var(--line);
+}
+figure.fig figcaption {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 300;
+  margin-top: 10px;
+}
+.big-num {
+  font-size: 48px;
+  font-weight: 700;
+  color: var(--theme);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 图1：条形对比 */
+.bars { display: grid; gap: 12px; }
+.bar-row { display: grid; grid-template-columns: 80px 1fr; gap: 12px; align-items: center; font-size: var(--fs-fig); }
+.bar-label { color: var(--muted); }
+.bar-track { background: var(--bg); border-radius: 8px; height: 40px; overflow: hidden; }
+.bar-fill { height: 100%; border-radius: 8px; display: flex; align-items: center; padding: 0 12px; color: #fff; font-weight: 600; white-space: nowrap; }
+.bar-fill.before { width: 100%; background: var(--theme); }
+.bar-fill.after { width: 50%; background: var(--coral); }
+@media (max-width: 480px) {
+  .bar-row { grid-template-columns: 1fr; gap: 6px; }
+}
+
+/* 图2：时间线 */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; position: relative; }
+.steps li { text-align: center; font-size: var(--fs-fig); position: relative; }
+.steps li::before {
+  content: "";
+  display: block;
+  width: 14px; height: 14px;
+  margin: 0 auto 8px;
+  border-radius: 50%;
+  background: var(--theme-soft);
+  border: var(--lw) solid var(--theme);
+}
+.steps li.hot::before { background: var(--coral); border-color: var(--coral); }
+.steps .t { font-weight: 600; display: block; color: var(--theme); }
+.steps li.hot .t { color: var(--coral); }
+.steps .d { color: var(--muted); font-weight: 300; }
+@media (max-width: 560px) {
+  .steps { grid-template-columns: 1fr; gap: 12px; text-align: left; }
+  .steps li { text-align: left; display: grid; grid-template-columns: 22px 1fr; column-gap: 10px; }
+  .steps li::before { margin: 4px 0 0; grid-row: span 2; }
+}
+
+/* 图3：对照卡 */
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); }
+.pair .card { border-radius: var(--radius); padding: 16px; font-size: var(--fs-fig); }
+.pair .card h3 { font-size: 15px; margin: 0 0 6px; font-weight: 600; }
+.pair .card p { margin: 0; color: var(--ink); font-weight: 300; }
+.card.rejected { border: var(--lw) dashed var(--coral); background: transparent; }
+.card.rejected h3 { color: var(--coral); }
+.card.chosen { background: var(--mint-soft); border: var(--lw) solid var(--mint); }
+.card.chosen h3 { color: var(--mint); }
+@media (max-width: 560px) {
+  .pair { grid-template-columns: 1fr; }
+}
+
+/* 图4：人生阶段小卡链 */
+.chain { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: var(--fs-fig); }
+.chip {
+  border-radius: 999px;
+  padding: 6px 14px;
+  background: var(--theme-soft);
+  color: var(--theme);
+  font-weight: 500;
+}
+.chip.turn { background: var(--mint); color: #fff; }
+.arrow { color: var(--muted); }
+
+/* 图5：流程 */
+.flow { display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-fig); }
+.flow .node {
+  border-radius: 10px;
+  padding: 10px 14px;
+  background: var(--theme-soft);
+  color: var(--ink);
+  border: var(--lw) solid transparent;
+}
+.flow .node.open { background: var(--mint-soft); border-color: var(--mint); }
+.flow .node .k { font-weight: 600; color: var(--theme); margin-right: 8px; }
+.flow .node.open .k { color: var(--mint); }
+.flow .down { text-align: center; color: var(--muted); line-height: 1; }
+.takeaway { margin-top: 14px; padding: 12px 14px; border-radius: 10px; border: var(--lw) dashed var(--line); font-size: var(--fs-fig); color: var(--muted); font-weight: 300; }
+
+/* 图6：左右对照 + 圆点 */
+.dots { display: flex; gap: 6px; margin-top: 10px; }
+.dot { width: 26px; height: 26px; border-radius: 50%; }
+.dot.a { background: var(--theme); }
+.dot.b { background: var(--theme-soft); border: var(--lw) solid var(--theme); }
+.dot.c { background: var(--mint); }
+.dot.d { background: var(--mint-soft); border: var(--lw) solid var(--mint); }
+
+/* 原文中断 */
+.unfinished {
+  border: var(--lw) dashed var(--line);
+  border-radius: var(--radius);
+  padding: 16px;
+  color: var(--muted);
+  font-size: var(--fs-fig);
+  font-weight: 300;
+}
+.quote-line {
+  font-size: 22px;
+  font-weight: 500;
+  color: var(--theme);
+  margin: 18px 0 4px;
+  line-height: 1.5;
+}
+
+footer { padding: 32px 0 56px; color: var(--muted); font-size: 13px; font-weight: 300; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <svg class="deco" viewBox="0 0 200 200" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M60 30 H125 L150 55 V170 H60 Z"/>
+    <path d="M125 30 V55 H150"/>
+    <path d="M30 110 H175" stroke-dasharray="12 10"/>
+    <path d="M70 135 H140"/>
+    <path d="M70 152 H120"/>
+  </svg>
+  <div class="eyebrow">软件开发 · 版本管理与开源</div>
+  <h1>一次误删事故，让我想清楚了开源这件事</h1>
+  <p class="lede">一次赶着汇报的深夜，材料被删掉了一半。从这件事往回想，我发现自己一直不太愿意分享，直到第一次把代码放到网上，才明白别人的眼睛能看见什么。</p>
+</header>
+
+<section class="part">
+  <div class="part-head"><span class="num">01</span><h2>一次误删：材料从 80 多页被删到 40 多页</h2></div>
+  <p>那是上个月去深圳做工作汇报的事。飞机晚点，凌晨四点多才到酒店，躺下以后又想起还有个地方要改，就打开 PPT 改了一下。结果在修改的时候，材料被误删了一大半。离汇报只剩一个多小时，只能仓促补救，效果自然不好。</p>
+
+  <figure class="fig"
+    data-visual-type="条形对比"
+    data-visual-relation="删除前后的页数多少，一半的内容没了"
+    data-visual-source="我的80多页的材料呢不小心给删了一下，删到呃40多页">
+    <div class="bars">
+      <div class="bar-row"><span class="bar-label">删除前</span><div class="bar-track"><div class="bar-fill before">80 多页</div></div></div>
+      <div class="bar-row"><span class="bar-label">删除后</span><div class="bar-track"><div class="bar-fill after">40 多页</div></div></div>
+    </div>
+    <figcaption>材料的页数：删掉了一半左右。</figcaption>
+  </figure>
+
+  <figure class="fig"
+    data-visual-type="时间线"
+    data-visual-relation="从到酒店到汇报，时间所剩无几，误删发生在最紧的那段"
+    data-visual-source="早上8点钟的汇报，我是4点多的时候才到深圳，到酒店了以后5点多了，……还有一个多小时就汇报了">
+    <ol class="steps">
+      <li><span class="t">凌晨 4 点多</span><span class="d">飞机晚点，刚到深圳</span></li>
+      <li><span class="t">5 点多</span><span class="d">到酒店，本想睡觉</span></li>
+      <li class="hot"><span class="t">改材料时</span><span class="d">误删，页数少了一半</span></li>
+      <li><span class="t">距汇报约 1 小时</span><span class="d">仓促补救</span></li>
+      <li><span class="t">早上 8 点</span><span class="d">汇报</span></li>
+    </ol>
+    <figcaption>那天晚上的时间线。</figcaption>
+  </figure>
+
+  <p>我后来一直在想：为什么没有用 git 把文件备份好、管理好？这一点是我自己的疏忽。</p>
+
+  <figure class="fig"
+    data-visual-type="对照卡"
+    data-visual-relation="只留一份文件、直接覆盖，和每次改动都有记录、可以回退，两种做法的差别"
+    data-visual-source="为什么不用git把我的这个文件也备份好管理好呢？">
+    <div class="pair">
+      <div class="card rejected">
+        <h3>只有一份文件</h3>
+        <p>直接在原文件上改，改错就覆盖，删了就没了。</p>
+      </div>
+      <div class="card chosen">
+        <h3>用 git 管理</h3>
+        <p>每次改动都有记录，改坏了可以回退到之前的版本。</p>
+      </div>
+    </div>
+  </figure>
+</section>
+
+<section class="part">
+  <div class="part-head"><span class="num">02</span><h2>从「不愿分享」到「愿意开源」</h2></div>
+  <p>想到这件事，我又回头看了看自己。我其实一直不是一个愿意无私分享的人。小时候发现了好东西，恨不得马上告诉别人；高中发现一首好听的歌，就想自己偷偷听；大学发现一个好用的学习网站，也不太愿意说出去。</p>
+
+  <figure class="fig"
+    data-visual-type="流程串联"
+    data-visual-relation="态度是怎么一步步变的：从藏着，到第一次看见开源的价值"
+    data-visual-source="小学的时候……高中……大学……后来在大三的时候……我就去面试的时候说……">
+    <div class="chain">
+      <span class="chip">小学：想马上告诉别人</span><span class="arrow">→</span>
+      <span class="chip">高中：偷偷听歌</span><span class="arrow">→</span>
+      <span class="chip">大学：藏着学习网站</span><span class="arrow">→</span>
+      <span class="chip">大三：第一次接触开源</span><span class="arrow">→</span>
+      <span class="chip turn">面试：GitHub 被看见，被录用</span>
+    </div>
+    <figcaption>一条线串起从藏着到分享的变化。</figcaption>
+  </figure>
+
+  <p>大三做加密算法课程的时候，我第一次知道了开源项目。后来在 GitHub 上写了几个小项目。面试时，面试官问我写软件怎么样，我把 GitHub 给他看。项目算不上多大的贡献，但他看完说：“你还会做开源。”就这样进了公司。</p>
+</section>
+
+<section class="part">
+  <div class="part-head"><span class="num">03</span><h2>把引擎拿出来给人看</h2></div>
+  <p>工作一年多，我在业余时间写了一个 3D 游戏引擎。写完以后很得意，就找同班同学看。他花了三天时间，提出了很多问题，比如状态怎么保存，为什么用短连接而不是长连接。那一刻我很受打击，才意识到：同样的起点、同样的行业，思考的深度可以完全不一样。</p>
+
+  <figure class="fig"
+    data-visual-type="流程"
+    data-visual-relation="从写完到开源，再到行业里的人看见，每一步都让我更清楚自己的不足"
+    data-visual-source="写完了以后……他就发现问题……我后来就把这个引擎呢就开源了……大佬看了一下，看了以后每个人都就是笑了一下">
+    <div class="flow">
+      <div class="node"><span class="k">1</span>自己写完引擎，觉得很厉害</div>
+      <div class="down">↓</div>
+      <div class="node"><span class="k">2</span>同学看了三天，提出很多问题</div>
+      <div class="down">↓</div>
+      <div class="node open"><span class="k">3</span>开源，放到网上</div>
+      <div class="down">↓</div>
+      <div class="node open"><span class="k">4</span>行业里的人看了，笑了笑</div>
+    </div>
+    <div class="takeaway">以前觉得是核心机密的小巧思，放进开源世界以后，其实没有想象中那么特别。</div>
+    <figcaption>从自己觉得厉害，到被别人看见。</figcaption>
+  </figure>
+
+  <p>这让我明白，不进入开源世界，我们很难知道这个行业有多广阔。我以前觉得是宝贝的那些想法，拿去申请专利就能发财，现在回想起来挺可笑的。</p>
+</section>
+
+<section class="part">
+  <div class="part-head"><span class="num">04</span><h2>师傅那句话：学得越多，越知道学不完</h2></div>
+  <p>刚工作的时候，带我的师傅是一个工作了五年的工程师。他一点一点手把手地教我开发软件。有一次我问他，教会了我，会不会担心我替代他。他笑了笑，问我这一年多学到东西没有。我说学到了。他又问，那你学完这个行业的知识了吗？我说没有，学得越多越觉得要学的东西很多。他说，是啊，这个行业的知识太多了，学不完。</p>
+
+  <figure class="fig"
+    data-visual-type="对照"
+    data-visual-relation="两个人起点一样，但对软件的思考深度不同，差距要靠互相看出来"
+    data-visual-source="我和他是一起学习一起工作，但是两个人领域不一样，他对这个软件的这个思考呃深度呢也是完全不一样的">
+    <div class="pair">
+      <div>
+        <div class="big-num">1 年多</div>
+        <p class="note">一起学习、一起工作的时间</p>
+        <div class="dots"><span class="dot a"></span><span class="dot a"></span><span class="dot a"></span><span class="dot a"></span></div>
+      </div>
+      <div>
+        <div class="big-num" style="color: var(--mint)">同一起点</div>
+        <p class="note">学到的知识差不多，思考的深度不一样</p>
+        <div class="dots"><span class="dot c"></span><span class="dot c"></span><span class="dot d"></span><span class="dot d"></span></div>
+      </div>
+    </div>
+    <figcaption>每个小圆点代表一个学习阶段：深色的是我，浅色的是对方。</figcaption>
+  </figure>
+
+  <p>我当时很不服气，立志要成为一个全站的工程师，既懂前端又懂后端，还懂数据库和 Linux 底层运维。后来我又写了引擎，也正是这个过程，让我觉得应该把东西拿出去给别人看。</p>
+</section>
+
+<section class="part">
+  <div class="part-head"><span class="num">05</span><h2>开源之后的顾虑</h2></div>
+  <p>把东西开源以后，我也担心安全的问题。无论是公司的产品还是我个人的软件，很多数据都需要加密保存，不能让攻击者看到，有些写得特别好的东西也不想暴露出去。那么应该怎么保存它们呢？</p>
+
+  <div class="unfinished">原文讲到这里中断了，后面关于具体怎么保存、怎么加密的内容没有转写出来，这里不做补充。</div>
+</section>
+
+</div>
+</body>
+</html>

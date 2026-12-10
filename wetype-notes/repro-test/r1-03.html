@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>从一场误删事故到开源认知升级</title>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    :root {
+      --page-bg: #f5f5f2;
+      --surface: #ffffff;
+      --panel: #efeee9;
+      --panel-strong: #e5e3dc;
+      --text: #1e2022;
+      --muted: #656a70;
+      --border: rgba(30, 32, 34, 0.09);
+      --accent: #3b6e8c;
+      --accent-soft: rgba(59, 110, 140, 0.12);
+      --warn: #b45a46;
+      --warn-soft: rgba(180, 90, 70, 0.12);
+      --ok: #3f7a62;
+      --ok-soft: rgba(63, 122, 98, 0.12);
+      --radius-lg: 16px;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page-bg: #141618;
+        --surface: #1c1f22;
+        --panel: #24282c;
+        --panel-strong: #2d3238;
+        --text: #e6e8ea;
+        --muted: #98a0a8;
+        --border: rgba(230, 232, 234, 0.08);
+        --accent: #6ea3c2;
+        --accent-soft: rgba(110, 163, 194, 0.15);
+        --warn: #d47b67;
+        --warn-soft: rgba(212, 123, 103, 0.16);
+        --ok: #64a68b;
+        --ok-soft: rgba(100, 166, 139, 0.15);
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background: var(--page-bg);
+      color: var(--text);
+      line-height: 1.7;
+      -webkit-font-smoothing: antialiased;
+      padding: 40px 18px 80px;
+    }
+
+    .container {
+      max-width: 740px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .header {
+      padding: 8px 4px 4px;
+    }
+
+    .meta-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted);
+      background: var(--panel);
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 14px;
+    }
+
+    .meta-row i {
+      width: 14px;
+      height: 14px;
+    }
+
+    h1 {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.3;
+      margin-bottom: 10px;
+    }
+
+    .subtitle {
+      font-size: 15px;
+      color: var(--muted);
+      max-width: 600px;
+    }
+
+    .module {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .module-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .module-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 17px;
+      font-weight: 650;
+    }
+
+    .icon-badge {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: var(--panel);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .icon-badge.warn {
+      color: var(--warn);
+      background: var(--warn-soft);
+    }
+
+    .icon-badge.ok {
+      color: var(--ok);
+      background: var(--ok-soft);
+    }
+
+    .icon-badge i {
+      width: 16px;
+      height: 16px;
+    }
+
+    .lead {
+      font-size: 14.5px;
+      color: var(--muted);
+    }
+
+    .lead strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .diagram-box {
+      background: var(--panel);
+      border-radius: var(--radius-md);
+      padding: 18px;
+      overflow: hidden;
+    }
+
+    .diagram-box svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    .callout {
+      background: var(--panel);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      font-size: 14px;
+      color: var(--text);
+    }
+
+    .callout i {
+      width: 17px;
+      height: 17px;
+      color: var(--accent);
+      flex-shrink: 0;
+      margin-top: 3px;
+    }
+
+    /* Segmented Control */
+    .seg-group {
+      display: inline-flex;
+      background: var(--panel);
+      padding: 4px;
+      border-radius: 10px;
+      gap: 4px;
+    }
+
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 7px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.18s ease, color 0.18s ease;
+    }
+
+    .seg-btn i {
+      width: 14px;
+      height: 14px;
+    }
+
+    .seg-btn.active {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+    }
+
+    /* Comparison grid */
+    .compare-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .compare-card {
+      background: var(--panel);
+      border-radius: var(--radius-md);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .compare-card.dim {
+      opacity: 0.45;
+    }
+
+    .compare-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .compare-label i {
+      width: 15px;
+      height: 15px;
+    }
+
+    .compare-card p {
+      font-size: 13.5px;
+      color: var(--muted);
+      line-height: 1.55;
+    }
+
+    /* Stepper */
+    .step-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .step-pills {
+      display: flex;
+      gap: 6px;
+    }
+
+    .step-pill {
+      border: none;
+      background: var(--panel);
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .step-pill.active {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    .step-detail {
+      background: var(--panel);
+      border-radius: var(--radius-md);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .step-detail-title {
+      font-size: 14.5px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .step-detail-title i {
+      width: 16px;
+      height: 16px;
+      color: var(--accent);
+    }
+
+    .step-detail-desc {
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    /* Interactive Cloze Self-Test */
+    .cloze-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .cloze-item {
+      background: var(--panel);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      font-size: 14px;
+      line-height: 1.75;
+    }
+
+    .cloze-blank {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--panel-strong);
+      color: var(--accent);
+      font-weight: 600;
+      font-size: 13px;
+      padding: 2px 10px;
+      border-radius: 6px;
+      border: none;
+      cursor: pointer;
+      vertical-align: baseline;
+      transition: background 0.18s ease, color 0.18s ease;
+      margin: 0 3px;
+    }
+
+    .cloze-blank:hover {
+      background: var(--accent-soft);
+    }
+
+    .cloze-blank.revealed {
+      background: var(--ok-soft);
+      color: var(--ok);
+      cursor: default;
+    }
+
+    .reset-btn {
+      border: none;
+      background: var(--panel);
+      color: var(--muted);
+      font-size: 12.5px;
+      padding: 5px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .reset-btn:hover {
+      color: var(--text);
+    }
+
+    .reset-btn i {
+      width: 13px;
+      height: 13px;
+    }
+
+    @media (max-width: 600px) {
+      .module {
+        padding: 18px;
+      }
+      .compare-grid {
+        grid-template-columns: 1fr;
+      }
+      h1 {
+        font-size: 22px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div class="meta-row">
+        <i data-lucide="git-branch"></i>
+        <span>技术分享复盘</span>
+      </div>
+      <h1>从一场误删事故到开源认知升级</h1>
+      <p class="subtitle">一次凌晨修改汇报材料的翻车经历，串联起版本控制、开源协作与技术边界的四个认知阶段。</p>
+    </header>
+
+    <!-- Module 1: 事故现场与 Git 价值 -->
+    <section class="module">
+      <div class="module-head">
+        <div class="module-title">
+          <span class="icon-badge warn"><i data-lucide="alert-triangle"></i></span>
+          <span>凌晨事故：80 页材料被腰斩</span>
+        </div>
+        <div class="seg-group" role="tablist" aria-label="版本管理对比">
+          <button class="seg-btn active" data-git="without"><i data-lucide="file-minus"></i>无版本管理</button>
+          <button class="seg-btn" data-git="with"><i data-lucide="git-commit-horizontal"></i>Git 托管</button>
+        </div>
+      </div>
+
+      <p class="lead">飞机晚点后凌晨改稿，AI 误操作把材料从 <strong>80 多页删到 40 多页</strong>。没有版本快照，只能匆忙糊弄汇报。</p>
+
+      <div class="diagram-box">
+        <svg id="svg-accident" viewBox="0 0 660 210" xmlns="http://www.w3.org/2000/svg">
+          <!-- Timeline top -->
+          <line x1="48" y1="36" x2="612" y2="36" stroke="currentColor" stroke-opacity="0.16" stroke-width="2" />
+          <g font-size="11.5" fill="currentColor" font-family="inherit">
+            <circle cx="48" cy="36" r="5" fill="var(--muted)" />
+            <text x="48" y="20" text-anchor="middle" opacity="0.7">04:00 落地</text>
+
+            <circle cx="236" cy="36" r="5" fill="var(--accent)" />
+            <text x="236" y="20" text-anchor="middle" opacity="0.7">05:00 酒店改稿</text>
+
+            <circle cx="424" cy="36" r="6" fill="var(--warn)" />
+            <text x="424" y="20" text-anchor="middle" fill="var(--warn)" font-weight="600">06:30 误删崩盘</text>
+
+            <circle cx="612" cy="36" r="5" fill="var(--muted)" />
+            <text x="612" y="20" text-anchor="middle" opacity="0.7">08:00 匆忙汇报</text>
+          </g>
+
+          <!-- Document Halving Visual -->
+          <g transform="translate(48, 72)">
+            <text x="0" y="14" font-size="12" fill="var(--muted)">原稿体量</text>
+            <rect x="80" y="2" width="440" height="18" rx="5" fill="var(--accent)" fill-opacity="0.25" />
+            <rect x="80" y="2" width="440" height="18" rx="5" fill="var(--accent)" fill-opacity="0.85" />
+            <text x="532" y="15" font-size="12" font-weight="600" fill="var(--text)">80+ 页</text>
+
+            <text x="0" y="50" font-size="12" fill="var(--muted)">误删结果</text>
+            <rect x="80" y="38" width="440" height="18" rx="5" fill="var(--warn-soft)" />
+            <rect id="bar-current" x="80" y="38" width="220" height="18" rx="5" fill="var(--warn)" />
+            <line id="slice-line" x1="300" y1="32" x2="300" y2="62" stroke="var(--warn)" stroke-width="2" stroke-dasharray="3 3" />
+            <text id="bar-label" x="532" y="51" font-size="12" font-weight="600" fill="var(--warn)">40+ 页 (腰斩)</text>
+          </g>
+
+          <!-- Git vs Non-Git State Flow -->
+          <g id="flow-without" transform="translate(48, 152)">
+            <rect x="0" y="0" width="564" height="44" rx="10" fill="var(--surface)" />
+            <circle cx="32" cy="22" r="6" fill="var(--accent)" />
+            <text x="46" y="26" font-size="12" fill="var(--text)">本地文件 v1</text>
+            <path d="M 130 22 L 195 22" stroke="var(--warn)" stroke-width="2" />
+            <polygon points="195,18 203,22 195,26" fill="var(--warn)" />
+            <text x="166" y="14" font-size="10.5" fill="var(--warn)" text-anchor="middle">直接覆盖</text>
+            <circle cx="222" cy="22" r="6" fill="var(--warn)" />
+            <text x="236" y="26" font-size="12" fill="var(--warn)" font-weight="600">残缺文件 (无法回退)</text>
+            <text x="410" y="26" font-size="11.5" fill="var(--muted)">后果：仅剩 1 小时被迫重写</text>
+          </g>
+
+          <g id="flow-with" transform="translate(48, 152)" style="display:none;">
+            <rect x="0" y="0" width="564" height="44" rx="10" fill="var(--surface)" />
+            <circle cx="32" cy="22" r="6" fill="var(--ok)" />
+            <text x="46" y="26" font-size="12" fill="var(--text)">Commit: 80页定稿</text>
+            <path d="M 168 22 L 220 22" stroke="var(--muted)" stroke-width="2" />
+            <circle cx="232" cy="22" r="6" fill="var(--warn)" />
+            <text x="246" y="26" font-size="12" fill="var(--muted)">AI 误删提交</text>
+            <path d="M 232 32 Q 132 48 32 32" fill="none" stroke="var(--ok)" stroke-width="2" />
+            <polygon points="32,32 39,30 37,37" fill="var(--ok)" />
+            <text x="360" y="26" font-size="12" fill="var(--ok)" font-weight="600">git checkout 一键恢复原稿</text>
+          </g>
+        </svg>
+      </div>
+
+      <div class="callout">
+        <i data-lucide="compass"></i>
+        <span>没有 Linus 开源的 <strong>Git</strong> 与 <strong>Linux</strong>，现代工程的容错成本将难以想象。</span>
+      </div>
+    </section>
+
+    <!-- Module 2: 心态跃迁四阶段 -->
+    <section class="module">
+      <div class="module-head">
+        <div class="module-title">
+          <span class="icon-badge"><i data-lucide="layers"></i></span>
+          <span>从私藏到开源：四次认知破壁</span>
+        </div>
+      </div>
+
+      <p class="lead">如果自己是梁文锋，会开源 DeepSeek 吗？回溯个人成长，人天生倾向私藏，开放需要一次次被现实推着走。</p>
+
+      <div class="diagram-box">
+        <svg viewBox="0 0 660 180" xmlns="http://www.w3.org/2000/svg">
+          <!-- Four ascending steps -->
+          <g font-family="inherit">
+            <!-- Step 1 -->
+            <rect x="14" y="102" width="145" height="64" rx="10" fill="var(--surface)" />
+            <text x="28" y="124" font-size="11.5" fill="var(--muted)">01 · 学生时期</text>
+            <text x="28" y="143" font-size="13" font-weight="600" fill="var(--text)">好东西偷偷藏</text>
+            <text x="28" y="158" font-size="11" fill="var(--muted)">歌单与网站不外传</text>
+
+            <!-- Arrow 1->2 -->
+            <path d="M 164 134 L 176 112" stroke="var(--accent)" stroke-width="1.8" stroke-dasharray="3 2" />
+
+            <!-- Step 2 -->
+            <rect x="176" y="72" width="145" height="64" rx="10" fill="var(--surface)" />
+            <text x="190" y="94" font-size="11.5" fill="var(--accent)">02 · 大三与面试</text>
+            <text x="190" y="113" font-size="13" font-weight="600" fill="var(--text)">GitHub 敲门砖</text>
+            <text x="190" y="128" font-size="11" fill="var(--muted)">小项目换来工作机会</text>
+
+            <!-- Arrow 2->3 -->
+            <path d="M 326 104 L 338 82" stroke="var(--accent)" stroke-width="1.8" stroke-dasharray="3 2" />
+
+            <!-- Step 3 -->
+            <rect x="338" y="42" width="145" height="64" rx="10" fill="var(--surface)" />
+            <text x="352" y="64" font-size="11.5" fill="var(--accent)">03 · 入职第一年</text>
+            <text x="352" y="83" font-size="13" font-weight="600" fill="var(--text)">师傅倾囊相授</text>
+            <text x="352" y="98" font-size="11" fill="var(--muted)">行业知识永远学不完</text>
+
+            <!-- Arrow 3->4 -->
+            <path d="M 488 74 L 500 52" stroke="var(--ok)" stroke-width="1.8" stroke-dasharray="3 2" />
+
+            <!-- Step 4 -->
+            <rect x="500" y="12" width="146" height="64" rx="10" fill="var(--ok-soft)" />
+            <text x="514" y="34" font-size="11.5" fill="var(--ok)" font-weight="600">04 · 开源 3D 引擎</text>
+            <text x="514" y="53" font-size="13" font-weight="600" fill="var(--text)">见识行业之大</text>
+            <text x="514" y="68" font-size="11" fill="var(--muted)">打破“小巧思”幻觉</text>
+          </g>
+        </svg>
+      </div>
+
+      <div class="compare-grid">
+        <div class="compare-card">
+          <div class="compare-label"><i data-lucide="lock"></i>教会徒弟会被替代？</div>
+          <p>带教 5 年的师傅反问：“你觉得行业知识学完了吗？”技术边界远大于个人存量，分享不会削弱自身价值。</p>
+        </div>
+        <div class="compare-card">
+          <div class="compare-label"><i data-lucide="unlock"></i>为什么开源能反哺个人？</div>
+          <p>哪怕只是早期在 GitHub 留下的几个加密与 Web 小项目，也能成为面试官眼中最直接的工程能力证明。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Module 3: 3D 引擎案例步进演示 -->
+    <section class="module">
+      <div class="module-head">
+        <div class="module-title">
+          <span class="icon-badge ok"><i data-lucide="terminal"></i></span>
+          <span>案例拆解：业余 3D 游戏引擎的三重审视</span>
+        </div>
+      </div>
+
+      <p class="lead">自以为写出核心技术的“小巧思”，直到拿出去接受审视才发现架构盲区。</p>
+
+      <div class="step-controls">
+        <div class="step-pills" role="tablist">
+          <button class="step-pill active" data-step="0">1. 自信闭门</button>
+          <button class="step-pill" data-step="1">2. 同学内测</button>
+          <button class="step-pill" data-step="2">3. 开源破局</button>
+        </div>
+      </div>
+
+      <div class="diagram-box">
+        <svg id="svg-engine" viewBox="0 0 660 140" xmlns="http://www.w3.org/2000/svg">
+          <!-- Left: Engine Core -->
+          <rect x="20" y="25" width="170" height="90" rx="12" fill="var(--surface)" />
+          <text x="105" y="62" text-anchor="middle" font-size="13" font-weight="600" fill="var(--text)">自研 3D 引擎</text>
+          <text id="engine-tag" x="105" y="84" text-anchor="middle" font-size="11.5" fill="var(--accent)">状态：自我感觉极好</text>
+
+          <!-- Middle: Connection / Review -->
+          <path id="review-arrow" d="M 205 70 L 295 70" stroke="var(--accent)" stroke-width="2" />
+          <polygon id="review-head" points="295,65 305,70 295,75" fill="var(--accent)" />
+          <text id="review-label" x="250" y="56" text-anchor="middle" font-size="11" fill="var(--muted)">保密状态</text>
+
+          <!-- Right: Outcome Panel -->
+          <rect x="315" y="20" width="325" height="100" rx="12" fill="var(--surface)" />
+          <text id="outcome-title" x="336" y="48" font-size="13" font-weight="600" fill="var(--text)">幻想：申请专利 / 财务自由</text>
+          <text id="outcome-line1" x="336" y="74" font-size="12" fill="var(--muted)">• 认为自己的设计别人想不到</text>
+          <text id="outcome-line2" x="336" y="96" font-size="12" fill="var(--muted)">• 找同班同学前先叮嘱“千万别外传”</text>
+        </svg>
+      </div>
+
+      <div class="step-detail">
+        <div class="step-detail-title">
+          <i id="step-icon" data-lucide="eye"></i>
+          <span id="step-heading">闭门阶段：把局部技巧当成核心壁垒</span>
+        </div>
+        <p class="step-detail-desc" id="step-body">立志做全栈专家，业余时间写出 3D 引擎后极度自信，却因缺乏外部对照而看不到明显缺陷。</p>
+      </div>
+    </section>
+
+    <!-- Module 4: 开源后的安全边界与自检 -->
+    <section class="module">
+      <div class="module-head">
+        <div class="module-title">
+          <span class="icon-badge"><i data-lucide="shield"></i></span>
+          <span>延伸思考：开源之后，如何守住数据安全？</span>
+        </div>
+        <button class="reset-btn" id="reset-cloze"><i data-lucide="rotate-ccw"></i>重置自检</button>
+      </div>
+
+      <p class="lead">代码可以公开接受审视，但敏感信息与核心数据必须隔离加密，不让攻击者有机可乘。</p>
+
+      <div class="diagram-box">
+        <svg viewBox="0 0 660 130" xmlns="http://www.w3.org/2000/svg">
+          <!-- Public Repo -->
+          <rect x="18" y="22" width="185" height="86" rx="10" fill="var(--ok-soft)" />
+          <text x="110" y="54" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ok)">公开层：开源代码</text>
+          <text x="110" y="76" text-anchor="middle" font-size="11.5" fill="var(--muted)">引擎逻辑 · 架构 · 协作</text>
+
+          <!-- Boundary -->
+          <line x1="230" y1="16" x2="230" y2="114" stroke="var(--accent)" stroke-width="2" stroke-dasharray="4 4" />
+          <text x="230" y="12" text-anchor="middle" font-size="10.5" fill="var(--accent)">安全边界</text>
+
+          <!-- Encrypted Vault -->
+          <rect x="256" y="22" width="195" height="86" rx="10" fill="var(--surface)" />
+          <text x="353" y="54" text-anchor="middle" font-size="13" font-weight="600" fill="var(--text)">私有层：加密存储</text>
+          <text x="353" y="76" text-anchor="middle" font-size="11.5" fill="var(--muted)">密钥配置 · 用户隐私数据</text>
+
+          <!-- Blocked Attacker -->
+          <path d="M 465 65 L 495 65" stroke="var(--warn)" stroke-width="2" />
+          <line x1="498" y1="54" x2="498" y2="76" stroke="var(--warn)" stroke-width="2.5" />
+          <rect x="512" y="22" width="130" height="86" rx="10" fill="var(--warn-soft)" />
+          <text x="577" y="56" text-anchor="middle" font-size="13" font-weight="600" fill="var(--warn)">外部攻击者</text>
+          <text x="577" y="76" text-anchor="middle" font-size="11.5" fill="var(--muted)">无法读取明文</text>
+        </svg>
+      </div>
+
+      <div class="cloze-list">
+        <div class="cloze-item">
+          1. 面对 AI 改稿误删风险，最有效的工程防线是用
+          <button class="cloze-blank" data-answer="Git 版本控制">点击揭晓</button>
+          保留每次修改的完整快照。
+        </div>
+        <div class="cloze-item">
+          2. 同学内测 3D 引擎时一晚发现的架构隐患是：误用了
+          <button class="cloze-blank" data-answer="短连接而非长连接">点击揭晓</button>
+          ，导致游戏状态难以持续保存。
+        </div>
+        <div class="cloze-item">
+          3. 代码开源与商业安全并不矛盾，关键在于把逻辑公开，同时对敏感数据做
+          <button class="cloze-blank" data-answer="加密与隔离存储">点击揭晓</button>
+          。
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <template id="share-cover">
+    <svg viewBox="0 0 512 512" width="512" height="512" xmlns="http://www.w3.org/2000/svg">
+      <rect width="512" height="512" fill="#f5f5f2" />
+      <rect x="36" y="36" width="440" height="440" rx="28" fill="#ffffff" />
+      <!-- Visual motif: Halved bar -> Git Branch -> Open World -->
+      <rect x="76" y="96" width="360" height="18" rx="9" fill="#e5e3dc" />
+      <rect x="76" y="96" width="180" height="18" rx="9" fill="#b45a46" />
+      <path d="M 110 210 L 256 210 L 340 165 M 256 210 L 340 255" fill="none" stroke="#3b6e8c" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+      <circle cx="110" cy="210" r="12" fill="#3b6e8c" />
+      <circle cx="256" cy="210" r="12" fill="#3b6e8c" />
+      <circle cx="340" cy="165" r="12" fill="#3f7a62" />
+      <circle cx="340" cy="255" r="12" fill="#3b6e8c" />
+      <text x="76" y="352" font-family="-apple-system, PingFang SC, sans-serif" font-size="30" font-weight="700" fill="#1e2022">从误删事故到开源之路</text>
+      <text x="76" y="394" font-family="-apple-system, PingFang SC, sans-serif" font-size="17" fill="#656a70">版本控制 · 认知破壁 · 安全边界</text>
+    </svg>
+  </template>
+
+  <script>
+    if (window.lucide) {
+      lucide.createIcons();
+    }
+
+    // Module 1: Git toggle
+    const gitBtns = document.querySelectorAll('[data-git]');
+    const flowWithout = document.getElementById('flow-without');
+    const flowWith = document.getElementById('flow-with');
+    const barCurrent = document.getElementById('bar-current');
+    const sliceLine = document.getElementById('slice-line');
+    const barLabel = document.getElementById('bar-label');
+
+    gitBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        gitBtns.forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const mode = btn.dataset.git;
+        if (mode === 'with') {
+          flowWithout.style.display = 'none';
+          flowWith.style.display = 'block';
+          barCurrent.setAttribute('width', '440');
+          barCurrent.setAttribute('fill', 'var(--ok)');
+          sliceLine.style.display = 'none';
+          barLabel.textContent = '80+ 页 (已回滚恢复)';
+          barLabel.setAttribute('fill', 'var(--ok)');
+        } else {
+          flowWithout.style.display = 'block';
+          flowWith.style.display = 'none';
+          barCurrent.setAttribute('width', '220');
+          barCurrent.setAttribute('fill', 'var(--warn)');
+          sliceLine.style.display = 'block';
+          barLabel.textContent = '40+ 页 (腰斩)';
+          barLabel.setAttribute('fill', 'var(--warn)');
+        }
+      });
+    });
+
+    // Module 3: 3D Engine Stepper
+    const stepData = [
+      {
+        tag: '状态：自我感觉极好',
+        arrowLabel: '保密状态',
+        color: 'var(--accent)',
+        title: '幻想：申请专利 / 财务自由',
+        l1: '• 认为自己的设计别人想不到',
+        l2: '• 找同班同学前先叮嘱“千万别外传”',
+        heading: '闭门阶段：把局部技巧当成核心壁垒',
+        body: '立志做全栈专家，业余时间写出 3D 引擎后极度自信，却因缺乏外部对照而看不到明显缺陷。'
+      },
+      {
+        tag: '状态：备受打击',
+        arrowLabel: '3天代码检视',
+        color: 'var(--warn)',
+        title: '现实：一晚上揪出通信硬伤',
+        l1: '• 状态保存设计缺陷：用了短连接而非长连接',
+        l2: '• 同等起点的同学因领域不同，思考深度完全不同',
+        heading: '内测阶段：不给别人看，永远不知道自己错在哪',
+        body: '原本打算“财务自由后带同学一把”，结果对方 3 天提了一堆 Bug，第一次意识到封闭开发的盲区。'
+      },
+      {
+        tag: '状态：认知重塑',
+        arrowLabel: '公开开源',
+        color: 'var(--ok)',
+        title: '破壁：行业大佬一眼看穿',
+        l1: '• 视若珍宝的“小巧思”在开源世界里很普通',
+        l2: '• 真正看见软件行业的广阔与技术上限',
+        heading: '开源阶段：进入开源世界，才知天外有天',
+        body: '把引擎开源后与圈内交流，大佬笑一笑便点出关键问题，彻底放下执念，转向开放协作。'
+      }
+    ];
+
+    const stepPills = document.querySelectorAll('.step-pill');
+    const engineTag = document.getElementById('engine-tag');
+    const reviewArrow = document.getElementById('review-arrow');
+    const reviewHead = document.getElementById('review-head');
+    const reviewLabel = document.getElementById('review-label');
+    const outcomeTitle = document.getElementById('outcome-title');
+    const outcomeLine1 = document.getElementById('outcome-line1');
+    const outcomeLine2 = document.getElementById('outcome-line2');
+    const stepHeading = document.getElementById('step-heading');
+    const stepBody = document.getElementById('step-body');
+
+    stepPills.forEach((pill) => {
+      pill.addEventListener('click', () => {
+        stepPills.forEach((p) => p.classList.remove('active'));
+        pill.classList.add('active');
+        const s = stepData[Number(pill.dataset.step)];
+        engineTag.textContent = s.tag;
+        engineTag.setAttribute('fill', s.color);
+        reviewArrow.setAttribute('stroke', s.color);
+        reviewHead.setAttribute('fill', s.color);
+        reviewLabel.textContent = s.arrowLabel;
+        outcomeTitle.textContent = s.title;
+        outcomeLine1.textContent = s.l1;
+        outcomeLine2.textContent = s.l2;
+        stepHeading.textContent = s.heading;
+        stepBody.textContent = s.body;
+      });
+    });
+
+    // Module 4: Cloze self-test
+    const blanks = document.querySelectorAll('.cloze-blank');
+    blanks.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (btn.classList.contains('revealed')) return;
+        btn.textContent = btn.dataset.answer;
+        btn.classList.add('revealed');
+      });
+    });
+
+    document.getElementById('reset-cloze').addEventListener('click', () => {
+      blanks.forEach((btn) => {
+        btn.textContent = '点击揭晓';
+        btn.classList.remove('revealed');
+      });
+    });
+  </script>
+</body>
+</html>

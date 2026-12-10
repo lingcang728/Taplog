@@ -1,0 +1,899 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>“源力觉醒”开源校园行 · 浙工大站开场纪要</title>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    :root {
+      --page-bg: #f6f4ef;
+      --surface: #ffffff;
+      --panel: #efece5;
+      --panel-strong: #e6e2d8;
+      --text: #1c2422;
+      --muted: #5d6965;
+      --border: rgba(28, 36, 34, 0.08);
+      --accent: #0f766e;
+      --accent-soft: rgba(15, 118, 110, 0.10);
+      --accent-2: #0284c7;
+      --accent-2-soft: rgba(2, 132, 199, 0.10);
+      --radius-lg: 18px;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page-bg: #111413;
+        --surface: #181c1b;
+        --panel: #202624;
+        --panel-strong: #28302d;
+        --text: #e6eae8;
+        --muted: #98a39f;
+        --border: rgba(230, 234, 232, 0.09);
+        --accent: #2dd4bf;
+        --accent-soft: rgba(45, 212, 191, 0.13);
+        --accent-2: #38bdf8;
+        --accent-2-soft: rgba(56, 189, 248, 0.13);
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background: var(--page-bg);
+      color: var(--text);
+      line-height: 1.7;
+      -webkit-font-smoothing: antialiased;
+      padding: 36px 18px 72px;
+    }
+
+    .container {
+      max-width: 740px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    .hero {
+      padding: 8px 4px 4px;
+    }
+
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--panel);
+      color: var(--muted);
+    }
+
+    .pill.accent {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    h1 {
+      font-size: clamp(24px, 4vw, 30px);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.3;
+      margin-bottom: 10px;
+    }
+
+    .subtitle {
+      font-size: 15px;
+      color: var(--muted);
+    }
+
+    .module {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 22px;
+    }
+
+    .module-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .module-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 16.5px;
+      font-weight: 650;
+    }
+
+    .module-title i {
+      color: var(--accent);
+    }
+
+    .lead {
+      font-size: 14.5px;
+      color: var(--muted);
+      margin-bottom: 16px;
+    }
+
+    .figure-box {
+      background: var(--panel);
+      border-radius: var(--radius-md);
+      padding: 16px;
+      overflow: hidden;
+    }
+
+    .quote-box {
+      background: var(--panel);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      font-size: 14px;
+      color: var(--text);
+      margin-top: 14px;
+    }
+
+    .quote-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent);
+      margin-bottom: 4px;
+    }
+
+    /* Tabs & Buttons */
+    .tab-bar {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      background: var(--panel);
+      padding: 4px;
+      border-radius: var(--radius-md);
+      margin-bottom: 16px;
+    }
+
+    .tab-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13.5px;
+      font-weight: 500;
+      padding: 7px 14px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: background 0.18s ease, color 0.18s ease;
+      font-family: inherit;
+    }
+
+    .tab-btn.active {
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .icon-btn {
+      appearance: none;
+      border: none;
+      background: var(--panel);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 6px 11px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: inherit;
+      transition: background 0.18s ease;
+    }
+
+    .icon-btn:hover {
+      background: var(--panel-strong);
+    }
+
+    /* Perspective Grid */
+    .point-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .point-card {
+      background: var(--panel);
+      border-radius: var(--radius-md);
+      padding: 14px;
+    }
+
+    .point-card h3 {
+      font-size: 13.5px;
+      font-weight: 650;
+      color: var(--accent);
+      margin-bottom: 6px;
+    }
+
+    .point-card p {
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.55;
+    }
+
+    /* Revenue Chart */
+    .stat-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .stat-item {
+      background: var(--panel);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+    }
+
+    .stat-val {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    .stat-val.accent {
+      color: var(--accent);
+    }
+
+    .stat-val.blue {
+      color: var(--accent-2);
+    }
+
+    .stat-key {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .bar-row {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .bar-item-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 500;
+      margin-bottom: 6px;
+    }
+
+    .bar-track {
+      height: 14px;
+      background: var(--surface);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      transition: width 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .bar-fill.teal {
+      background: var(--accent);
+    }
+
+    .bar-fill.blue {
+      background: var(--accent-2);
+    }
+
+    /* Ecosystem Filter */
+    .eco-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .eco-card {
+      background: var(--panel);
+      border-radius: var(--radius-md);
+      padding: 14px;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .eco-card.hidden {
+      display: none;
+    }
+
+    .eco-tag {
+      display: inline-block;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+    }
+
+    .eco-tag.model {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .eco-tag.platform {
+      background: var(--accent-2-soft);
+      color: var(--accent-2);
+    }
+
+    .eco-tag.biz {
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    .eco-card h4 {
+      font-size: 14px;
+      font-weight: 650;
+      margin-bottom: 6px;
+    }
+
+    .eco-card p {
+      font-size: 12.5px;
+      color: var(--muted);
+      line-height: 1.55;
+    }
+
+    /* Loop Info */
+    .loop-detail {
+      margin-top: 12px;
+      background: var(--panel);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      font-size: 13.5px;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    /* Agenda */
+    .agenda-list {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+
+    .agenda-step {
+      background: var(--panel);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      cursor: pointer;
+      transition: background 0.18s ease;
+    }
+
+    .agenda-step.active {
+      background: var(--accent-soft);
+    }
+
+    .agenda-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .agenda-step.done .agenda-badge,
+    .agenda-step.active .agenda-badge {
+      color: var(--accent);
+    }
+
+    .agenda-step h4 {
+      font-size: 13.5px;
+      font-weight: 650;
+      margin-bottom: 2px;
+    }
+
+    .agenda-step span {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .agenda-note {
+      margin-top: 12px;
+      background: var(--panel);
+      border-radius: var(--radius-md);
+      padding: 11px 14px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    svg text {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+    }
+
+    .svg-node {
+      cursor: pointer;
+      transition: opacity 0.18s ease;
+    }
+
+    .svg-node:hover {
+      opacity: 0.85;
+    }
+
+    @media (max-width: 640px) {
+      .point-grid,
+      .stat-strip,
+      .eco-grid,
+      .agenda-list {
+        grid-template-columns: 1fr;
+      }
+      .module {
+        padding: 18px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <!-- Hero -->
+    <header class="hero">
+      <div class="meta-row">
+        <span class="pill accent"><i data-lucide="code-2" width="14" height="14"></i> 开源有声 · 青年有为</span>
+        <span class="pill"><i data-lucide="map-pin" width="14" height="14"></i> 浙工大屏峰校区</span>
+        <span class="pill"><i data-lucide="mic" width="14" height="14"></i> 开场致辞纪要</span>
+      </div>
+      <h1>“源力觉醒”开源校园行 · 浙工大站</h1>
+      <p class="subtitle">政产学研协同，明确高校开源育人与杭州软件产业联动路径。</p>
+    </header>
+
+    <!-- Module 1: 1+3+6 Architecture -->
+    <section class="module">
+      <div class="module-header">
+        <div class="module-title">
+          <i data-lucide="network" width="18" height="18"></i>
+          <span>1+3+6 三层协同组织架构</span>
+        </div>
+      </div>
+      <p class="lead">市经信局统筹，三家单位联合承办，六家学会与联盟协同推进。</p>
+      <div class="figure-box">
+        <svg viewBox="0 0 660 286" width="100%" role="img" aria-label="1+3+6 三层协同组织架构图">
+          <!-- Connectors -->
+          <path d="M330 56 L330 82 M125 82 L535 82 M125 82 L125 100 M330 82 L330 100 M535 82 L535 100"
+                stroke="var(--muted)" stroke-opacity="0.35" stroke-width="1.5" fill="none" />
+          <path d="M330 144 L330 166 M115 166 L545 166 M115 166 L115 182 M330 166 L330 182 M545 166 L545 182"
+                stroke="var(--muted)" stroke-opacity="0.35" stroke-width="1.5" fill="none" />
+
+          <!-- Level 1: 1 主办 -->
+          <rect x="215" y="12" width="230" height="44" rx="10" fill="var(--accent)" />
+          <text x="330" y="30" text-anchor="middle" fill="#ffffff" font-size="10.5" font-weight="600" opacity="0.88">1 主办单位</text>
+          <text x="330" y="47" text-anchor="middle" fill="#ffffff" font-size="13.5" font-weight="700">杭州市经信局</text>
+
+          <!-- Level 2: 3 承办 -->
+          <rect x="28" y="100" width="194" height="44" rx="9" fill="var(--surface)" />
+          <text x="125" y="117" text-anchor="middle" fill="var(--accent)" font-size="10" font-weight="600">承办 · 高校</text>
+          <text x="125" y="135" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="600">浙江工业大学计算机学院</text>
+
+          <rect x="233" y="100" width="194" height="44" rx="9" fill="var(--surface)" />
+          <text x="330" y="117" text-anchor="middle" fill="var(--accent)" font-size="10" font-weight="600">承办 · 院所</text>
+          <text x="330" y="135" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="600">省电子信息产品检验研究院</text>
+
+          <rect x="438" y="100" width="194" height="44" rx="9" fill="var(--surface)" />
+          <text x="535" y="117" text-anchor="middle" fill="var(--accent)" font-size="10" font-weight="600">承办 · 协会</text>
+          <text x="535" y="135" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="600">杭州市软件行业协会</text>
+
+          <!-- Level 3: 6 协办 (3x2 Matrix) -->
+          <text x="20" y="172" fill="var(--muted)" font-size="10.5" font-weight="600">6 协办单位</text>
+
+          <rect x="20" y="182" width="198" height="40" rx="8" fill="var(--surface)" />
+          <text x="119" y="206" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="500">浙江省人工智能学院</text>
+
+          <rect x="231" y="182" width="198" height="40" rx="8" fill="var(--surface)" />
+          <text x="330" y="206" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="500">浙江省信息产业质量协会</text>
+
+          <rect x="442" y="182" width="198" height="40" rx="8" fill="var(--surface)" />
+          <text x="541" y="206" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="500">省工业软件产业技术联盟</text>
+
+          <rect x="20" y="232" width="198" height="40" rx="8" fill="var(--surface)" />
+          <text x="119" y="256" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="500">省科技服务业产业技术联盟</text>
+
+          <rect x="231" y="232" width="198" height="40" rx="8" fill="var(--surface)" />
+          <text x="330" y="256" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="500">杭州市计算机学会</text>
+
+          <rect x="442" y="232" width="198" height="40" rx="8" fill="var(--surface)" />
+          <text x="541" y="256" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="500">市基础软件和工业软件联盟</text>
+        </svg>
+      </div>
+    </section>
+
+    <!-- Module 2: Dual Perspective Switch -->
+    <section class="module">
+      <div class="module-header">
+        <div class="module-title">
+          <i data-lucide="users" width="18" height="18"></i>
+          <span>校地双视角致辞核心</span>
+        </div>
+      </div>
+      <p class="lead">高校重政策激励与转化，政府重战略定调与场景开放。</p>
+
+      <div class="tab-bar" role="tablist">
+        <button class="tab-btn active" data-speaker="fanjin" role="tab" aria-selected="true">范金 · 浙工大计算机学院</button>
+        <button class="tab-btn" data-speaker="linyun" role="tab" aria-selected="false">林云 · 市经信局副局长</button>
+      </div>
+
+      <div id="speaker-panel">
+        <div class="point-grid" id="speaker-points"></div>
+        <div class="quote-box">
+          <div class="quote-label"><i data-lucide="sparkles" width="13" height="13"></i> 核心寄语</div>
+          <div id="speaker-quote"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Module 3: Revenue Growth Animation -->
+    <section class="module">
+      <div class="module-header">
+        <div class="module-title">
+          <i data-lucide="trending-up" width="18" height="18"></i>
+          <span>杭州软信业规模与增速</span>
+        </div>
+        <button class="icon-btn" id="replay-revenue" type="button">
+          <i data-lucide="rotate-ccw" width="14" height="14"></i>
+          <span>重播动画</span>
+        </button>
+      </div>
+      <p class="lead">杭州软信业保持两位数增长，筑牢本地开源产业底座。</p>
+
+      <div class="stat-strip">
+        <div class="stat-item">
+          <div class="stat-val accent" id="val-9m">0 亿</div>
+          <div class="stat-key">1~9 月营收</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-val blue" id="val-full">0 万亿</div>
+          <div class="stat-key">全年预计</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-val" id="val-rate">+0.0%</div>
+          <div class="stat-key">同比增速</div>
+        </div>
+      </div>
+
+      <div class="figure-box">
+        <div class="bar-row">
+          <div>
+            <div class="bar-item-head">
+              <span>1~9 月营收</span>
+              <span>11,680 亿元（+13.2%）</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill teal" id="bar-9m"></div>
+            </div>
+          </div>
+          <div>
+            <div class="bar-item-head">
+              <span>全年预计营收</span>
+              <span>14,000 亿元（1.4 万亿）</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill blue" id="bar-full"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Module 4: Open-Source Ecosystem 3-Layer Filter -->
+    <section class="module">
+      <div class="module-header">
+        <div class="module-title">
+          <i data-lucide="layers" width="18" height="18"></i>
+          <span>杭州开源生态三层图谱</span>
+        </div>
+      </div>
+      <p class="lead">覆盖基础模型、开源社区与商业化落地，形成完整创新链。</p>
+
+      <div class="tab-bar" id="eco-filters">
+        <button class="tab-btn active" data-filter="all">全部</button>
+        <button class="tab-btn" data-filter="model">模型与智能体</button>
+        <button class="tab-btn" data-filter="platform">平台与社区</button>
+        <button class="tab-btn" data-filter="biz">商业化标杆</button>
+      </div>
+
+      <div class="eco-grid" id="eco-grid">
+        <div class="eco-card" data-cat="model">
+          <span class="eco-tag model">模型层</span>
+          <h4>基础大模型矩阵</h4>
+          <p>DeepSeek、千问等基础开源大模型构筑底层供给。</p>
+        </div>
+        <div class="eco-card" data-cat="model">
+          <span class="eco-tag model">应用层</span>
+          <h4>开源智能助手</h4>
+          <p>灵光、安泽儿及基于安泽儿的阿福走入日常。</p>
+        </div>
+        <div class="eco-card" data-cat="platform">
+          <span class="eco-tag platform">模型社区</span>
+          <h4>魔搭社区</h4>
+          <p>国内最大模型社区，带动云谷中心落地项目。</p>
+        </div>
+        <div class="eco-card" data-cat="platform">
+          <span class="eco-tag platform">数据与平台</span>
+          <h4>数搭、之江天书、文7</h4>
+          <p>数搭打通数据全链条，之江天书等持续放大声量。</p>
+        </div>
+        <div class="eco-card" data-cat="biz">
+          <span class="eco-tag biz">商业化</span>
+          <h4>本地标杆企业</h4>
+          <p>华为、蚂蚁、中移杭州、安恒、飞智云、一云科技。</p>
+        </div>
+        <div class="eco-card" data-cat="biz">
+          <span class="eco-tag biz">校园联动</span>
+          <h4>进校支持企业</h4>
+          <p>华为、蚂蚁、网易、中控、宇树连接产业一线。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Module 5: School-Enterprise Bidirectional Loop -->
+    <section class="module">
+      <div class="module-header">
+        <div class="module-title">
+          <i data-lucide="refresh-cw" width="18" height="18"></i>
+          <span>校企双向闭环机制</span>
+        </div>
+      </div>
+      <p class="lead">依托“一团队服务一企业”，高校教学与产业场景双向反哺。</p>
+
+      <div class="figure-box">
+        <svg viewBox="0 0 660 200" width="100%" role="img" aria-label="校企双向闭环图">
+          <!-- Arrows -->
+          <path d="M225 68 C290 28, 370 28, 435 68" stroke="var(--accent)" stroke-width="2" fill="none" stroke-dasharray="5 4" />
+          <polygon points="435,68 424,62 428,72" fill="var(--accent)" />
+          <text x="330" y="34" text-anchor="middle" fill="var(--accent)" font-size="11.5" font-weight="600">技术团队 · 开源项目 · 教材课程</text>
+
+          <path d="M435 132 C370 172, 290 172, 225 132" stroke="var(--accent-2)" stroke-width="2" fill="none" stroke-dasharray="5 4" />
+          <polygon points="225,132 236,138 232,128" fill="var(--accent-2)" />
+          <text x="330" y="176" text-anchor="middle" fill="var(--accent-2)" font-size="11.5" font-weight="600">真实场景开放 · 产业需求牵引</text>
+
+          <!-- Left Node: University -->
+          <g class="svg-node" data-loop="school">
+            <rect x="24" y="54" width="196" height="92" rx="12" fill="var(--surface)" />
+            <text x="122" y="82" text-anchor="middle" fill="var(--accent)" font-size="11" font-weight="600">高校育人侧</text>
+            <text x="122" y="104" text-anchor="middle" fill="var(--text)" font-size="14" font-weight="700">浙江工业大学</text>
+            <text x="122" y="126" text-anchor="middle" fill="var(--muted)" font-size="11.5">计算机学院 / 卓越工程师学院</text>
+          </g>
+
+          <!-- Center Badge -->
+          <rect x="266" y="80" width="128" height="40" rx="20" fill="var(--surface)" />
+          <text x="330" y="104" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="600">一团队服务一企业</text>
+
+          <!-- Right Node: Industry -->
+          <g class="svg-node" data-loop="industry">
+            <rect x="440" y="54" width="196" height="92" rx="12" fill="var(--surface)" />
+            <text x="538" y="82" text-anchor="middle" fill="var(--accent-2)" font-size="11" font-weight="600">产业赋能侧</text>
+            <text x="538" y="104" text-anchor="middle" fill="var(--text)" font-size="14" font-weight="700">杭州产业集群</text>
+            <text x="538" y="126" text-anchor="middle" fill="var(--muted)" font-size="11.5">AI 第一城 / 296X 先进制造业</text>
+          </g>
+        </svg>
+        <div class="loop-detail" id="loop-detail">
+          <span>点击上方节点查看高校与产业双向落地动作。</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Module 6: Agenda Status -->
+    <section class="module">
+      <div class="module-header">
+        <div class="module-title">
+          <i data-lucide="list-checks" width="18" height="18"></i>
+          <span>活动议程节点状态</span>
+        </div>
+      </div>
+      <div class="agenda-list" id="agenda-list">
+        <div class="agenda-step done active" data-step="0">
+          <div class="agenda-badge"><i data-lucide="check" width="13" height="13"></i> 已完成</div>
+          <h4>1. 领导致辞</h4>
+          <span>校地开场定调</span>
+        </div>
+        <div class="agenda-step" data-step="1">
+          <div class="agenda-badge"><i data-lucide="camera" width="13" height="13"></i> 即将进行</div>
+          <h4>2. 合影留念</h4>
+          <span>全体大合照</span>
+        </div>
+        <div class="agenda-step" data-step="2">
+          <div class="agenda-badge"><i data-lucide="mic" width="13" height="13"></i> 待进行</div>
+          <h4>3. 专家分享</h4>
+          <span>高校教授与学者</span>
+        </div>
+        <div class="agenda-step" data-step="3">
+          <div class="agenda-badge"><i data-lucide="briefcase" width="13" height="13"></i> 待进行</div>
+          <h4>4. 产业界交流</h4>
+          <span>企业一线实践</span>
+        </div>
+      </div>
+      <div class="agenda-note" id="agenda-note">当前：领导致辞结束，政产学研协作基调已确立。</div>
+    </section>
+  </main>
+
+  <template id="share-cover">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+      <rect width="512" height="512" rx="36" fill="#f6f4ef" />
+      <rect x="28" y="28" width="456" height="456" rx="24" fill="#ffffff" />
+      <rect x="52" y="56" width="156" height="30" rx="15" fill="#0f766e" fill-opacity="0.12" />
+      <text x="130" y="76" text-anchor="middle" fill="#0f766e" font-family="PingFang SC, sans-serif" font-size="13" font-weight="600">开源有声 · 青年有为</text>
+      <text x="52" y="138" fill="#1c2422" font-family="PingFang SC, sans-serif" font-size="30" font-weight="700">“源力觉醒”开源校园行</text>
+      <text x="52" y="176" fill="#5d6965" font-family="PingFang SC, sans-serif" font-size="18" font-weight="500">浙江工业大学站 · 开场与致辞纪要</text>
+      <!-- Visual summary card -->
+      <rect x="52" y="214" width="408" height="176" rx="18" fill="#efece5" />
+      <text x="76" y="250" fill="#0f766e" font-family="PingFang SC, sans-serif" font-size="14" font-weight="700">1+3+6 协同组织</text>
+      <text x="76" y="274" fill="#1c2422" font-family="PingFang SC, sans-serif" font-size="13">市经信局主办 · 3家联合承办 · 6家联盟协办</text>
+      <line x1="76" y1="296" x2="436" y2="296" stroke="#1c2422" stroke-opacity="0.08" stroke-width="1" />
+      <text x="76" y="330" fill="#0284c7" font-family="PingFang SC, sans-serif" font-size="24" font-weight="700">11,680 亿</text>
+      <text x="220" y="330" fill="#1c2422" font-family="PingFang SC, sans-serif" font-size="16" font-weight="600">1~9月杭州软信业营收（+13.2%）</text>
+      <text x="76" y="362" fill="#5d6965" font-family="PingFang SC, sans-serif" font-size="13">全年预计 1.4 万亿 · 一团队服务一企业</text>
+      <!-- Footer -->
+      <circle cx="64" cy="438" r="6" fill="#0f766e" />
+      <circle cx="84" cy="438" r="6" fill="#0284c7" />
+      <text x="104" y="443" fill="#5d6965" font-family="PingFang SC, sans-serif" font-size="13">政产学研协同 · 高校开源人才培养</text>
+    </svg>
+  </template>
+
+  <script>
+    (function () {
+      // 1. Dual Perspective Switch
+      const speakers = {
+        fanjin: {
+          points: [
+            { title: "战略定位", desc: "开源正从技术选择走向战略选择，让高校与企业站在同一舞台。" },
+            { title: "政策激励", desc: "坚持产教融合与科教融汇，评优评奖向国内主流开源平台实质贡献倾斜。" },
+            { title: "产业协同", desc: "联动华为、蚂蚁、网易、中控、宇树等企业，把开源育人做深做实。" }
+          ],
+          quote: "希望同学们做开源精神的践行者、开源成果的贡献者和开源生态的建设者，面向真实需求添砖加瓦。"
+        },
+        linyun: {
+          points: [
+            { title: "为何开源", desc: "贯彻国家开源顶层规划与省市专项政策，开源已成为产业升级核心力量。" },
+            { title: "杭州优势", desc: "软信业体量稳步扩张，模型、社区与商业化企业构成完整生态底座。" },
+            { title: "选择工大", desc: "践行“厚德健行”与“一团队服务一企业”，赋能 AI 第一城与 296X 集群。" }
+          ],
+          quote: "把产业真实场景开放出来，把舞台交给专家与青年，为杭州打造开源生态枢纽城市注入澎湃动力。"
+        }
+      };
+
+      const pointsEl = document.getElementById("speaker-points");
+      const quoteEl = document.getElementById("speaker-quote");
+      const speakerBtns = document.querySelectorAll("[data-speaker]");
+
+      function renderSpeaker(key) {
+        const data = speakers[key];
+        if (!data) return;
+        pointsEl.innerHTML = data.points
+          .map(p => `<div class="point-card"><h3>${p.title}</h3><p>${p.desc}</p></div>`)
+          .join("");
+        quoteEl.textContent = data.quote;
+        speakerBtns.forEach(btn => {
+          const isActive = btn.dataset.speaker === key;
+          btn.classList.toggle("active", isActive);
+          btn.setAttribute("aria-selected", String(isActive));
+        });
+      }
+
+      speakerBtns.forEach(btn => {
+        btn.addEventListener("click", () => renderSpeaker(btn.dataset.speaker));
+      });
+      renderSpeaker("fanjin");
+
+      // 2. Revenue Growth Animation
+      const val9m = document.getElementById("val-9m");
+      const valFull = document.getElementById("val-full");
+      const valRate = document.getElementById("val-rate");
+      const bar9m = document.getElementById("bar-9m");
+      const barFull = document.getElementById("bar-full");
+      let animFrameId = null;
+
+      function runRevenueAnim() {
+        if (animFrameId) cancelAnimationFrame(animFrameId);
+        bar9m.style.width = "0%";
+        barFull.style.width = "0%";
+        const duration = 850;
+        const start = performance.now();
+
+        requestAnimationFrame(() => {
+          bar9m.style.width = "83.4%";
+          barFull.style.width = "100%";
+        });
+
+        function tick(now) {
+          const t = Math.min((now - start) / duration, 1);
+          const ease = 1 - Math.pow(1 - t, 3);
+          val9m.textContent = Math.round(11680 * ease).toLocaleString("en-US") + " 亿";
+          valFull.textContent = (1.4 * ease).toFixed(1) + " 万亿";
+          valRate.textContent = "+" + (13.2 * ease).toFixed(1) + "%";
+          if (t < 1) {
+            animFrameId = requestAnimationFrame(tick);
+          }
+        }
+        animFrameId = requestAnimationFrame(tick);
+      }
+
+      document.getElementById("replay-revenue").addEventListener("click", runRevenueAnim);
+      runRevenueAnim();
+
+      // 3. Ecosystem 3-Layer Filter
+      const filterBtns = document.querySelectorAll("#eco-filters .tab-btn");
+      const ecoCards = document.querySelectorAll("#eco-grid .eco-card");
+
+      filterBtns.forEach(btn => {
+        btn.addEventListener("click", () => {
+          const cat = btn.dataset.filter;
+          filterBtns.forEach(b => b.classList.toggle("active", b === btn));
+          ecoCards.forEach(card => {
+            const match = cat === "all" || card.dataset.cat === cat;
+            card.classList.toggle("hidden", !match);
+          });
+        });
+      });
+
+      // 4. School-Enterprise Loop Interaction
+      const loopDetails = {
+        school: "高校侧：通过人员培训、合作编撰教材与开源课程融入教学，依托卓越工程师学院组建学生技术团队，以“一团队服务一企业”输出成果。",
+        industry: "产业侧：围绕杭州人工智能创新发展第一城与 296X 先进制造业集群，开放真实产业场景，挖掘实际需求并反哺高校人才培养。"
+      };
+      const loopDetailEl = document.getElementById("loop-detail");
+      document.querySelectorAll("[data-loop]").forEach(node => {
+        node.addEventListener("click", () => {
+          loopDetailEl.textContent = loopDetails[node.dataset.loop];
+        });
+      });
+
+      // 5. Agenda Step Interaction
+      const agendaNotes = [
+        "当前节点：范金书记与林云副局长致辞结束，政产学研协作基调已确立。",
+        "下一项议程：全体领导、嘉宾与师生端坐入镜，由现场摄影师指挥拍摄大合照。",
+        "后续议程：舞台交予高校专家学者，分享开源前沿技术与学术实践。",
+        "后续议程：产业界代表登台，分享开源商业化落地与企业人才需求。"
+      ];
+      const agendaSteps = document.querySelectorAll("#agenda-list .agenda-step");
+      const agendaNoteEl = document.getElementById("agenda-note");
+
+      agendaSteps.forEach(step => {
+        step.addEventListener("click", () => {
+          const idx = Number(step.dataset.step);
+          agendaSteps.forEach(s => s.classList.toggle("active", s === step));
+          agendaNoteEl.textContent = agendaNotes[idx];
+        });
+      });
+
+      if (window.lucide) {
+        lucide.createIcons();
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,1138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>把产业真实场景搬进高校开源课堂</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&display=swap" />
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
+  <style>
+    :root {
+      --bg-canvas: #f7f8fa;
+      --bg-card: #ffffff;
+      --bg-subtle: #eff2f6;
+      --bg-tint-blue: #eef4ff;
+      --bg-tint-teal: #eaf7f5;
+      --bg-tint-amber: #fdf5e8;
+      --bg-tint-red: #fdf0f0;
+
+      --text-primary: #1a1f27;
+      --text-body: #2b3038;
+      --text-muted: #68707c;
+
+      --border-line: #dde2ea;
+      --border-strong: #bfc7d4;
+
+      --accent-primary: #1d5bd6;
+      --accent-primary-ink: #ffffff;
+      --accent-teal: #0f766e;
+      --accent-teal-ink: #ffffff;
+      --accent-amber: #b45309;
+      --accent-amber-ink: #ffffff;
+      --accent-danger: #c23b3b;
+
+      --radius-lg: 16px;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+      --radius-pill: 999px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg-canvas: #111419;
+        --bg-card: #181c23;
+        --bg-subtle: #202630;
+        --bg-tint-blue: #18253a;
+        --bg-tint-teal: #142a28;
+        --bg-tint-amber: #2c2214;
+        --bg-tint-red: #2e1a1c;
+
+        --text-primary: #f0f3f8;
+        --text-body: #d8dde6;
+        --text-muted: #939cab;
+
+        --border-line: #2b323e;
+        --border-strong: #414b5c;
+
+        --accent-primary: #528eff;
+        --accent-primary-ink: #0b111c;
+        --accent-teal: #2dd4bf;
+        --accent-teal-ink: #081c1a;
+        --accent-amber: #f59e0b;
+        --accent-amber-ink: #1a1204;
+        --accent-danger: #f87171;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+      box-shadow: none !important;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-canvas);
+      color: var(--text-body);
+      font-family: "Google Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      font-size: 16px;
+      line-height: 1.7;
+      font-weight: 400;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: clip;
+      max-width: 100%;
+    }
+
+    .page-shell {
+      width: 100%;
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 48px 20px 80px;
+    }
+
+    /* Header */
+    .hero {
+      margin-bottom: 48px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      color: var(--accent-primary);
+      background: var(--bg-tint-blue);
+      border: 1px solid var(--border-line);
+      border-radius: var(--radius-pill);
+      padding: 4px 12px;
+      margin-bottom: 16px;
+    }
+
+    h1 {
+      margin: 0 0 14px;
+      font-size: clamp(26px, 4vw, 34px);
+      line-height: 1.28;
+      font-weight: 700;
+      color: var(--text-primary);
+      letter-spacing: -0.01em;
+    }
+
+    .lead {
+      margin: 0 0 20px;
+      font-size: 16px;
+      line-height: 1.72;
+      font-weight: 300;
+      color: var(--text-muted);
+    }
+
+    .meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .meta-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 300;
+      color: var(--text-muted);
+      background: var(--bg-card);
+      border: 1px solid var(--border-line);
+      border-radius: var(--radius-pill);
+      padding: 5px 12px;
+    }
+
+    .lucide {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+      stroke-width: 1.9;
+    }
+
+    /* Outer Canvas Section Header + Rule */
+    .note-section {
+      margin-bottom: 52px;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      padding-bottom: 12px;
+      margin-bottom: 20px;
+      border-bottom: 1px solid var(--border-line);
+    }
+
+    .section-num {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--accent-primary);
+      letter-spacing: 0.06em;
+      flex-shrink: 0;
+    }
+
+    .section-title {
+      margin: 0;
+      font-size: 20px;
+      line-height: 1.35;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .section-intro {
+      margin: 0 0 18px;
+      color: var(--text-body);
+    }
+
+    /* Card Container */
+    .surface-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-line);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      margin-bottom: 18px;
+    }
+
+    /* Interactive Tabs (wrap safely, never squeeze siblings) */
+    .tab-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    .tab-btn {
+      appearance: none;
+      background: transparent;
+      color: var(--text-body);
+      border: 1px solid var(--border-line);
+      border-radius: var(--radius-pill);
+      padding: 7px 14px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+    }
+
+    .tab-btn:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-subtle);
+    }
+
+    .tab-btn[aria-pressed="true"] {
+      background: var(--accent-primary);
+      color: var(--accent-primary-ink);
+      border-color: var(--accent-primary);
+    }
+
+    .tab-btn.teal[aria-pressed="true"] {
+      background: var(--accent-teal);
+      color: var(--accent-teal-ink);
+      border-color: var(--accent-teal);
+    }
+
+    .tab-btn.amber[aria-pressed="true"] {
+      background: var(--accent-amber);
+      color: var(--accent-amber-ink);
+      border-color: var(--accent-amber);
+    }
+
+    /* Figure Rules */
+    figure {
+      margin: 0 0 18px;
+      width: 100%;
+    }
+
+    figure svg:not(.lucide) {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    figcaption {
+      margin-top: 10px;
+      font-size: 13px;
+      line-height: 1.55;
+      font-weight: 300;
+      color: var(--text-muted);
+      text-align: center;
+    }
+
+    /* Detail Callout Box */
+    .detail-readout {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-line);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      font-size: 15px;
+      line-height: 1.65;
+    }
+
+    .detail-readout strong {
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    .contrast-warn {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px dashed var(--accent-danger);
+      background: var(--bg-tint-red);
+      color: var(--text-body);
+      font-size: 14px;
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .contrast-warn .lucide {
+      color: var(--accent-danger);
+      margin-top: 3px;
+    }
+
+    /* Progressive Disclosure Details */
+    details.fold-panel {
+      background: var(--bg-card);
+      border: 1px solid var(--border-line);
+      border-radius: var(--radius-md);
+      padding: 14px 18px;
+      margin-top: 14px;
+    }
+
+    details.fold-panel summary {
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+
+    details.fold-panel summary::-webkit-details-marker {
+      display: none;
+    }
+
+    details.fold-panel summary .fold-hint {
+      font-size: 13px;
+      font-weight: 300;
+      color: var(--text-muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    details.fold-panel[open] summary {
+      padding-bottom: 12px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--border-line);
+    }
+
+    .org-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+    }
+
+    .org-box {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-line);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+    }
+
+    .org-box h3 {
+      margin: 0 0 6px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .org-box p {
+      margin: 0;
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--text-body);
+    }
+
+    /* Speech Bubbles (Section 02) */
+    .speech-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .speaker-group {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .speaker-group.hidden {
+      display: none;
+    }
+
+    .speaker-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .speaker-role {
+      font-size: 13px;
+      font-weight: 300;
+      color: var(--text-muted);
+    }
+
+    .bubble-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px;
+    }
+
+    .bubble {
+      border-radius: var(--radius-md);
+      padding: 16px 18px;
+      font-size: 15px;
+      line-height: 1.65;
+    }
+
+    .bubble-outline {
+      background: var(--bg-card);
+      border: 1px solid var(--border-line);
+      color: var(--text-body);
+    }
+
+    .bubble-solid {
+      background: var(--accent-primary);
+      border: 1px solid var(--accent-primary);
+      color: var(--accent-primary-ink);
+    }
+
+    .bubble-solid.teal {
+      background: var(--accent-teal);
+      border-color: var(--accent-teal);
+      color: var(--accent-teal-ink);
+    }
+
+    .bubble-label {
+      display: inline-block;
+      font-size: 13px;
+      font-weight: 500;
+      margin-bottom: 6px;
+      opacity: 0.85;
+    }
+
+    .bubble p {
+      margin: 0;
+    }
+
+    /* Metric Grid (equal width, no cramming) */
+    .metric-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 12px;
+      margin-top: 14px;
+    }
+
+    .metric-tile {
+      border: 1px solid var(--border-line);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      background: var(--bg-card);
+    }
+
+    .metric-tile.is-solid {
+      background: var(--accent-teal);
+      border-color: var(--accent-teal);
+      color: var(--accent-teal-ink);
+    }
+
+    .metric-tile .m-val {
+      font-size: 22px;
+      font-weight: 700;
+      line-height: 1.25;
+      margin-bottom: 4px;
+    }
+
+    .metric-tile:not(.is-solid) .m-val {
+      color: var(--text-primary);
+    }
+
+    .metric-tile .m-desc {
+      font-size: 13px;
+      font-weight: 300;
+      line-height: 1.45;
+    }
+
+    .metric-tile:not(.is-solid) .m-desc {
+      color: var(--text-muted);
+    }
+
+    /* SVG Interactive Elements */
+    .svg-node {
+      cursor: pointer;
+    }
+
+    .svg-text-primary {
+      fill: var(--text-primary);
+      font-family: inherit;
+    }
+
+    .svg-text-body {
+      fill: var(--text-body);
+      font-family: inherit;
+    }
+
+    .svg-text-muted {
+      fill: var(--text-muted);
+      font-family: inherit;
+    }
+
+    .svg-text-inverse {
+      fill: var(--accent-primary-ink);
+      font-family: inherit;
+    }
+
+    .gear-ring {
+      transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), fill 0.25s ease, stroke 0.25s ease;
+    }
+
+    /* Action Grid in Section 04 */
+    .action-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+    }
+
+    .action-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-line);
+      border-radius: var(--radius-md);
+      padding: 16px;
+    }
+
+    .action-card.featured {
+      background: var(--accent-primary);
+      border-color: var(--accent-primary);
+      color: var(--accent-primary-ink);
+    }
+
+    .action-card h3 {
+      margin: 0 0 6px;
+      font-size: 15px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .action-card:not(.featured) h3 {
+      color: var(--text-primary);
+    }
+
+    .action-card p {
+      margin: 0;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+
+    .action-card:not(.featured) p {
+      color: var(--text-muted);
+    }
+
+    @media (max-width: 640px) {
+      .page-shell {
+        padding: 32px 16px 60px;
+      }
+      .surface-card {
+        padding: 16px;
+      }
+      .bubble-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="page-shell">
+    <!-- Header -->
+    <header class="hero">
+      <div class="eyebrow">
+        <i data-lucide="git-branch"></i>
+        <span>开源生态 · 产教融合</span>
+      </div>
+      <h1>把产业真实场景搬进高校开源课堂</h1>
+      <p class="lead">
+        浙江工业大学屏峰校区“源力觉醒”开源校园行开场阶段，校方与杭州市经信部门围绕人才激励、城市产业底座与校企协同展开交流，推动青年学生从开源使用者成长为生态建设者。
+      </p>
+      <div class="meta-strip">
+        <span class="meta-chip"><i data-lucide="map-pin"></i>浙江工业大学 · 屏峰校区</span>
+        <span class="meta-chip"><i data-lucide="sparkles"></i>主题：开源有声，青年有为</span>
+        <span class="meta-chip"><i data-lucide="clock"></i>议程：领导致辞至集体合影</span>
+      </div>
+    </header>
+
+    <!-- Section 01 -->
+    <section class="note-section" aria-labelledby="sec-01">
+      <div class="section-head">
+        <span class="section-num">01</span>
+        <h2 class="section-title" id="sec-01">从代码共享到生态共建的角色跃迁</h2>
+      </div>
+
+      <p class="section-intro">
+        主持人赵玉杰与两位嘉宾在开场中指出，开源已经不再是单纯的代码下载与共享，而是高校育人与产业升级的交汇点。点击下方节点，对比青年在开源生态中的三阶定位。
+      </p>
+
+      <div class="surface-card">
+        <div class="tab-bar" role="group" aria-label="切换开源参与阶段">
+          <button class="tab-btn" type="button" data-stage="0" aria-pressed="false">阶段一 · 工具使用者</button>
+          <button class="tab-btn" type="button" data-stage="1" aria-pressed="false">阶段二 · 社区贡献者</button>
+          <button class="tab-btn" type="button" data-stage="2" aria-pressed="true">阶段三 · 生态建设者</button>
+        </div>
+
+        <figure>
+          <svg id="stage-svg" viewBox="0 0 740 198" role="img" aria-label="青年参与开源生态的三级跃迁图">
+            <!-- Connector arrows -->
+            <line x1="230" y1="98" x2="256" y2="98" stroke="var(--border-strong)" stroke-width="2" stroke-dasharray="5 4" />
+            <polygon points="256,93 265,98 256,103" fill="var(--border-strong)" />
+            <line x1="475" y1="98" x2="501" y2="98" stroke="var(--border-strong)" stroke-width="2" stroke-dasharray="5 4" />
+            <polygon points="501,93 510,98 501,103" fill="var(--border-strong)" />
+
+            <!-- Node 0 -->
+            <g class="svg-node" data-stage-node="0" tabindex="0" role="button" aria-label="阶段一 工具使用者">
+              <rect id="node-rect-0" x="18" y="30" width="210" height="136" rx="14" fill="var(--bg-card)" stroke="var(--border-strong)" stroke-width="1.5" />
+              <text id="node-kicker-0" x="123" y="58" text-anchor="middle" font-size="13" font-weight="500" fill="var(--text-muted)">阶段 01 · 起步</text>
+              <text id="node-title-0" x="123" y="90" text-anchor="middle" font-size="16" font-weight="700" fill="var(--text-primary)">工具使用者</text>
+              <text id="node-sub-0" x="123" y="118" text-anchor="middle" font-size="13" fill="var(--text-muted)">课程项目中接触工具</text>
+              <text id="node-badge-0" x="123" y="144" text-anchor="middle" font-size="13" font-weight="500" fill="var(--accent-primary)">单向引入代码</text>
+            </g>
+
+            <!-- Node 1 -->
+            <g class="svg-node" data-stage-node="1" tabindex="0" role="button" aria-label="阶段二 社区贡献者">
+              <rect id="node-rect-1" x="265" y="30" width="210" height="136" rx="14" fill="var(--bg-card)" stroke="var(--border-strong)" stroke-width="1.5" />
+              <text id="node-kicker-1" x="370" y="58" text-anchor="middle" font-size="13" font-weight="500" fill="var(--text-muted)">阶段 02 · 突破</text>
+              <text id="node-title-1" x="370" y="90" text-anchor="middle" font-size="16" font-weight="700" fill="var(--text-primary)">社区贡献者</text>
+              <text id="node-sub-1" x="370" y="118" text-anchor="middle" font-size="13" fill="var(--text-muted)">主流平台发布软件成果</text>
+              <text id="node-badge-1" x="370" y="144" text-anchor="middle" font-size="13" font-weight="500" fill="var(--accent-primary)">学院评优激励</text>
+            </g>
+
+            <!-- Node 2 (Active default: Solid Fill) -->
+            <g class="svg-node" data-stage-node="2" tabindex="0" role="button" aria-label="阶段三 生态建设者">
+              <rect id="node-rect-2" x="512" y="30" width="210" height="136" rx="14" fill="var(--accent-primary)" stroke="var(--accent-primary)" stroke-width="1.5" />
+              <text id="node-kicker-2" x="617" y="58" text-anchor="middle" font-size="13" font-weight="500" fill="var(--accent-primary-ink)" opacity="0.88">阶段 03 · 目标</text>
+              <text id="node-title-2" x="617" y="90" text-anchor="middle" font-size="16" font-weight="700" fill="var(--accent-primary-ink)">生态建设者</text>
+              <text id="node-sub-2" x="617" y="118" text-anchor="middle" font-size="13" fill="var(--accent-primary-ink)" opacity="0.92">面向国家与产业真需求</text>
+              <text id="node-badge-2" x="617" y="144" text-anchor="middle" font-size="13" font-weight="500" fill="var(--accent-primary-ink)">政产学研共建</text>
+            </g>
+          </svg>
+          <figcaption>实心卡片标记当前焦点阶段，空心描边节点展示其余对照路径</figcaption>
+        </figure>
+
+        <div class="detail-readout" id="stage-readout">
+          <strong>当前焦点 · 生态建设者：</strong>青年学生走出校园课堂，对接华为、蚂蚁、网易、中控、宇树等产业一线需求，在共育人才与共建社区中成为区域数字经济生力军。
+        </div>
+        <div class="contrast-warn">
+          <i data-lucide="alert-circle"></i>
+          <span><strong>常见误区对照：</strong>若只把开源当成“免费拿来交课程作业”，不回馈社区也不了解产业真实问题，开源便无法转化为创新能力。</span>
+        </div>
+      </div>
+
+      <details class="fold-panel">
+        <summary>
+          <span>展开组织架构与出席嘉宾名单</span>
+          <span class="fold-hint">主办 / 承办 / 协办与政校企嘉宾 <i data-lucide="chevron-down"></i></span>
+        </summary>
+        <div class="org-grid">
+          <div class="org-box">
+            <h3>主办与承办单位</h3>
+            <p>主办：杭州市经信局<br />承办：浙江工业大学计算机学院、浙江省电子信息产品检验研究院、杭州市软件行业协会</p>
+          </div>
+          <div class="org-box">
+            <h3>协办单位</h3>
+            <p>浙江省人工智能学院、浙江省信息产业质量协会、浙江省工业软件产业技术联盟、浙江省科技服务业产业技术联盟、杭州市计算机学会、杭州市基础软件和工业软件产业技术联盟</p>
+          </div>
+          <div class="org-box">
+            <h3>省市部门及学院嘉宾</h3>
+            <p>政府部门：杭州市经信局副局长林云、浙江省经信厅软件与生产服务业处副处长王舒、杭州市经信局软件和信息服务业处副处长沈辉<br />浙工大计算机学院：党委书记范金、副院长陈鹏、工会主席高飞</p>
+          </div>
+          <div class="org-box">
+            <h3>到场及联动企业</h3>
+            <p>华为、蚂蚁、网易、中控、宇树、中移杭州、安恒、飞智云、一云科技等企业及科研院所代表</p>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- Section 02 -->
+    <section class="note-section" aria-labelledby="sec-02">
+      <div class="section-head">
+        <span class="section-num">02</span>
+        <h2 class="section-title" id="sec-02">两位致辞人眼中的育人与兴产</h2>
+      </div>
+
+      <p class="section-intro">
+        浙江工业大学计算机学院党委书记范金与杭州市经信局副局长林云分别从校园培养与城市产业出发，回应青年为什么要参与开源。可按发言人筛选核心观点。
+      </p>
+
+      <div class="tab-bar" role="group" aria-label="筛选演讲者视角">
+        <button class="tab-btn" type="button" data-speaker="all" aria-pressed="true">全部视角对比</button>
+        <button class="tab-btn" type="button" data-speaker="fanjin" aria-pressed="false">校园育人 · 范金</button>
+        <button class="tab-btn teal" type="button" data-speaker="linyun" aria-pressed="false">产业战略 · 林云</button>
+      </div>
+
+      <div class="speech-stack">
+        <div class="speaker-group" data-group="fanjin">
+          <div class="speaker-tag">
+            <i data-lucide="graduation-cap"></i>
+            <span>范金</span>
+            <span class="speaker-role">浙江工业大学计算机学院党委书记</span>
+          </div>
+          <div class="bubble-grid">
+            <div class="bubble bubble-outline">
+              <span class="bubble-label">时代转折 · 从技术选项到战略选项</span>
+              <p>随着高水平科技自立自强推进，开源让企业和高校站上同一个舞台，让技术迭代更快、创新门槛更低，也把原本圈层内的讨论带进了大学校园。</p>
+            </div>
+            <div class="bubble bubble-solid">
+              <span class="bubble-label">学院实质动作 · 评优评奖正向激励</span>
+              <p>学院坚持产教融合、科教融汇，已经在评优评奖等政策层面支持师生在国内主流开源平台做出实质贡献，期盼同学们成为践行者、贡献者与建设者。</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="speaker-group" data-group="linyun">
+          <div class="speaker-tag">
+            <i data-lucide="landmark"></i>
+            <span>林云</span>
+            <span class="speaker-role">杭州市经信局党组成员、副局长</span>
+          </div>
+          <div class="bubble-grid">
+            <div class="bubble bubble-outline">
+              <span class="bubble-label">三重定位 · 国家规划与省市政策协同</span>
+              <p>呼应 2026 年世界人工智能大会鼓励开放共享的精神，国家顶层规划、省厅实施意见与杭州市专项政策正共同把开源托举为产业升级、人才培育与技术竞争的支撑力量。</p>
+            </div>
+            <div class="bubble bubble-solid teal">
+              <span class="bubble-label">城市邀约 · 开放 296X 集群真场景</span>
+              <p>杭州正全力建设人工智能创新发展第一城和 296X 先进制造业集群，愿意向高校团队开放产业真实场景，邀请青年与产业专家共育杭州开源枢纽生态。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 03 (Skeuomorphic Illustration #1) -->
+    <section class="note-section" aria-labelledby="sec-03">
+      <div class="section-head">
+        <span class="section-num">03</span>
+        <h2 class="section-title" id="sec-03">杭州开源版图的产业土壤</h2>
+      </div>
+
+      <p class="section-intro">
+        林云用一组软信业规模数据与本地开源项目清单，勾勒出青年成果破土而出的土壤厚度。点击下方层级按钮，切换查看仅高亮单层的生态剖面。
+      </p>
+
+      <div class="surface-card">
+        <div class="tab-bar" role="group" aria-label="切换生态剖面焦点层">
+          <button class="tab-btn teal" type="button" data-strata="sprouts" aria-pressed="true">地上新芽 · 模型与智能体</button>
+          <button class="tab-btn teal" type="button" data-strata="roots" aria-pressed="false">地下根系 · 平台与社区</button>
+          <button class="tab-btn teal" type="button" data-strata="bedrock" aria-pressed="false">深层沃土 · 1.4万亿底座</button>
+        </div>
+
+        <figure>
+          <svg id="ecology-svg" viewBox="0 0 740 388" role="img" aria-label="杭州开源生态产业沃土与破土树苗剖面图">
+            <!-- Ground Horizon -->
+            <path d="M 16,154 Q 185,146 370,154 T 724,154" fill="none" stroke="var(--border-strong)" stroke-width="2" />
+
+            <!-- Root conduits connecting sprouts to subsoil -->
+            <path d="M 136,154 C 136,174 136,180 136,192" fill="none" stroke="var(--border-strong)" stroke-width="1.6" stroke-dasharray="4 3" />
+            <path d="M 370,154 C 370,174 370,180 370,192" fill="none" stroke="var(--border-strong)" stroke-width="1.6" stroke-dasharray="4 3" />
+            <path d="M 604,154 C 604,174 604,180 604,192" fill="none" stroke="var(--border-strong)" stroke-width="1.6" stroke-dasharray="4 3" />
+
+            <!-- Layer 1: Sprouts (Active by default = solid fill) -->
+            <g id="strata-sprouts">
+              <!-- Left Sprout: 基础大模型 -->
+              <path d="M 136,154 C 136,126 134,108 136,92" fill="none" stroke="var(--accent-teal)" stroke-width="2.5" />
+              <path class="sprout-leaf" d="M 136,122 C 110,118 96,98 106,82 C 122,86 134,102 136,122 Z" fill="var(--accent-teal)" stroke="var(--accent-teal)" stroke-width="1.5" />
+              <path class="sprout-leaf" d="M 136,104 C 162,98 176,78 164,62 C 148,68 138,86 136,104 Z" fill="var(--accent-teal)" stroke="var(--accent-teal)" stroke-width="1.5" />
+              <rect class="sprout-card" x="34" y="18" width="204" height="58" rx="12" fill="var(--accent-teal)" stroke="var(--accent-teal)" stroke-width="1.5" />
+              <text class="sprout-t1" x="136" y="42" text-anchor="middle" font-size="14" font-weight="700" fill="var(--accent-teal-ink)">基础开源大模型</text>
+              <text class="sprout-t2" x="136" y="63" text-anchor="middle" font-size="13" fill="var(--accent-teal-ink)" opacity="0.92">DeepSeek · 千问</text>
+
+              <!-- Center Sprout: 智能助手 -->
+              <path d="M 370,154 C 370,124 370,108 370,90" fill="none" stroke="var(--accent-teal)" stroke-width="2.5" />
+              <path class="sprout-leaf" d="M 370,122 C 344,118 330,98 340,82 C 356,86 368,102 370,122 Z" fill="var(--accent-teal)" stroke="var(--accent-teal)" stroke-width="1.5" />
+              <path class="sprout-leaf" d="M 370,104 C 396,98 410,78 398,62 C 382,68 372,86 370,104 Z" fill="var(--accent-teal)" stroke="var(--accent-teal)" stroke-width="1.5" />
+              <rect class="sprout-card" x="268" y="18" width="204" height="58" rx="12" fill="var(--accent-teal)" stroke="var(--accent-teal)" stroke-width="1.5" />
+              <text class="sprout-t1" x="370" y="42" text-anchor="middle" font-size="14" font-weight="700" fill="var(--accent-teal-ink)">开源模型智能助手</text>
+              <text class="sprout-t2" x="370" y="63" text-anchor="middle" font-size="13" fill="var(--accent-teal-ink)" opacity="0.92">灵光 · 安诊儿 · 阿福</text>
+
+              <!-- Right Sprout: 商业化标杆 -->
+              <path d="M 604,154 C 604,126 606,108 604,92" fill="none" stroke="var(--accent-teal)" stroke-width="2.5" />
+              <path class="sprout-leaf" d="M 604,122 C 578,118 564,98 574,82 C 590,86 602,102 604,122 Z" fill="var(--accent-teal)" stroke="var(--accent-teal)" stroke-width="1.5" />
+              <path class="sprout-leaf" d="M 604,104 C 630,98 644,78 632,62 C 616,68 606,86 604,104 Z" fill="var(--accent-teal)" stroke="var(--accent-teal)" stroke-width="1.5" />
+              <rect class="sprout-card" x="498" y="18" width="212" height="58" rx="12" fill="var(--accent-teal)" stroke="var(--accent-teal)" stroke-width="1.5" />
+              <text class="sprout-t1" x="604" y="42" text-anchor="middle" font-size="14" font-weight="700" fill="var(--accent-teal-ink)">企业商业化明星项目</text>
+              <text class="sprout-t2" x="604" y="63" text-anchor="middle" font-size="13" fill="var(--accent-teal-ink)" opacity="0.92">华为 · 蚂蚁 · 安恒 · 中移杭州等</text>
+            </g>
+
+            <!-- Layer 2: Roots / Platforms (Outline by default) -->
+            <g id="strata-roots">
+              <rect class="root-box" x="20" y="192" width="700" height="84" rx="12" fill="var(--bg-card)" stroke="var(--border-strong)" stroke-width="1.5" />
+              <text class="root-kicker" x="38" y="214" font-size="13" font-weight="600" fill="var(--accent-teal)">根系层 · 社区与数据平台</text>
+              <text class="root-main" x="38" y="240" font-size="14" font-weight="600" fill="var(--text-primary)">魔搭社区</text>
+              <text class="root-sub" x="38" y="261" font-size="13" fill="var(--text-muted)">国内最大模型开源社区</text>
+              <text class="root-main" x="270" y="240" font-size="14" font-weight="600" fill="var(--text-primary)">数搭社区</text>
+              <text class="root-sub" x="270" y="261" font-size="13" fill="var(--text-muted)">数据采集应用全链条</text>
+              <text class="root-main" x="500" y="240" font-size="14" font-weight="600" fill="var(--text-primary)">之江天枢等平台</text>
+              <text class="root-sub" x="500" y="261" font-size="13" fill="var(--text-muted)">带动云谷中心项目落地</text>
+            </g>
+
+            <!-- Layer 3: Bedrock / Industry Scale & Policy (Outline by default) -->
+            <g id="strata-bedrock">
+              <rect class="bed-box" x="20" y="288" width="700" height="84" rx="12" fill="var(--bg-subtle)" stroke="var(--border-strong)" stroke-width="1.5" stroke-dasharray="6 4" />
+              <text class="bed-kicker" x="38" y="310" font-size="13" font-weight="600" fill="var(--text-muted)">深层沃土 · 产业体量与政策支撑</text>
+              <text class="bed-main" x="38" y="336" font-size="14" font-weight="600" fill="var(--text-primary)">11680 亿元</text>
+              <text class="bed-sub" x="38" y="357" font-size="13" fill="var(--text-muted)">1–9 月营收（+13.2%）</text>
+              <text class="bed-main" x="270" y="336" font-size="14" font-weight="600" fill="var(--text-primary)">1.4 万亿元</text>
+              <text class="bed-sub" x="270" y="357" font-size="13" fill="var(--text-muted)">全年预计软件名城体量</text>
+              <text class="bed-main" x="500" y="336" font-size="14" font-weight="600" fill="var(--text-primary)">三级政策协同</text>
+              <text class="bed-sub" x="500" y="357" font-size="13" fill="var(--text-muted)">国家规划 · 省厅意见 · 市级政策</text>
+            </g>
+          </svg>
+          <figcaption id="ecology-caption">当前高亮「地上新芽层」：大模型、智能助手与企业商业化成果从社区根系破土生长</figcaption>
+        </figure>
+
+        <div class="metric-grid">
+          <div class="metric-tile is-solid">
+            <div class="m-val">11680 亿元</div>
+            <div class="m-desc">杭州 1–9 月软信业营收，实现 13.2% 两位数增长</div>
+          </div>
+          <div class="metric-tile">
+            <div class="m-val">1.4 万亿元</div>
+            <div class="m-desc">全市软信业预计全年总规模，夯实中国软件名城底座</div>
+          </div>
+          <div class="metric-tile">
+            <div class="m-val">6+ 标杆企业</div>
+            <div class="m-desc">华为、蚂蚁、中移杭州、安恒、飞智云、一云科技跑通开源商业化</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 04 (Skeuomorphic Illustration #2) -->
+    <section class="note-section" aria-labelledby="sec-04">
+      <div class="section-head">
+        <span class="section-num">04</span>
+        <h2 class="section-title" id="sec-04">为什么从工大出发的校企咬合机制</h2>
+      </div>
+
+      <p class="section-intro">
+        从屏峰校区“厚德健行”校训出发，浙江工业大学依托教学改造与卓越工程师学院，把企业真实需求与学生技术团队精密咬合在一起。点击传动挡位观察齿轮联动。
+      </p>
+
+      <div class="surface-card">
+        <div class="tab-bar" role="group" aria-label="切换齿轮联动挡位">
+          <button class="tab-btn" type="button" data-gear="center" aria-pressed="true">挡位 1 · 一团队服务一企业（咬合枢纽）</button>
+          <button class="tab-btn amber" type="button" data-gear="left" aria-pressed="false">挡位 2 · 产业真实场景驱动</button>
+          <button class="tab-btn" type="button" data-gear="right" aria-pressed="false">挡位 3 · 课程教材与评优反哺</button>
+        </div>
+
+        <figure>
+          <svg id="gear-svg" viewBox="0 0 740 310" role="img" aria-label="产业场景与高校教学通过一团队服务一企业实现咬合联动">
+            <!-- Top Annotations -->
+            <text x="211" y="28" text-anchor="middle" font-size="14" font-weight="600" fill="var(--text-primary)">产业真实需求输入</text>
+            <text x="370" y="28" text-anchor="middle" font-size="14" font-weight="600" fill="var(--accent-primary)">卓越工程师学院枢纽</text>
+            <text x="529" y="28" text-anchor="middle" font-size="14" font-weight="600" fill="var(--text-primary)">工大开源人才培养</text>
+
+            <!-- Left Gear (Industry) -->
+            <g class="gear-ring" id="gear-left-ring" style="transform-origin: 211.4px 155px;">
+              <path id="gear-left-path" d="M 297.2,161.1 L 296.5,167.1 L 310.6,173.9 L 308.6,182.4 L 293.0,182.2 L 288.3,193.4 L 285.4,198.8 L 295.8,210.5 L 290.7,217.5 L 276.4,211.4 L 267.8,220.0 L 263.0,223.8 L 268.2,238.5 L 260.8,243.1 L 249.8,231.9 L 238.6,236.6 L 232.8,238.3 L 231.9,253.9 L 223.3,255.3 L 217.5,240.8 L 205.3,240.8 L 199.3,240.1 L 192.5,254.2 L 184.0,252.2 L 184.2,236.6 L 173.0,231.9 L 167.6,229.0 L 155.9,239.4 L 148.9,234.3 L 155.0,220.0 L 146.4,211.4 L 142.6,206.6 L 127.9,211.8 L 123.3,204.4 L 134.5,193.4 L 129.8,182.2 L 128.1,176.4 L 112.5,175.5 L 111.1,166.9 L 125.6,161.1 L 125.6,148.9 L 126.3,142.9 L 112.2,136.1 L 114.2,127.6 L 129.8,127.8 L 134.5,116.6 L 137.4,111.2 L 127.0,99.5 L 132.1,92.5 L 146.4,98.6 L 155.0,90.0 L 159.8,86.2 L 154.6,71.5 L 162.0,66.9 L 173.0,78.1 L 184.2,73.4 L 190.0,71.7 L 190.9,56.1 L 199.5,54.7 L 205.3,69.2 L 217.5,69.2 L 223.5,69.9 L 230.3,55.8 L 238.8,57.8 L 238.6,73.4 L 249.8,78.1 L 255.2,81.0 L 266.9,70.6 L 273.9,75.7 L 267.8,90.0 L 276.4,98.6 L 280.2,103.4 L 294.9,98.2 L 299.5,105.6 L 288.3,116.6 L 293.0,127.8 L 294.7,133.6 L 310.3,134.5 L 311.7,143.1 L 297.2,148.9 Z" fill="var(--bg-card)" stroke="var(--border-strong)" stroke-width="2" />
+            </g>
+            <circle id="gear-left-hub" cx="211.4" cy="155" r="58" fill="var(--bg-subtle)" stroke="var(--border-strong)" stroke-width="1.5" />
+            <text id="gear-left-t1" x="211.4" y="148" text-anchor="middle" font-size="14" font-weight="700" fill="var(--text-primary)">开放真场景</text>
+            <text id="gear-left-t2" x="211.4" y="170" text-anchor="middle" font-size="13" fill="var(--text-muted)">296X 制造集群</text>
+
+            <!-- Center Pinion (Coupling Hub - Default Solid) -->
+            <g class="gear-ring" id="gear-mid-ring" style="transform-origin: 370px 155px;">
+              <path id="gear-mid-path" d="M 315.5,168.0 L 314.5,162.3 L 299.1,159.5 L 299.1,150.5 L 314.5,147.7 L 317.2,136.5 L 319.3,131.2 L 308.0,120.4 L 312.8,112.9 L 327.3,118.8 L 335.6,110.8 L 340.3,107.5 L 336.5,92.4 L 344.6,88.7 L 353.6,101.5 L 364.9,99.2 L 370.6,99.0 L 375.7,84.2 L 384.5,85.5 L 385.2,101.1 L 395.9,105.3 L 400.8,108.2 L 413.0,98.5 L 419.8,104.4 L 411.9,117.8 L 418.6,127.2 L 421.2,132.3 L 436.7,130.8 L 439.2,139.3 L 425.3,146.4 L 425.9,157.9 L 425.3,163.6 L 439.2,170.7 L 436.7,179.2 L 421.2,177.7 L 415.5,187.7 L 411.9,192.2 L 419.8,205.6 L 413.0,211.5 L 400.8,201.8 L 390.6,207.1 L 385.2,208.9 L 384.5,224.5 L 375.7,225.8 L 370.6,211.0 L 359.2,209.9 L 353.6,208.5 L 344.6,221.3 L 336.5,217.6 L 340.3,202.5 L 331.2,195.4 L 327.3,191.2 L 312.8,197.1 L 308.0,189.6 L 319.3,178.8 Z" fill="var(--accent-primary)" stroke="var(--accent-primary)" stroke-width="2" />
+            </g>
+            <circle id="gear-mid-hub" cx="370" cy="155" r="44" fill="var(--accent-primary)" stroke="var(--accent-primary-ink)" stroke-width="1.5" />
+            <text id="gear-mid-t1" x="370" y="148" text-anchor="middle" font-size="13" font-weight="700" fill="var(--accent-primary-ink)">一团队</text>
+            <text id="gear-mid-t2" x="370" y="168" text-anchor="middle" font-size="13" font-weight="500" fill="var(--accent-primary-ink)">服务一企</text>
+
+            <!-- Right Gear (Campus) -->
+            <g class="gear-ring" id="gear-right-ring" style="transform-origin: 528.6px 155px;">
+              <path id="gear-right-path" d="M 443.7,168.8 L 443.0,162.8 L 427.7,159.4 L 427.7,150.6 L 443.0,147.2 L 444.9,135.3 L 446.5,129.4 L 433.7,120.4 L 437.0,112.4 L 452.4,115.1 L 458.8,104.7 L 462.6,99.9 L 454.2,86.7 L 460.3,80.6 L 473.5,89.0 L 483.4,81.8 L 488.7,78.8 L 486.0,63.4 L 494.0,60.1 L 503.0,72.9 L 514.8,70.1 L 520.8,69.4 L 524.2,54.1 L 533.0,54.1 L 536.4,69.4 L 548.3,71.3 L 554.2,72.9 L 563.2,60.1 L 571.2,63.4 L 568.5,78.8 L 578.9,85.2 L 583.7,89.0 L 596.9,80.6 L 603.0,86.7 L 594.6,99.9 L 601.8,109.8 L 604.8,115.1 L 620.2,112.4 L 623.5,120.4 L 610.7,129.4 L 613.5,141.2 L 614.2,147.2 L 629.5,150.6 L 629.5,159.4 L 614.2,162.8 L 612.3,174.7 L 610.7,180.6 L 623.5,189.6 L 620.2,197.6 L 604.8,194.9 L 598.4,205.3 L 594.6,210.1 L 603.0,223.3 L 596.9,229.4 L 583.7,221.0 L 573.8,228.2 L 568.5,231.2 L 571.2,246.6 L 563.2,249.9 L 554.2,237.1 L 542.4,239.9 L 536.4,240.6 L 533.0,255.9 L 524.2,255.9 L 520.8,240.6 L 508.9,238.7 L 503.0,237.1 L 494.0,249.9 L 486.0,246.6 L 488.7,231.2 L 478.3,224.8 L 473.5,221.0 L 460.3,229.4 L 454.2,223.3 L 462.6,210.1 L 455.4,200.2 L 452.4,194.9 L 437.0,197.6 L 433.7,189.6 L 446.5,180.6 Z" fill="var(--bg-card)" stroke="var(--border-strong)" stroke-width="2" />
+            </g>
+            <circle id="gear-right-hub" cx="528.6" cy="155" r="58" fill="var(--bg-subtle)" stroke="var(--border-strong)" stroke-width="1.5" />
+            <text id="gear-right-t1" x="528.6" y="148" text-anchor="middle" font-size="14" font-weight="700" fill="var(--text-primary)">课程与教材</text>
+            <text id="gear-right-t2" x="528.6" y="170" text-anchor="middle" font-size="13" fill="var(--text-muted)">团队 · 评优激励</text>
+
+            <!-- Bottom Flow Caption -->
+            <text x="370" y="288" text-anchor="middle" font-size="13" fill="var(--text-muted)">校训“厚德健行”驱动教学扎根实业：企业开放真实需求，学生团队产出可落地的开源项目</text>
+          </svg>
+          <figcaption id="gear-caption">中心小齿轮为实心咬合枢纽，连接左侧产业大齿轮与右侧工大教学大齿轮</figcaption>
+        </figure>
+
+        <div class="detail-readout" id="gear-readout">
+          <strong>咬合枢纽 · 一团队服务一企业：</strong>依托浙江工业大学卓越工程师学院，每支学生技术团队直接对接企业与用户单位需求，把课程所学转化为真实可用的开源项目。
+        </div>
+      </div>
+
+      <div class="action-grid">
+        <div class="action-card">
+          <h3><i data-lucide="book-open"></i>课程教材融通</h3>
+          <p>工大通过人员培训、合作编撰教材与开设系列课程，让开源协作进入常规课堂。</p>
+        </div>
+        <div class="action-card featured">
+          <h3><i data-lucide="award"></i>实质贡献激励</h3>
+          <p>师生在国内主流开源平台做出实质贡献，即可获得学院评优评奖政策倾斜。</p>
+        </div>
+        <div class="action-card">
+          <h3><i data-lucide="users"></i>接棒开源生态</h3>
+          <p>开场致辞结束后现场进入大合照环节，随后由产业专家与教授接棒展开主题分享。</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    document.addEventListener("DOMContentLoaded", function () {
+      if (window.lucide && typeof window.lucide.createIcons === "function") {
+        window.lucide.createIcons();
+      }
+
+      // 1. Section 01: Stage Switcher
+      var stageData = [
+        {
+          title: "工具使用者",
+          text: "同学在课程实验中首次引入开源框架或工具，完成了从零到一的接触，但仍处于单向消费代码的起步阶段。"
+        },
+        {
+          title: "社区贡献者",
+          text: "师生向国内主流开源平台提交代码或发布软件成果，浙江工业大学计算机学院在评优评奖政策层面给予直接认可与鼓励。"
+        },
+        {
+          title: "生态建设者",
+          text: "青年学生走出校园课堂，对接华为、蚂蚁、网易、中控、宇树等产业一线需求，在共育人才与共建社区中成为区域数字经济生力军。"
+        }
+      ];
+
+      var stageButtons = document.querySelectorAll("[data-stage]");
+      var stageReadout = document.getElementById("stage-readout");
+
+      function selectStage(idx) {
+        stageButtons.forEach(function (btn) {
+          btn.setAttribute("aria-pressed", Number(btn.getAttribute("data-stage")) === idx ? "true" : "false");
+        });
+
+        for (var i = 0; i < 3; i++) {
+          var rect = document.getElementById("node-rect-" + i);
+          var kicker = document.getElementById("node-kicker-" + i);
+          var title = document.getElementById("node-title-" + i);
+          var sub = document.getElementById("node-sub-" + i);
+          var badge = document.getElementById("node-badge-" + i);
+          var active = i === idx;
+
+          rect.setAttribute("fill", active ? "var(--accent-primary)" : "var(--bg-card)");
+          rect.setAttribute("stroke", active ? "var(--accent-primary)" : "var(--border-strong)");
+
+          kicker.setAttribute("fill", active ? "var(--accent-primary-ink)" : "var(--text-muted)");
+          title.setAttribute("fill", active ? "var(--accent-primary-ink)" : "var(--text-primary)");
+          sub.setAttribute("fill", active ? "var(--accent-primary-ink)" : "var(--text-muted)");
+          badge.setAttribute("fill", active ? "var(--accent-primary-ink)" : "var(--accent-primary)");
+        }
+
+        stageReadout.innerHTML = "<strong>当前焦点 · " + stageData[idx].title + "：</strong>" + stageData[idx].text;
+      }
+
+      stageButtons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          selectStage(Number(btn.getAttribute("data-stage")));
+        });
+      });
+
+      document.querySelectorAll("[data-stage-node]").forEach(function (node) {
+        node.addEventListener("click", function () {
+          selectStage(Number(node.getAttribute("data-stage-node")));
+        });
+        node.addEventListener("keydown", function (e) {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            selectStage(Number(node.getAttribute("data-stage-node")));
+          }
+        });
+      });
+
+      // 2. Section 02: Speaker Filter
+      var speakerButtons = document.querySelectorAll("[data-speaker]");
+      var speakerGroups = document.querySelectorAll(".speaker-group");
+
+      speakerButtons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var target = btn.getAttribute("data-speaker");
+          speakerButtons.forEach(function (b) {
+            b.setAttribute("aria-pressed", b === btn ? "true" : "false");
+          });
+          speakerGroups.forEach(function (grp) {
+            if (target === "all" || grp.getAttribute("data-group") === target) {
+              grp.classList.remove("hidden");
+            } else {
+              grp.classList.add("hidden");
+            }
+          });
+        });
+      });
+
+      // 3. Section 03: Ecology Strata Switcher
+      var strataButtons = document.querySelectorAll("[data-strata]");
+      var ecoCaption = document.getElementById("ecology-caption");
+      var strataCaptions = {
+        sprouts: "当前高亮「地上新芽层」：大模型、智能助手与企业商业化成果从社区根系破土生长",
+        roots: "当前高亮「地下根系层」：魔搭、数搭与之江天枢等开源社区汇聚模型与数据养分",
+        bedrock: "当前高亮「深层沃土层」：全年预计 1.4 万亿元的软信业规模与三级政策提供长期支撑"
+      };
+
+      function selectStrata(mode) {
+        strataButtons.forEach(function (b) {
+          b.setAttribute("aria-pressed", b.getAttribute("data-strata") === mode ? "true" : "false");
+        });
+
+        var isSprouts = mode === "sprouts";
+        var isRoots = mode === "roots";
+        var isBedrock = mode === "bedrock";
+
+        document.querySelectorAll(".sprout-leaf").forEach(function (el) {
+          el.setAttribute("fill", isSprouts ? "var(--accent-teal)" : "var(--bg-card)");
+          el.setAttribute("stroke", isSprouts ? "var(--accent-teal)" : "var(--border-strong)");
+        });
+        document.querySelectorAll(".sprout-card").forEach(function (el) {
+          el.setAttribute("fill", isSprouts ? "var(--accent-teal)" : "var(--bg-card)");
+          el.setAttribute("stroke", isSprouts ? "var(--accent-teal)" : "var(--border-strong)");
+        });
+        document.querySelectorAll(".sprout-t1").forEach(function (el) {
+          el.setAttribute("fill", isSprouts ? "var(--accent-teal-ink)" : "var(--text-primary)");
+        });
+        document.querySelectorAll(".sprout-t2").forEach(function (el) {
+          el.setAttribute("fill", isSprouts ? "var(--accent-teal-ink)" : "var(--text-muted)");
+        });
+
+        var rootBox = document.querySelector(".root-box");
+        var rootKicker = document.querySelector(".root-kicker");
+        rootBox.setAttribute("fill", isRoots ? "var(--accent-teal)" : "var(--bg-card)");
+        rootBox.setAttribute("stroke", isRoots ? "var(--accent-teal)" : "var(--border-strong)");
+        rootKicker.setAttribute("fill", isRoots ? "var(--accent-teal-ink)" : "var(--accent-teal)");
+        document.querySelectorAll(".root-main").forEach(function (el) {
+          el.setAttribute("fill", isRoots ? "var(--accent-teal-ink)" : "var(--text-primary)");
+        });
+        document.querySelectorAll(".root-sub").forEach(function (el) {
+          el.setAttribute("fill", isRoots ? "var(--accent-teal-ink)" : "var(--text-muted)");
+        });
+
+        var bedBox = document.querySelector(".bed-box");
+        var bedKicker = document.querySelector(".bed-kicker");
+        bedBox.setAttribute("fill", isBedrock ? "var(--accent-teal)" : "var(--bg-subtle)");
+        bedBox.setAttribute("stroke", isBedrock ? "var(--accent-teal)" : "var(--border-strong)");
+        bedKicker.setAttribute("fill", isBedrock ? "var(--accent-teal-ink)" : "var(--text-muted)");
+        document.querySelectorAll(".bed-main").forEach(function (el) {
+          el.setAttribute("fill", isBedrock ? "var(--accent-teal-ink)" : "var(--text-primary)");
+        });
+        document.querySelectorAll(".bed-sub").forEach(function (el) {
+          el.setAttribute("fill", isBedrock ? "var(--accent-teal-ink)" : "var(--text-muted)");
+        });
+
+        ecoCaption.textContent = strataCaptions[mode];
+      }
+
+      strataButtons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          selectStrata(btn.getAttribute("data-strata"));
+        });
+      });
+
+      // 4. Section 04: Interlocking Gears Switcher
+      var gearButtons = document.querySelectorAll("[data-gear]");
+      var gearLeftRing = document.getElementById("gear-left-ring");
+      var gearMidRing = document.getElementById("gear-mid-ring");
+      var gearRightRing = document.getElementById("gear-right-ring");
+
+      var gearReadout = document.getElementById("gear-readout");
+      var gearCaption = document.getElementById("gear-caption");
+
+      var gearInfo = {
+        center: {
+          angle: 0,
+          caption: "中心小齿轮为实心咬合枢纽，连接左侧产业大齿轮与右侧工大教学大齿轮",
+          readout: "<strong>咬合枢纽 · 一团队服务一企业：</strong>依托浙江工业大学卓越工程师学院，每支学生技术团队直接对接企业与用户单位需求，把课程所学转化为真实可用的开源项目。"
+        },
+        left: {
+          angle: 22.5,
+          caption: "产业端齿轮转动驱动中心枢纽：296X 先进制造业集群与龙头企业开放真实场景",
+          readout: "<strong>产业驱动 · 真实场景进校园：</strong>围绕人工智能创新发展第一城和 296X 先进制造业集群建设，杭州把产业真实问题开放给高校，避免学生闭门造车。"
+        },
+        right: {
+          angle: 45,
+          caption: "高校端齿轮同步咬合输出：教材、课程与评优政策托举学生团队持续交付",
+          readout: "<strong>校园反哺 · 教学与评优双支撑：</strong>浙江工业大学通过合作编撰教材、开设开源课程及评优评奖激励，让更多青年团队站上主流开源舞台。"
+        }
+      };
+
+      function styleGear(part, isSolid, accentVar, inkVar) {
+        var path = document.getElementById("gear-" + part + "-path");
+        var hub = document.getElementById("gear-" + part + "-hub");
+        var t1 = document.getElementById("gear-" + part + "-t1");
+        var t2 = document.getElementById("gear-" + part + "-t2");
+
+        path.setAttribute("fill", isSolid ? accentVar : "var(--bg-card)");
+        path.setAttribute("stroke", isSolid ? accentVar : "var(--border-strong)");
+        hub.setAttribute("fill", isSolid ? accentVar : "var(--bg-subtle)");
+        hub.setAttribute("stroke", isSolid ? inkVar : "var(--border-strong)");
+        t1.setAttribute("fill", isSolid ? inkVar : "var(--text-primary)");
+        t2.setAttribute("fill", isSolid ? inkVar : "var(--text-muted)");
+      }
+
+      function selectGear(mode) {
+        gearButtons.forEach(function (b) {
+          b.setAttribute("aria-pressed", b.getAttribute("data-gear") === mode ? "true" : "false");
+        });
+
+        var cfg = gearInfo[mode];
+        var deg = cfg.angle;
+        var midDeg = -deg * (16 / 11);
+
+        gearLeftRing.style.transform = "rotate(" + deg + "deg)";
+        gearMidRing.style.transform = "rotate(" + midDeg.toFixed(2) + "deg)";
+        gearRightRing.style.transform = "rotate(" + deg + "deg)";
+
+        styleGear("left", mode === "left", "var(--accent-amber)", "var(--accent-amber-ink)");
+        styleGear("mid", mode === "center", "var(--accent-primary)", "var(--accent-primary-ink)");
+        styleGear("right", mode === "right", "var(--accent-primary)", "var(--accent-primary-ink)");
+
+        gearCaption.textContent = cfg.caption;
+        gearReadout.innerHTML = cfg.readout;
+      }
+
+      gearButtons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          selectGear(btn.getAttribute("data-gear"));
+        });
+      });
+    });
+  </script>
+</body>
+</html>

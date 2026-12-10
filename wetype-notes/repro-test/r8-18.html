@@ -1,0 +1,1842 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>N 皇后与剪枝回溯</title>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js"></script>
+  <style>
+    :root {
+      --bg: #f6f5f1;
+      --surface: #ffffff;
+      --surface-alt: #eceae3;
+      --surface-code: #f1efe9;
+      --text: #1c1d1a;
+      --text-muted: #5c5e56;
+      --text-faint: #84867c;
+      --border: #dfddd4;
+
+      --accent: #0f766e;
+      --accent-hover: #115e59;
+      --accent-soft: #dff2ef;
+      --accent-text: #0c5852;
+
+      --danger: #be123c;
+      --danger-soft: #fbe6ec;
+      --danger-text: #9f1239;
+
+      --warn: #b45309;
+      --warn-soft: #fef0d8;
+      --warn-text: #92400e;
+
+      --cell-light: #faf9f5;
+      --cell-dark: #e6e3d8;
+
+      --radius: 12px;
+      --radius-sm: 8px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #121413;
+        --surface: #1a1d1b;
+        --surface-alt: #242825;
+        --surface-code: #171a18;
+        --text: #eceee9;
+        --text-muted: #a6aba3;
+        --text-faint: #757b72;
+        --border: #2e332f;
+
+        --accent: #2dd4bf;
+        --accent-hover: #5eead4;
+        --accent-soft: #133531;
+        --accent-text: #99f6e4;
+
+        --danger: #fb7185;
+        --danger-soft: #3a1923;
+        --danger-text: #fecdd3;
+
+        --warn: #fbbf24;
+        --warn-soft: #362912;
+        --warn-text: #fde68a;
+
+        --cell-light: #202421;
+        --cell-dark: #2a2f2b;
+      }
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 16px;
+      line-height: 1.7;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .page {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 2.25rem 1.25rem 4.5rem;
+    }
+
+    header.hero {
+      margin-bottom: 2.5rem;
+      padding-bottom: 1.5rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .tag-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 0.75rem;
+    }
+
+    .pill-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size: 0.8125rem;
+      font-weight: 500;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent-text);
+    }
+
+    h1 {
+      margin: 0 0 0.5rem;
+      font-size: clamp(1.75rem, 3.5vw, 2.35rem);
+      font-weight: 700;
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+    }
+
+    .lead {
+      margin: 0 0 1.25rem;
+      color: var(--text-muted);
+      font-size: 1.05rem;
+    }
+
+    .toc-nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    .toc-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.35rem 0.75rem;
+      border-radius: var(--radius-sm);
+      background: var(--surface-alt);
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 0.875rem;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .toc-link:hover {
+      background: var(--accent-soft);
+      color: var(--accent-text);
+    }
+
+    section.block {
+      margin-bottom: 3rem;
+    }
+
+    h2 {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      margin: 0 0 0.75rem;
+      font-size: 1.35rem;
+      font-weight: 700;
+      line-height: 1.35;
+    }
+
+    h2 .sec-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 1.7rem;
+      height: 1.7rem;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      font-size: 0.875rem;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .bridge-text {
+      margin: 0 0 1.25rem;
+      color: var(--text-muted);
+      max-width: 72ch;
+    }
+
+    figure.card {
+      margin: 0 0 1rem;
+      padding: 1.25rem;
+      background: var(--surface);
+      border-radius: var(--radius);
+    }
+
+    figcaption {
+      margin-top: 1rem;
+      padding-top: 0.75rem;
+      border-top: 1px solid var(--border);
+      font-size: 0.875rem;
+      color: var(--text-muted);
+      display: flex;
+      align-items: flex-start;
+      gap: 0.45rem;
+    }
+
+    figcaption i {
+      flex-shrink: 0;
+      margin-top: 0.2rem;
+      color: var(--accent);
+    }
+
+    /* Controls & Buttons (100% flat) */
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+    }
+
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+    }
+
+    button.btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      border: 0;
+      border-radius: var(--radius-sm);
+      padding: 0.45rem 0.85rem;
+      font-family: inherit;
+      font-size: 0.875rem;
+      font-weight: 500;
+      cursor: pointer;
+      background: var(--surface-alt);
+      color: var(--text);
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    button.btn:hover:not(:disabled) {
+      background: var(--border);
+    }
+
+    button.btn.primary {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      button.btn.primary {
+        color: #0b2220;
+      }
+    }
+
+    button.btn.primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    button.btn.active {
+      background: var(--accent-soft);
+      color: var(--accent-text);
+    }
+
+    button.btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .status-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
+    }
+
+    .metric-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.3rem 0.65rem;
+      border-radius: 999px;
+      font-size: 0.8125rem;
+      font-weight: 500;
+      background: var(--surface-alt);
+      color: var(--text-muted);
+    }
+
+    .metric-chip.ok {
+      background: var(--accent-soft);
+      color: var(--accent-text);
+    }
+
+    .metric-chip.bad {
+      background: var(--danger-soft);
+      color: var(--danger-text);
+    }
+
+    .metric-chip.warn {
+      background: var(--warn-soft);
+      color: var(--warn-text);
+    }
+
+    /* Interactive 4x4 Board */
+    .board-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.85rem;
+    }
+
+    .chess-wrap {
+      display: grid;
+      grid-template-columns: 28px repeat(4, minmax(56px, 68px));
+      grid-template-rows: 26px repeat(4, minmax(56px, 68px));
+      gap: 2px;
+      user-select: none;
+    }
+
+    .axis-label {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.78rem;
+      color: var(--text-faint);
+      font-family: var(--font-mono);
+    }
+
+    .chess-cell {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      border: 0;
+      border-radius: 6px;
+      padding: 0;
+      cursor: pointer;
+      font-family: inherit;
+      background: var(--cell-light);
+      color: var(--text);
+      transition: background 0.12s ease, transform 0.08s ease;
+    }
+
+    .chess-cell.dark-sq {
+      background: var(--cell-dark);
+    }
+
+    .chess-cell:hover {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+
+    .chess-cell.attacked {
+      background: var(--danger-soft);
+    }
+
+    .chess-cell.queen-ok {
+      background: var(--accent-soft);
+      color: var(--accent-text);
+    }
+
+    .chess-cell.queen-bad {
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
+
+    .cell-coord {
+      position: absolute;
+      bottom: 3px;
+      right: 5px;
+      font-size: 0.68rem;
+      font-family: var(--font-mono);
+      color: var(--text-faint);
+    }
+
+    .attack-mark {
+      font-size: 0.9rem;
+      color: var(--danger);
+      opacity: 0.65;
+      font-weight: 600;
+    }
+
+    .legend-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 1rem;
+      font-size: 0.8125rem;
+      color: var(--text-muted);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+
+    .swatch {
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      display: inline-block;
+    }
+
+    /* Details / Progressive Disclosure */
+    details.note-fold {
+      background: var(--surface-alt);
+      border-radius: var(--radius-sm);
+      margin-bottom: 0.65rem;
+      overflow: hidden;
+    }
+
+    details.note-fold summary {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.75rem 1rem;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.925rem;
+      color: var(--text);
+      list-style: none;
+    }
+
+    details.note-fold summary::-webkit-details-marker {
+      display: none;
+    }
+
+    details.note-fold summary .chevron {
+      margin-left: auto;
+      transition: transform 0.2s ease;
+      color: var(--text-muted);
+    }
+
+    details.note-fold[open] summary .chevron {
+      transform: rotate(180deg);
+    }
+
+    .fold-body {
+      padding: 0 1rem 1rem;
+      font-size: 0.925rem;
+      color: var(--text-muted);
+    }
+
+    .fold-body p {
+      margin: 0.4rem 0 0.65rem;
+    }
+
+    .fold-body p:last-child {
+      margin-bottom: 0;
+    }
+
+    /* Simple comparison table */
+    .cmp-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 0.5rem;
+      font-size: 0.875rem;
+    }
+
+    .cmp-table th, .cmp-table td {
+      text-align: left;
+      padding: 0.55rem 0.65rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .cmp-table th {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    /* Responsive SVG container */
+    .svg-box {
+      width: 100%;
+      overflow: hidden;
+    }
+
+    .svg-box svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    /* Scale bars */
+    .scale-bars {
+      margin-top: 1.25rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    .bar-row {
+      display: grid;
+      grid-template-columns: 155px 1fr 105px;
+      align-items: center;
+      gap: 0.75rem;
+      font-size: 0.875rem;
+    }
+
+    @media (max-width: 600px) {
+      .bar-row {
+        grid-template-columns: 1fr;
+        gap: 0.25rem;
+      }
+    }
+
+    .bar-track {
+      height: 12px;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.35s ease;
+    }
+
+    .bar-val {
+      font-family: var(--font-mono);
+      font-size: 0.825rem;
+      color: var(--text);
+      text-align: right;
+    }
+
+    @media (max-width: 600px) {
+      .bar-val {
+        text-align: left;
+      }
+    }
+
+    /* Tree simulation bar below full-width SVG */
+    .tree-sync-panel {
+      margin-top: 1rem;
+      padding: 1rem;
+      border-radius: var(--radius-sm);
+      background: var(--surface-alt);
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 1.25rem;
+      align-items: center;
+    }
+
+    @media (max-width: 680px) {
+      .tree-sync-panel {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .mini-board {
+      display: grid;
+      grid-template-columns: repeat(4, 38px);
+      grid-template-rows: repeat(4, 38px);
+      gap: 2px;
+      justify-self: center;
+    }
+
+    .mini-cell {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 4px;
+      background: var(--cell-light);
+      font-size: 0.75rem;
+      color: var(--text-faint);
+    }
+
+    .mini-cell.dark-sq {
+      background: var(--cell-dark);
+    }
+
+    .mini-cell.has-q {
+      background: var(--accent-soft);
+      color: var(--accent-text);
+    }
+
+    .mini-cell.has-q.conflict {
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
+
+    .mini-cell.has-q.win {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      .mini-cell.has-q.win {
+        color: #0b2220;
+      }
+    }
+
+    .sync-details {
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+    }
+
+    .arr-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .arr-slot {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      min-width: 44px;
+      padding: 0.25rem 0.5rem;
+      border-radius: 6px;
+      background: var(--surface);
+      font-family: var(--font-mono);
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+
+    .arr-slot small {
+      font-size: 0.68rem;
+      font-weight: 400;
+      color: var(--text-faint);
+    }
+
+    .arr-slot.active-slot {
+      outline: 2px solid var(--accent);
+    }
+
+    .arr-slot.bad-slot {
+      background: var(--danger-soft);
+      color: var(--danger-text);
+    }
+
+    .step-slider-wrap {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      font-size: 0.8125rem;
+      color: var(--text-muted);
+    }
+
+    .step-slider-wrap input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    /* Formula invariant board */
+    .inv-board-wrap {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 1.5rem;
+      align-items: center;
+    }
+
+    @media (max-width: 700px) {
+      .inv-board-wrap {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .inv-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(58px, 68px));
+      grid-template-rows: repeat(4, minmax(58px, 68px));
+      gap: 3px;
+      justify-self: center;
+    }
+
+    .inv-cell {
+      border: 0;
+      border-radius: 6px;
+      padding: 0.2rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-family: var(--font-mono);
+      background: var(--cell-light);
+      color: var(--text-muted);
+      transition: background 0.12s ease;
+    }
+
+    .inv-cell.dark-sq {
+      background: var(--cell-dark);
+    }
+
+    .inv-cell.ref-cell {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      .inv-cell.ref-cell {
+        color: #0b2220;
+      }
+    }
+
+    .inv-cell.hit-cell {
+      background: var(--danger-soft);
+      color: var(--danger-text);
+    }
+
+    .inv-cell .coord {
+      font-size: 0.72rem;
+      opacity: 0.8;
+    }
+
+    .inv-cell .val {
+      font-size: 0.82rem;
+      font-weight: 700;
+    }
+
+    .formula-cards {
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+    }
+
+    .f-card {
+      padding: 0.7rem 0.9rem;
+      border-radius: var(--radius-sm);
+      background: var(--surface-alt);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      font-size: 0.9rem;
+    }
+
+    .f-card.active-f {
+      background: var(--danger-soft);
+      color: var(--danger-text);
+    }
+
+    .f-card code {
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    /* Code blocks & Highlight.js dual-theme */
+    pre.code-block {
+      margin: 0;
+      padding: 1rem 1.1rem;
+      border-radius: var(--radius-sm);
+      background: var(--surface-code);
+      overflow-x: auto;
+      font-family: var(--font-mono);
+      font-size: 0.875rem;
+      line-height: 1.75;
+    }
+
+    pre.code-block code {
+      font-family: inherit;
+      background: transparent;
+      padding: 0;
+    }
+
+    select.code-slot {
+      font-family: var(--font-mono);
+      font-size: 0.825rem;
+      font-weight: 600;
+      padding: 0.15rem 0.45rem;
+      margin: 0 0.15rem;
+      border-radius: 5px;
+      border: 1px solid var(--accent);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      vertical-align: baseline;
+    }
+
+    select.code-slot.slot-ok {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent-text);
+    }
+
+    select.code-slot.slot-bad {
+      border-color: var(--danger);
+      background: var(--danger-soft);
+      color: var(--danger-text);
+    }
+
+    /* Highlight.js tokens (light & dark) */
+    .hljs-keyword, .hljs-built_in { color: #0f766e; font-weight: 600; }
+    .hljs-title, .hljs-title\.function_ { color: #0369a1; font-weight: 600; }
+    .hljs-number, .hljs-literal { color: #b45309; }
+    .hljs-comment { color: #7c7e74; font-style: italic; }
+    .hljs-string { color: #4d7c0f; }
+
+    @media (prefers-color-scheme: dark) {
+      .hljs-keyword, .hljs-built_in { color: #2dd4bf; }
+      .hljs-title, .hljs-title\.function_ { color: #7dd3fc; }
+      .hljs-number, .hljs-literal { color: #fbbf24; }
+      .hljs-comment { color: #7c8279; }
+      .hljs-string { color: #a3e635; }
+    }
+
+    /* Three elements grid */
+    .tri-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.85rem;
+      margin-top: 1.25rem;
+    }
+
+    @media (max-width: 680px) {
+      .tri-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .tri-card {
+      background: var(--surface);
+      border-radius: var(--radius);
+      padding: 1rem 1.1rem;
+    }
+
+    .tri-head {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-weight: 700;
+      font-size: 0.95rem;
+      margin-bottom: 0.35rem;
+      color: var(--accent-text);
+    }
+
+    .tri-card p {
+      margin: 0;
+      font-size: 0.875rem;
+      color: var(--text-muted);
+    }
+
+    /* SVG styling helpers */
+    .svg-node { cursor: pointer; }
+    .svg-label {
+      font-family: var(--font-sans);
+      fill: var(--text);
+    }
+    .svg-mono {
+      font-family: var(--font-mono);
+    }
+    .svg-muted {
+      fill: var(--text-faint);
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="hero">
+      <div class="tag-row">
+        <span class="pill-tag">
+          <i data-lucide="git-branch" width="14" height="14"></i>
+          算法与搜索
+        </span>
+        <span class="pill-tag">
+          <i data-lucide="crown" width="14" height="14"></i>
+          N 皇后问题
+        </span>
+      </div>
+      <h1>N 皇后与剪枝回溯</h1>
+      <p class="lead">把二维棋盘压成一维排列，再在排列树上边试探边剪枝，不用傻算所有组合。</p>
+      <nav class="toc-nav" aria-label="章节导航">
+        <a class="toc-link" href="#sec-rules"><i data-lucide="grid-2x2" width="14" height="14"></i>棋盘规则</a>
+        <a class="toc-link" href="#sec-compress"><i data-lucide="arrow-right-left" width="14" height="14"></i>状态压缩</a>
+        <a class="toc-link" href="#sec-tree"><i data-lucide="network" width="14" height="14"></i>剪枝与回溯</a>
+        <a class="toc-link" href="#sec-formula"><i data-lucide="sigma" width="14" height="14"></i>冲突公式</a>
+        <a class="toc-link" href="#sec-code"><i data-lucide="code-2" width="14" height="14"></i>代码骨架</a>
+      </nav>
+    </header>
+
+    <!-- Section 1 -->
+    <section class="block" id="sec-rules">
+      <h2><span class="sec-num">1</span>规则与棋盘上的冲突</h2>
+      <p class="bridge-text">国际象棋里的皇后可以横着走、竖着走，也能沿两条斜线走，只要任意两个皇后落在同一条线上就会彼此冲突。我们的目标是在 N×N 棋盘里摆下 N 个互不冲突的皇后。</p>
+
+      <figure class="card">
+        <div class="toolbar">
+          <div class="btn-group">
+            <button class="btn" id="btn-board-clear"><i data-lucide="eraser" width="15" height="15"></i>清空棋盘</button>
+            <button class="btn" id="btn-board-dead"><i data-lucide="ban" width="15" height="15"></i>3 子死胡同</button>
+            <button class="btn primary" id="btn-board-sol"><i data-lucide="check-circle-2" width="15" height="15"></i>4 皇后合法解</button>
+          </div>
+          <div class="status-row" id="board-status"></div>
+        </div>
+
+        <div class="board-stage">
+          <div class="chess-wrap" id="interactive-board" aria-label="4乘4交互棋盘"></div>
+          <div class="legend-row">
+            <span class="legend-item"><span class="swatch" style="background: var(--accent-soft); border: 1px solid var(--accent);"></span>已放置且安全</span>
+            <span class="legend-item"><span class="swatch" style="background: var(--danger-soft); border: 1px solid var(--danger);"></span>受攻击格或冲突皇后</span>
+          </div>
+        </div>
+
+        <figcaption>
+          <i data-lucide="mouse-pointer-click" width="16" height="16"></i>
+          <span>点击棋盘任意格子试摆或撤走皇后。随便挑格子往往摆到第 3 个就把第 4 行彻底堵死，必须换一种选法。</span>
+        </figcaption>
+      </figure>
+
+      <details class="note-fold">
+        <summary>
+          <i data-lucide="book-open" width="16" height="16"></i>
+          <span>棋子自由度对比与八皇后的历史</span>
+          <i data-lucide="chevron-down" width="16" height="16" class="chevron"></i>
+        </summary>
+        <div class="fold-body">
+          <p>棋子的战力强弱取决于覆盖范围：马只能走“日”字，中国象棋的“车”能横竖直走，国际象棋的皇后在车的基础上增加了斜线，自由度最大，因此两个皇后不能“王不见王”。</p>
+          <p>1848 年棋手 Max Bezzel 提出经典的 8×8 八皇后问题，1850 年 Franz Nauck 给出第一个解，数学家高斯也曾研究过这个问题。</p>
+        </div>
+      </details>
+
+      <details class="note-fold">
+        <summary>
+          <i data-lucide="table-2" width="16" height="16"></i>
+          <span>为什么不直接存成二维矩阵</span>
+          <i data-lucide="chevron-down" width="16" height="16" class="chevron"></i>
+        </summary>
+        <div class="fold-body">
+          <p>表达棋盘或图结构时，常见有二维矩阵和链表两种写法，空间与查询开销恰好互换：</p>
+          <table class="cmp-table">
+            <thead>
+              <tr><th>表示方式</th><th>空间复杂度</th><th>查询两点是否相连</th><th>适用场景</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>二维矩阵</td><td>O(V<sup>2</sup>)</td><td>O(1) 下标直取</td><td>边很稠密时划算</td></tr>
+              <tr><td>链表 / 稀疏列表</td><td>O(V + E)</td><td>最坏 O(V) 顺链查找</td><td>只有少数位置有数据时省空间</td></tr>
+            </tbody>
+          </table>
+          <p>8×8 棋盘一共 64 个格子，却只放 8 个皇后，剩下 56 格全都是 0。用二维矩阵存储会浪费大量空间。</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- Section 2 -->
+    <section class="block" id="sec-compress">
+      <h2><span class="sec-num">2</span>把二维棋盘压成一维排列</h2>
+      <p class="bridge-text">每一行只能摆一个皇后，每一列也只能摆一个皇后。利用这个规律，把“第几行”交给数组下标，格子里只记录“第几列”，整个棋盘就缩成了一行数字。</p>
+
+      <figure class="card">
+        <div class="svg-box">
+          <svg viewBox="0 0 860 215" role="img" aria-label="二维矩阵映射到一维排列数组">
+            <!-- Left: 4x4 Matrix -->
+            <text x="120" y="22" text-anchor="middle" font-size="14" font-weight="600" class="svg-label">二维棋盘矩阵 (4×4)</text>
+            <g id="map-matrix" transform="translate(32, 36)"></g>
+            <text x="120" y="198" text-anchor="middle" font-size="13" class="svg-muted">16 格里 12 格都是 0</text>
+
+            <!-- Middle Arrows -->
+            <g stroke="var(--accent)" stroke-width="1.8" fill="none">
+              <path d="M 226 56 L 340 56" />
+              <path d="M 226 92 L 340 92" />
+              <path d="M 226 128 L 340 128" />
+              <path d="M 226 164 L 340 164" />
+            </g>
+            <g fill="var(--accent)">
+              <polygon points="346,56 337,51 337,61" />
+              <polygon points="346,92 337,87 337,97" />
+              <polygon points="346,128 337,123 337,133" />
+              <polygon points="346,164 337,159 337,169" />
+            </g>
+            <text x="284" y="42" text-anchor="middle" font-size="13" fill="var(--accent)" font-weight="600">行号作下标</text>
+            <text x="284" y="186" text-anchor="middle" font-size="13" fill="var(--accent)" font-weight="600">列号作值</text>
+
+            <!-- Right: 1D Array -->
+            <text x="605" y="22" text-anchor="middle" font-size="14" font-weight="600" class="svg-label">一维数组 col[row] (长度 4)</text>
+
+            <!-- Row mapping list -->
+            <g transform="translate(362, 38)" font-size="13" class="svg-label">
+              <rect x="0" y="2" width="128" height="28" rx="6" fill="var(--surface-alt)" />
+              <text x="64" y="21" text-anchor="middle">第 1 行 → 第 2 列</text>
+              <rect x="0" y="38" width="128" height="28" rx="6" fill="var(--surface-alt)" />
+              <text x="64" y="57" text-anchor="middle">第 2 行 → 第 4 列</text>
+              <rect x="0" y="74" width="128" height="28" rx="6" fill="var(--surface-alt)" />
+              <text x="64" y="93" text-anchor="middle">第 3 行 → 第 1 列</text>
+              <rect x="0" y="110" width="128" height="28" rx="6" fill="var(--surface-alt)" />
+              <text x="64" y="129" text-anchor="middle">第 4 行 → 第 3 列</text>
+            </g>
+
+            <!-- Compact 1D boxes -->
+            <g transform="translate(530, 68)">
+              <text x="34" y="-8" text-anchor="middle" font-size="13" class="svg-muted svg-mono">row 1</text>
+              <rect x="4" y="0" width="60" height="54" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />
+              <text x="34" y="35" text-anchor="middle" font-size="22" font-weight="700" fill="var(--accent-text)" class="svg-mono">2</text>
+
+              <text x="106" y="-8" text-anchor="middle" font-size="13" class="svg-muted svg-mono">row 2</text>
+              <rect x="76" y="0" width="60" height="54" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />
+              <text x="106" y="35" text-anchor="middle" font-size="22" font-weight="700" fill="var(--accent-text)" class="svg-mono">4</text>
+
+              <text x="178" y="-8" text-anchor="middle" font-size="13" class="svg-muted svg-mono">row 3</text>
+              <rect x="148" y="0" width="60" height="54" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />
+              <text x="178" y="35" text-anchor="middle" font-size="22" font-weight="700" fill="var(--accent-text)" class="svg-mono">1</text>
+
+              <text x="250" y="-8" text-anchor="middle" font-size="13" class="svg-muted svg-mono">row 4</text>
+              <rect x="220" y="0" width="60" height="54" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />
+              <text x="250" y="35" text-anchor="middle" font-size="22" font-weight="700" fill="var(--accent-text)" class="svg-mono">3</text>
+
+              <text x="142" y="84" text-anchor="middle" font-size="13" class="svg-muted">列号 1~4 不重不漏，所有合法解必是 1~4 的全排列</text>
+            </g>
+          </svg>
+        </div>
+
+        <div class="scale-bars">
+          <div class="toolbar" style="margin-bottom: 0.25rem;">
+            <strong style="font-size: 0.925rem;">解空间与试探次数对比</strong>
+            <div class="btn-group">
+              <button class="btn active" data-scale-n="4">N = 4</button>
+              <button class="btn" data-scale-n="8">N = 8</button>
+            </div>
+          </div>
+          <div id="scale-bars-body"></div>
+        </div>
+
+        <figcaption>
+          <i data-lucide="layers" width="16" height="16"></i>
+          <span>把二维格点压成一维数组后，列号天然构成 1~N 的全排列；在 8 皇后里，仅排除同行同列就把候选从 44 亿降到 4 万。</span>
+        </figcaption>
+      </figure>
+
+      <details class="note-fold">
+        <summary>
+          <i data-lucide="repeat" width="16" height="16"></i>
+          <span>复习递归生成全排列的思路</span>
+          <i data-lucide="chevron-down" width="16" height="16" class="chevron"></i>
+        </summary>
+        <div class="fold-body">
+          <p>要枚举 N 个元素的全排列，规模满足 <code>N! = N × (N - 1)!</code>。以 3 个字母 A、B、C 为例，只需要依次固定开头元素，把剩下的交给递归：</p>
+          <p><code>perm(ABC) = A + perm(BC) ∪ B + perm(AC) ∪ C + perm(AB)</code></p>
+        </div>
+      </details>
+    </section>
+
+    <!-- Section 3 -->
+    <section class="block" id="sec-tree">
+      <h2><span class="sec-num">3</span>在排列树上剪枝与回溯</h2>
+      <p class="bridge-text">如果先造出全部 N! 个排列再逐个验算，大量明显冲突的开头也会被白白展开。边填边查冲突，一碰壁就剪掉整棵子树，退回上一层换数，这就是回溯。</p>
+
+      <figure class="card">
+        <div class="toolbar">
+          <div class="btn-group">
+            <button class="btn" id="btn-tree-prev"><i data-lucide="step-back" width="15" height="15"></i>上一步</button>
+            <button class="btn primary" id="btn-tree-next"><i data-lucide="step-forward" width="15" height="15"></i>下一步</button>
+            <button class="btn" id="btn-tree-play"><i data-lucide="play" width="15" height="15"></i>自动播放</button>
+            <button class="btn" id="btn-tree-reset"><i data-lucide="rotate-ccw" width="15" height="15"></i>重置</button>
+          </div>
+          <div class="status-row" id="tree-badge-wrap"></div>
+        </div>
+
+        <div class="svg-box">
+          <svg id="perm-tree-svg" viewBox="0 0 920 390" role="img" aria-label="4皇后排列树剪枝回溯推演图"></svg>
+        </div>
+
+        <div class="tree-sync-panel">
+          <div class="mini-board" id="tree-mini-board" aria-label="同步迷你棋盘"></div>
+          <div class="sync-details">
+            <div class="arr-strip" id="tree-arr-strip"></div>
+            <div id="tree-step-desc" style="font-size: 0.925rem; font-weight: 500;"></div>
+            <div class="step-slider-wrap">
+              <span>进度</span>
+              <input type="range" id="tree-slider" min="0" max="18" value="0" aria-label="推演步骤滑块" />
+              <span id="tree-step-count" style="font-family: var(--font-mono);">0 / 18</span>
+            </div>
+          </div>
+        </div>
+
+        <figcaption>
+          <i data-lucide="scissors" width="16" height="16"></i>
+          <span>点击树上任意节点或使用步进按钮推演。红色叉号表示当场发现斜线冲突并剪枝，虚线箭头表示该层无路可走后回溯到父节点。</span>
+        </figcaption>
+      </figure>
+    </section>
+
+    <!-- Section 4 -->
+    <section class="block" id="sec-formula">
+      <h2><span class="sec-num">4</span>用公式替代肉眼判断</h2>
+      <p class="bridge-text">代码不能靠眼睛瞄斜线。设两个皇后的坐标分别为 (i, X<sub>i</sub>) 与 (j, X<sub>j</sub>)，只需要三条代数等式就能立刻算出它们是否在同一条攻击线上。</p>
+
+      <figure class="card">
+        <div class="toolbar">
+          <div class="btn-group" id="inv-mode-btns">
+            <button class="btn active" data-inv="all">全部冲突</button>
+            <button class="btn" data-inv="main">主对角线 (i - X)</button>
+            <button class="btn" data-inv="anti">副对角线 (i + X)</button>
+            <button class="btn" data-inv="col">同列 (X)</button>
+          </div>
+          <div class="status-row">
+            <span class="metric-chip ok" id="inv-ref-label">参考皇后：(2, 3)</span>
+          </div>
+        </div>
+
+        <div class="inv-board-wrap">
+          <div class="inv-grid" id="inv-grid" aria-label="坐标不变量交互网格"></div>
+          <div class="formula-cards" id="formula-cards">
+            <div class="f-card" data-f="col">
+              <span>同列冲突</span>
+              <code>X<sub>i</sub> == X<sub>j</sub></code>
+            </div>
+            <div class="f-card" data-f="main">
+              <span>主对角线（行减列相等）</span>
+              <code>i - X<sub>i</sub> == j - X<sub>j</sub></code>
+            </div>
+            <div class="f-card" data-f="anti">
+              <span>副对角线（行加列相等）</span>
+              <code>i + X<sub>i</sub> == j + X<sub>j</sub></code>
+            </div>
+            <div class="f-card" style="background: var(--accent-soft); color: var(--accent-text);">
+              <span>两斜线合并写法</span>
+              <code>|i - j| == |X<sub>i</sub> - X<sub>j</sub>|</code>
+            </div>
+          </div>
+        </div>
+
+        <figcaption>
+          <i data-lucide="compass" width="16" height="16"></i>
+          <span>点击网格中任意位置移动参考皇后，并切换顶部视图观察格内数值：同一条斜线上的格子，行减列或行加列始终相等。每次放置需检查已放的 row 个皇后，最坏复杂度为 O(N)。</span>
+        </figcaption>
+      </figure>
+    </section>
+
+    <!-- Section 5 -->
+    <section class="block" id="sec-code">
+      <h2><span class="sec-num">5</span>回溯代码框架与三要素</h2>
+      <p class="bridge-text">把“尝试摆下、递归填下一行、走不通就撤回”放进同一个布尔递归函数里，下面这四个空位决定了回溯能否正确进退。</p>
+
+      <figure class="card">
+        <div class="toolbar">
+          <div class="btn-group">
+            <button class="btn primary" id="btn-check-slots"><i data-lucide="check" width="15" height="15"></i>检查填空</button>
+            <button class="btn" id="btn-reset-slots"><i data-lucide="rotate-ccw" width="15" height="15"></i>重置填空</button>
+          </div>
+          <div class="status-row" id="slot-feedback"></div>
+        </div>
+
+        <pre class="code-block"><code class="language-javascript" id="quiz-code">function solveNQueens(row) {
+  if (__SLOT_0__) {
+    return true;
+  }
+  for (let col = 0; col &lt; N; col++) {
+    if (isSafe(row, col)) {
+      placeQueen(row, col);
+      if (__SLOT_1__) {
+        return true;
+      }
+      __SLOT_2__;
+    }
+  }
+  return __SLOT_3__;
+}</code></pre>
+
+        <figcaption>
+          <i data-lucide="terminal" width="16" height="16"></i>
+          <span>依次选出终止条件、递归推进、回溯撤回和循环兜底返回值，然后点击检查填空验证思路。</span>
+        </figcaption>
+      </figure>
+
+      <details class="note-fold">
+        <summary>
+          <i data-lucide="file-code-2" width="16" height="16"></i>
+          <span>查看完整参考代码与逐行说明</span>
+          <i data-lucide="chevron-down" width="16" height="16" class="chevron"></i>
+        </summary>
+        <div class="fold-body">
+          <p><strong>4 处填空答案：</strong><code>row &gt;= N</code>、<code>solveNQueens(row + 1)</code>、<code>removeQueen(row, col)</code>、<code>false</code>。</p>
+          <p>当 <code>for</code> 循环试完所有列都没返回 <code>true</code>，说明前面行的摆法走进了死胡同，函数末尾必须返回 <code>false</code>，上一层收到 <code>false</code> 后才会执行 <code>removeQueen</code> 并尝试下一列。</p>
+          <pre class="code-block"><code class="language-javascript" id="full-ref-code">const N = 4;
+const cols = new Array(N).fill(-1);
+
+function isSafe(row, col) {
+  for (let i = 0; i &lt; row; i++) {
+    if (cols[i] === col || Math.abs(row - i) === Math.abs(col - cols[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function solveNQueens(row) {
+  if (row &gt;= N) return true;
+  for (let col = 0; col &lt; N; col++) {
+    if (isSafe(row, col)) {
+      cols[row] = col;
+      if (solveNQueens(row + 1)) return true;
+      cols[row] = -1; // 回溯：撤回当前选择
+    }
+  }
+  return false;
+}</code></pre>
+        </div>
+      </details>
+
+      <div class="tri-grid">
+        <div class="tri-card">
+          <div class="tri-head"><i data-lucide="list-checks" width="16" height="16"></i>1. 备选项 (Choice)</div>
+          <p>在当前第 row 行里，枚举 0 到 N-1 所有还没试过的列号。</p>
+        </div>
+        <div class="tri-card">
+          <div class="tri-head"><i data-lucide="shield-alert" width="16" height="16"></i>2. 约束 (Constraint)</div>
+          <p>新放的皇后不能和前面 0 到 row-1 行的任一皇后同列或同斜线。</p>
+        </div>
+        <div class="tri-card">
+          <div class="tri-head"><i data-lucide="flag" width="16" height="16"></i>3. 目标 (Goal)</div>
+          <p>行号推进到 row &gt;= N，代表全部 N 个皇后已合法摆满，返回 true。</p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      /* ---------------- Helpers ---------------- */
+      const CROWN_SVG = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"/><path d="M5 21h14"/></svg>`;
+      const MINI_CROWN = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"/><path d="M5 21h14"/></svg>`;
+
+      /* ---------------- 1. Interactive 4x4 Chessboard ---------------- */
+      const boardEl = document.getElementById("interactive-board");
+      const boardStatusEl = document.getElementById("board-status");
+      let queens = []; // array of {r, c} (0-based)
+
+      function isAttacking(q1, q2) {
+        if (q1.r === q2.r && q1.c === q2.c) return false;
+        return q1.r === q2.r || q1.c === q2.c || Math.abs(q1.r - q2.r) === Math.abs(q1.c - q2.c);
+      }
+
+      function renderInteractiveBoard() {
+        boardEl.innerHTML = "";
+        // Top-left empty corner
+        const corner = document.createElement("div");
+        boardEl.appendChild(corner);
+        for (let c = 0; c < 4; c++) {
+          const lbl = document.createElement("div");
+          lbl.className = "axis-label";
+          lbl.textContent = "列" + (c + 1);
+          boardEl.appendChild(lbl);
+        }
+
+        let safeEmpty = 0;
+        let hasConflict = false;
+
+        for (let r = 0; r < 4; r++) {
+          const rLbl = document.createElement("div");
+          rLbl.className = "axis-label";
+          rLbl.textContent = "行" + (r + 1);
+          boardEl.appendChild(rLbl);
+
+          for (let c = 0; c < 4; c++) {
+            const btn = document.createElement("button");
+            const isDark = (r + c) % 2 === 1;
+            const hasQ = queens.some(q => q.r === r && q.c === c);
+            const attackedByOther = queens.some(q => (q.r !== r || q.c !== c) && isAttacking(q, { r, c }));
+
+            btn.className = "chess-cell" + (isDark ? " dark-sq" : "");
+            if (hasQ) {
+              if (attackedByOther) {
+                btn.classList.add("queen-bad");
+                hasConflict = true;
+              } else {
+                btn.classList.add("queen-ok");
+              }
+              btn.innerHTML = CROWN_SVG + `<span class="cell-coord">(${r + 1},${c + 1})</span>`;
+            } else {
+              if (attackedByOther) {
+                btn.classList.add("attacked");
+                btn.innerHTML = `<span class="attack-mark">×</span><span class="cell-coord">(${r + 1},${c + 1})</span>`;
+              } else {
+                safeEmpty++;
+                btn.innerHTML = `<span class="cell-coord">(${r + 1},${c + 1})</span>`;
+              }
+            }
+
+            btn.setAttribute("aria-label", `第${r + 1}行第${c + 1}列${hasQ ? "已有皇后" : ""}`);
+            btn.addEventListener("click", () => {
+              const idx = queens.findIndex(q => q.r === r && q.c === c);
+              if (idx >= 0) queens.splice(idx, 1);
+              else queens.push({ r, c });
+              renderInteractiveBoard();
+            });
+            boardEl.appendChild(btn);
+          }
+        }
+
+        const count = queens.length;
+        let stateHtml = `<span class="metric-chip">已摆 ${count} / 4</span>`;
+        stateHtml += `<span class="metric-chip">剩余安全格 ${safeEmpty}</span>`;
+        if (hasConflict) {
+          stateHtml += `<span class="metric-chip bad">存在互相攻击的皇后</span>`;
+        } else if (count === 4) {
+          stateHtml += `<span class="metric-chip ok">4 个皇后互不冲突</span>`;
+        } else if (count > 0 && safeEmpty === 0) {
+          stateHtml += `<span class="metric-chip warn">棋盘已无安全空位</span>`;
+        }
+        boardStatusEl.innerHTML = stateHtml;
+      }
+
+      document.getElementById("btn-board-clear").addEventListener("click", () => {
+        queens = [];
+        renderInteractiveBoard();
+      });
+      document.getElementById("btn-board-dead").addEventListener("click", () => {
+        queens = [{ r: 0, c: 0 }, { r: 1, c: 3 }, { r: 2, c: 1 }];
+        renderInteractiveBoard();
+      });
+      document.getElementById("btn-board-sol").addEventListener("click", () => {
+        queens = [{ r: 0, c: 1 }, { r: 1, c: 3 }, { r: 2, c: 0 }, { r: 3, c: 2 }];
+        renderInteractiveBoard();
+      });
+      renderInteractiveBoard();
+
+      /* ---------------- 2. Matrix SVG & Scale Comparison ---------------- */
+      const mapMatrixG = document.getElementById("map-matrix");
+      const solCols = [1, 3, 0, 2]; // 0-based for [2,4,1,3]
+      for (let r = 0; r < 4; r++) {
+        for (let c = 0; c < 4; c++) {
+          const isQ = solCols[r] === c;
+          const x = c * 44;
+          const y = r * 36;
+          const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+          rect.setAttribute("x", x);
+          rect.setAttribute("y", y);
+          rect.setAttribute("width", 40);
+          rect.setAttribute("height", 32);
+          rect.setAttribute("rx", 5);
+          rect.setAttribute("fill", isQ ? "var(--accent-soft)" : "var(--surface-alt)");
+          if (isQ) {
+            rect.setAttribute("stroke", "var(--accent)");
+            rect.setAttribute("stroke-width", "1.4");
+          }
+          mapMatrixG.appendChild(rect);
+
+          const txt = document.createElementNS("http://www.w3.org/2000/svg", "text");
+          txt.setAttribute("x", x + 20);
+          txt.setAttribute("y", y + 21);
+          txt.setAttribute("text-anchor", "middle");
+          txt.setAttribute("font-size", "14");
+          txt.setAttribute("font-family", "var(--font-mono)");
+          txt.setAttribute("font-weight", isQ ? "700" : "400");
+          txt.setAttribute("fill", isQ ? "var(--accent-text)" : "var(--text-faint)");
+          txt.textContent = isQ ? "1" : "0";
+          mapMatrixG.appendChild(txt);
+        }
+      }
+
+      const scaleData = {
+        4: [
+          { label: "格子组合 C(16, 4)", val: "1,820", pct: 100, color: "var(--text-faint)" },
+          { label: "全排列穷举 4!", val: "24", pct: 28, color: "var(--warn)" },
+          { label: "剪枝找首解", val: "15 次试探", pct: 18, color: "var(--accent)" }
+        ],
+        8: [
+          { label: "格子组合 C(64, 8)", val: "4,426,165,368", pct: 100, color: "var(--text-faint)" },
+          { label: "全排列穷举 8!", val: "40,320", pct: 32, color: "var(--warn)" },
+          { label: "剪枝找首解", val: "336 次试探", pct: 11, color: "var(--accent)" }
+        ]
+      };
+
+      const scaleBody = document.getElementById("scale-bars-body");
+      function renderScaleBars(n) {
+        const rows = scaleData[n];
+        scaleBody.innerHTML = rows.map(item => `
+          <div class="bar-row">
+            <span style="color: var(--text-muted);">${item.label}</span>
+            <div class="bar-track"><div class="bar-fill" style="width:${item.pct}%; background:${item.color};"></div></div>
+            <span class="bar-val">${item.val}</span>
+          </div>
+        `).join("");
+      }
+      document.querySelectorAll("[data-scale-n]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("[data-scale-n]").forEach(b => b.classList.remove("active"));
+          btn.classList.add("active");
+          renderScaleBars(Number(btn.dataset.scaleN));
+        });
+      });
+      renderScaleBars(4);
+
+      /* ---------------- 3. Interactive Permutation Tree ---------------- */
+      const treeNodes = [
+        { id: "root", x: 500, y: 34, label: "[]", parent: null, status: "ok", note: "" },
+        { id: "n1", x: 265, y: 104, label: "1", parent: "root", status: "ok", note: "" },
+        { id: "n2", x: 660, y: 104, label: "2", parent: "root", status: "ok", note: "" },
+        { id: "n3", x: 800, y: 104, label: "3", parent: "root", status: "stub", note: "" },
+        { id: "n4", x: 870, y: 104, label: "4", parent: "root", status: "stub", note: "" },
+
+        { id: "n1_2", x: 105, y: 186, label: "2", parent: "n1", status: "prune", note: "斜线冲突" },
+        { id: "n1_3", x: 225, y: 186, label: "3", parent: "n1", status: "ok", note: "" },
+        { id: "n1_4", x: 385, y: 186, label: "4", parent: "n1", status: "ok", note: "" },
+
+        { id: "n1_3_2", x: 175, y: 274, label: "2", parent: "n1_3", status: "prune", note: "斜线冲突" },
+        { id: "n1_3_4", x: 265, y: 274, label: "4", parent: "n1_3", status: "prune", note: "斜线冲突" },
+
+        { id: "n1_4_2", x: 360, y: 274, label: "2", parent: "n1_4", status: "ok", note: "" },
+        { id: "n1_4_3", x: 455, y: 274, label: "3", parent: "n1_4", status: "prune", note: "斜线冲突" },
+        { id: "n1_4_2_3", x: 360, y: 352, label: "3", parent: "n1_4_2", status: "prune", note: "斜线冲突" },
+
+        { id: "n2_1", x: 545, y: 186, label: "1", parent: "n2", status: "prune", note: "斜线冲突" },
+        { id: "n2_3", x: 640, y: 186, label: "3", parent: "n2", status: "prune", note: "斜线冲突" },
+        { id: "n2_4", x: 735, y: 186, label: "4", parent: "n2", status: "ok", note: "" },
+        { id: "n2_4_1", x: 735, y: 274, label: "1", parent: "n2_4", status: "ok", note: "" },
+        { id: "n2_4_1_3", x: 735, y: 352, label: "3", parent: "n2_4_1", status: "sol", note: "找到解" }
+      ];
+
+      const treeSteps = [
+        { active: "root", path: ["root"], arr: [], kind: "ok", desc: "从空棋盘出发，准备为第 1 行挑选列号。", conflictIdx: -1 },
+        { active: "n1", path: ["root", "n1"], arr: [1], kind: "ok", desc: "第 1 行试填第 1 列，目前无冲突，继续往下。", conflictIdx: -1 },
+        { active: "n1_2", path: ["root", "n1", "n1_2"], arr: [1, 2], kind: "prune", desc: "第 2 行试填第 2 列：与 (1,1) 在同一主对角线，立即剪枝跳过后续排列。", conflictIdx: 1 },
+        { active: "n1_3", path: ["root", "n1", "n1_3"], arr: [1, 3], kind: "ok", desc: "第 2 行改试第 3 列：安全，继续往下填第 3 行。", conflictIdx: -1 },
+        { active: "n1_3_2", path: ["root", "n1", "n1_3", "n1_3_2"], arr: [1, 3, 2], kind: "prune", desc: "第 3 行试填第 2 列：与 (2,3) 副对角线冲突，剪枝。", conflictIdx: 2 },
+        { active: "n1_3_4", path: ["root", "n1", "n1_3", "n1_3_4"], arr: [1, 3, 4], kind: "prune", desc: "第 3 行试填第 4 列：与 (2,3) 主对角线冲突，剪枝。", conflictIdx: 2 },
+        { active: "n1", path: ["root", "n1"], arr: [1], kind: "back", desc: "节点 3 下的所有候选全被剪掉，回溯撤回 3，回到第 1 行的 1。", conflictIdx: -1, backFrom: "n1_3", backTo: "n1" },
+        { active: "n1_4", path: ["root", "n1", "n1_4"], arr: [1, 4], kind: "ok", desc: "第 2 行改试第 4 列：安全，继续向下展开。", conflictIdx: -1 },
+        { active: "n1_4_2", path: ["root", "n1", "n1_4", "n1_4_2"], arr: [1, 4, 2], kind: "ok", desc: "第 3 行试填第 2 列：与前两行都无冲突，进入最后一行。", conflictIdx: -1 },
+        { active: "n1_4_2_3", path: ["root", "n1", "n1_4", "n1_4_2", "n1_4_2_3"], arr: [1, 4, 2, 3], kind: "prune", desc: "第 4 行只剩第 3 列：与 (3,2) 斜线冲突，剪枝。", conflictIdx: 3 },
+        { active: "n1_4", path: ["root", "n1", "n1_4"], arr: [1, 4], kind: "back", desc: "第 4 行走不通，回溯撤回 2，回到 [1, 4]。", conflictIdx: -1, backFrom: "n1_4_2", backTo: "n1_4" },
+        { active: "n1_4_3", path: ["root", "n1", "n1_4", "n1_4_3"], arr: [1, 4, 3], kind: "prune", desc: "第 3 行改试第 3 列：与 (2,4) 副对角线冲突，剪枝。", conflictIdx: 2 },
+        { active: "root", path: ["root"], arr: [], kind: "back", desc: "第 1 行摆 1 的整棵子树全部无解，一路回溯回根节点。", conflictIdx: -1, backFrom: "n1", backTo: "root" },
+        { active: "n2", path: ["root", "n2"], arr: [2], kind: "ok", desc: "第 1 行改试第 2 列，开启新的搜索分支。", conflictIdx: -1 },
+        { active: "n2_1", path: ["root", "n2", "n2_1"], arr: [2, 1], kind: "prune", desc: "第 2 行试填第 1 列：与 (1,2) 副对角线冲突，剪枝。", conflictIdx: 1 },
+        { active: "n2_3", path: ["root", "n2", "n2_3"], arr: [2, 3], kind: "prune", desc: "第 2 行试填第 3 列：与 (1,2) 主对角线冲突，剪枝。", conflictIdx: 1 },
+        { active: "n2_4", path: ["root", "n2", "n2_4"], arr: [2, 4], kind: "ok", desc: "第 2 行改试第 4 列：安全，继续往下。", conflictIdx: -1 },
+        { active: "n2_4_1", path: ["root", "n2", "n2_4", "n2_4_1"], arr: [2, 4, 1], kind: "ok", desc: "第 3 行试填第 1 列：安全，只剩最后一行。", conflictIdx: -1 },
+        { active: "n2_4_1_3", path: ["root", "n2", "n2_4", "n2_4_1", "n2_4_1_3"], arr: [2, 4, 1, 3], kind: "sol", desc: "第 4 行填入第 3 列，四个皇后互不冲突，得到一组解 [2, 4, 1, 3]。", conflictIdx: -1 }
+      ];
+
+      const nodeStepJump = {};
+      treeSteps.forEach((st, idx) => {
+        if (nodeStepJump[st.active] === undefined) nodeStepJump[st.active] = idx;
+      });
+
+      const treeSvg = document.getElementById("perm-tree-svg");
+      const miniBoardEl = document.getElementById("tree-mini-board");
+      const arrStripEl = document.getElementById("tree-arr-strip");
+      const stepDescEl = document.getElementById("tree-step-desc");
+      const stepCountEl = document.getElementById("tree-step-count");
+      const treeBadgeWrap = document.getElementById("tree-badge-wrap");
+      const treeSlider = document.getElementById("tree-slider");
+      const btnPlay = document.getElementById("btn-tree-play");
+
+      let currentStep = 0;
+      let playTimer = null;
+
+      function stopAutoPlay() {
+        if (playTimer) {
+          clearInterval(playTimer);
+          playTimer = null;
+          btnPlay.innerHTML = `<i data-lucide="play" width="15" height="15"></i>自动播放`;
+          if (window.lucide) lucide.createIcons();
+        }
+      }
+
+      function renderTreeStep(stepIdx) {
+        currentStep = stepIdx;
+        const st = treeSteps[stepIdx];
+        const visitedSet = new Set();
+        for (let i = 0; i <= stepIdx; i++) {
+          treeSteps[i].path.forEach(id => visitedSet.add(id));
+        }
+
+        // Build SVG
+        const nodeMap = Object.fromEntries(treeNodes.map(n => [n.id, n]));
+        let svgHtml = "";
+
+        // Depth labels
+        const depths = [
+          { y: 104, text: "第1行" },
+          { y: 186, text: "第2行" },
+          { y: 274, text: "第3行" },
+          { y: 352, text: "第4行" }
+        ];
+        depths.forEach(d => {
+          svgHtml += `<text x="12" y="${d.y + 5}" font-size="13" font-weight="600" class="svg-muted">${d.text}</text>`;
+          svgHtml += `<line x1="62" y1="${d.y}" x2="900" y2="${d.y}" stroke="var(--border)" stroke-width="1" stroke-dasharray="3 4" opacity="0.55" />`;
+        });
+
+        // Edges
+        treeNodes.forEach(n => {
+          if (!n.parent) return;
+          const p = nodeMap[n.parent];
+          const inPath = st.path.includes(n.id) && st.path.includes(p.id);
+          const isVisited = visitedSet.has(n.id);
+          let stroke = "var(--border)";
+          let sw = "1.6";
+          let dash = n.status === "stub" ? "4 4" : "";
+
+          if (inPath) {
+            stroke = st.kind === "prune" && st.active === n.id ? "var(--danger)" : "var(--accent)";
+            sw = "2.8";
+          } else if (isVisited) {
+            stroke = "var(--text-faint)";
+            sw = "1.8";
+          }
+          svgHtml += `<line x1="${p.x}" y1="${p.y}" x2="${n.x}" y2="${n.y}" stroke="${stroke}" stroke-width="${sw}" ${dash ? `stroke-dasharray="${dash}"` : ""} />`;
+        });
+
+        // Backtrack dashed curved indicator
+        if (st.kind === "back" && st.backFrom && st.backTo) {
+          const f = nodeMap[st.backFrom];
+          const t = nodeMap[st.backTo];
+          const mx = (f.x + t.x) / 2 + 28;
+          const my = (f.y + t.y) / 2;
+          svgHtml += `<path d="M ${f.x + 14} ${f.y - 12} Q ${mx} ${my} ${t.x + 18} ${t.y + 10}" fill="none" stroke="var(--warn)" stroke-width="2.2" stroke-dasharray="5 3" />`;
+        }
+
+        // Nodes
+        treeNodes.forEach(n => {
+          const isActive = st.active === n.id;
+          const inPath = st.path.includes(n.id);
+          const isVisited = visitedSet.has(n.id);
+
+          let fill = "var(--surface)";
+          let stroke = "var(--border)";
+          let textColor = "var(--text-muted)";
+
+          if (n.status === "stub") {
+            fill = "var(--surface-alt)";
+            stroke = "var(--border)";
+            textColor = "var(--text-faint)";
+          } else if (isActive) {
+            if (st.kind === "prune") {
+              fill = "var(--danger)";
+              stroke = "var(--danger)";
+              textColor = "#ffffff";
+            } else if (st.kind === "back") {
+              fill = "var(--warn-soft)";
+              stroke = "var(--warn)";
+              textColor = "var(--warn-text)";
+            } else {
+              fill = "var(--accent)";
+              stroke = "var(--accent)";
+              textColor = "#ffffff";
+            }
+          } else if (inPath) {
+            fill = "var(--accent-soft)";
+            stroke = "var(--accent)";
+            textColor = "var(--accent-text)";
+          } else if (isVisited) {
+            if (n.status === "prune") {
+              fill = "var(--danger-soft)";
+              stroke = "var(--danger)";
+              textColor = "var(--danger-text)";
+            } else {
+              fill = "var(--surface-alt)";
+              stroke = "var(--text-faint)";
+              textColor = "var(--text)";
+            }
+          }
+
+          const r = n.id === "root" ? 21 : 18;
+          const clickable = nodeStepJump[n.id] !== undefined;
+          svgHtml += `<g class="${clickable ? "svg-node" : ""}" ${clickable ? `data-node-id="${n.id}"` : ""}>`;
+          svgHtml += `<circle cx="${n.x}" cy="${n.y}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${isActive ? 2.5 : 1.6}" ${n.status === "stub" ? 'stroke-dasharray="3 3"' : ""} />`;
+          svgHtml += `<text x="${n.x}" y="${n.y + 5}" text-anchor="middle" font-size="14" font-weight="700" fill="${textColor}" class="svg-mono">${n.label}</text>`;
+
+          if (isVisited && n.status === "prune") {
+            svgHtml += `<text x="${n.x}" y="${n.y + 34}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--danger)">× ${n.note}</text>`;
+          } else if (isVisited && n.status === "sol") {
+            svgHtml += `<text x="${n.x}" y="${n.y + 34}" text-anchor="middle" font-size="13" font-weight="700" fill="var(--accent)">解 [2,4,1,3]</text>`;
+          } else if (n.status === "stub") {
+            svgHtml += `<text x="${n.x}" y="${n.y + 32}" text-anchor="middle" font-size="13" class="svg-muted">未展开</text>`;
+          }
+          svgHtml += `</g>`;
+        });
+
+        treeSvg.innerHTML = svgHtml;
+        treeSvg.querySelectorAll("[data-node-id]").forEach(g => {
+          g.addEventListener("click", () => {
+            stopAutoPlay();
+            const target = nodeStepJump[g.dataset.nodeId];
+            if (target !== undefined) renderTreeStep(target);
+          });
+        });
+
+        // Mini board sync
+        miniBoardEl.innerHTML = "";
+        for (let r = 0; r < 4; r++) {
+          const placedCol = st.arr[r] ? st.arr[r] - 1 : -1;
+          for (let c = 0; c < 4; c++) {
+            const cell = document.createElement("div");
+            cell.className = "mini-cell" + ((r + c) % 2 === 1 ? " dark-sq" : "");
+            if (placedCol === c) {
+              cell.classList.add("has-q");
+              if (st.kind === "prune" && r === st.conflictIdx) cell.classList.add("conflict");
+              if (st.kind === "sol") cell.classList.add("win");
+              cell.innerHTML = MINI_CROWN;
+            }
+            miniBoardEl.appendChild(cell);
+          }
+        }
+
+        // Array strip
+        const used = new Set(st.arr);
+        const remaining = [1, 2, 3, 4].filter(v => !used.has(v));
+        let stripHtml = `<span style="font-size:0.82rem;color:var(--text-muted);">数组状态</span>`;
+        for (let i = 0; i < 4; i++) {
+          const val = st.arr[i] !== undefined ? st.arr[i] : "-";
+          const isCur = i === st.arr.length - 1;
+          const cls = isCur ? (st.kind === "prune" ? "bad-slot" : "active-slot") : "";
+          stripHtml += `<div class="arr-slot ${cls}"><small>行${i + 1}</small><span>${val}</span></div>`;
+        }
+        stripHtml += `<span style="font-size:0.82rem;color:var(--text-muted);margin-left:0.35rem;">备选 [${remaining.join(", ") || "空"}]</span>`;
+        arrStripEl.innerHTML = stripHtml;
+
+        stepDescEl.textContent = st.desc;
+        stepCountEl.textContent = `${stepIdx} / ${treeSteps.length - 1}`;
+        treeSlider.value = stepIdx;
+
+        // Top badge
+        let badge = "";
+        if (st.kind === "prune") badge = `<span class="metric-chip bad">冲突剪枝</span>`;
+        else if (st.kind === "back") badge = `<span class="metric-chip warn">触发回溯</span>`;
+        else if (st.kind === "sol") badge = `<span class="metric-chip ok">找到合法解</span>`;
+        else badge = `<span class="metric-chip ok">向下试探</span>`;
+        treeBadgeWrap.innerHTML = badge;
+
+        document.getElementById("btn-tree-prev").disabled = stepIdx === 0;
+        document.getElementById("btn-tree-next").disabled = stepIdx === treeSteps.length - 1;
+      }
+
+      document.getElementById("btn-tree-prev").addEventListener("click", () => {
+        stopAutoPlay();
+        if (currentStep > 0) renderTreeStep(currentStep - 1);
+      });
+      document.getElementById("btn-tree-next").addEventListener("click", () => {
+        stopAutoPlay();
+        if (currentStep < treeSteps.length - 1) renderTreeStep(currentStep + 1);
+      });
+      document.getElementById("btn-tree-reset").addEventListener("click", () => {
+        stopAutoPlay();
+        renderTreeStep(0);
+      });
+      treeSlider.addEventListener("input", e => {
+        stopAutoPlay();
+        renderTreeStep(Number(e.target.value));
+      });
+      btnPlay.addEventListener("click", () => {
+        if (playTimer) {
+          stopAutoPlay();
+          return;
+        }
+        if (currentStep >= treeSteps.length - 1) renderTreeStep(0);
+        btnPlay.innerHTML = `<i data-lucide="pause" width="15" height="15"></i>暂停`;
+        if (window.lucide) lucide.createIcons();
+        playTimer = setInterval(() => {
+          if (currentStep < treeSteps.length - 1) {
+            renderTreeStep(currentStep + 1);
+          } else {
+            stopAutoPlay();
+          }
+        }, 1250);
+      });
+      renderTreeStep(0);
+
+      /* ---------------- 4. Invariant Formula Explorer ---------------- */
+      const invGridEl = document.getElementById("inv-grid");
+      const invRefLabel = document.getElementById("inv-ref-label");
+      const formulaCards = document.querySelectorAll("#formula-cards .f-card[data-f]");
+      let refPos = { r: 2, c: 3 }; // 1-based (2,3)
+      let invMode = "all";
+
+      function renderInvGrid() {
+        invGridEl.innerHTML = "";
+        invRefLabel.textContent = `参考皇后：(${refPos.r}, ${refPos.c})`;
+
+        formulaCards.forEach(card => {
+          const f = card.dataset.f;
+          const active = invMode === "all" || invMode === f;
+          card.classList.toggle("active-f", active);
+        });
+
+        for (let r = 1; r <= 4; r++) {
+          for (let c = 1; c <= 4; c++) {
+            const btn = document.createElement("button");
+            const isRef = r === refPos.r && c === refPos.c;
+            const sameCol = c === refPos.c;
+            const sameMain = r - c === refPos.r - refPos.c;
+            const sameAnti = r + c === refPos.r + refPos.c;
+
+            let hit = false;
+            if (!isRef) {
+              if (invMode === "all") hit = sameCol || sameMain || sameAnti;
+              else if (invMode === "col") hit = sameCol;
+              else if (invMode === "main") hit = sameMain;
+              else if (invMode === "anti") hit = sameAnti;
+            }
+
+            btn.className = "inv-cell" + ((r + c) % 2 === 1 ? " dark-sq" : "");
+            if (isRef) btn.classList.add("ref-cell");
+            else if (hit) btn.classList.add("hit-cell");
+
+            let valText = `(${r},${c})`;
+            if (invMode === "main") valText = `i-X=${r - c}`;
+            else if (invMode === "anti") valText = `i+X=${r + c}`;
+            else if (invMode === "col") valText = `X=${c}`;
+
+            btn.innerHTML = isRef
+              ? `<span class="coord">皇后</span><span class="val">${valText}</span>`
+              : `<span class="coord">(${r},${c})</span><span class="val">${invMode === "all" ? (hit ? "冲突" : "安全") : valText}</span>`;
+
+            btn.addEventListener("click", () => {
+              refPos = { r, c };
+              renderInvGrid();
+            });
+            invGridEl.appendChild(btn);
+          }
+        }
+      }
+
+      document.querySelectorAll("#inv-mode-btns [data-inv]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("#inv-mode-btns [data-inv]").forEach(b => b.classList.remove("active"));
+          btn.classList.add("active");
+          invMode = btn.dataset.inv;
+          renderInvGrid();
+        });
+      });
+      renderInvGrid();
+
+      /* ---------------- 5. Code Highlighting & Slot Quiz ---------------- */
+      const slotSpecs = [
+        {
+          token: "__SLOT_0__",
+          answer: "row >= N",
+          options: ["选择终止条件", "row >= N", "row === 0", "col >= N"]
+        },
+        {
+          token: "__SLOT_1__",
+          answer: "solveNQueens(row + 1)",
+          options: ["选择递归推进", "solveNQueens(row + 1)", "solveNQueens(row)", "isSafe(row + 1, col)"]
+        },
+        {
+          token: "__SLOT_2__",
+          answer: "removeQueen(row, col)",
+          options: ["选择回溯动作", "removeQueen(row, col)", "placeQueen(row, col)", "continue"]
+        },
+        {
+          token: "__SLOT_3__",
+          answer: "false",
+          options: ["选择兜底返回值", "false", "true", "null"]
+        }
+      ];
+
+      const quizCodeEl = document.getElementById("quiz-code");
+      const fullRefEl = document.getElementById("full-ref-code");
+      const slotFeedbackEl = document.getElementById("slot-feedback");
+
+      // Create select elements before highlighting
+      const selectEls = slotSpecs.map((spec, idx) => {
+        const sel = document.createElement("select");
+        sel.className = "code-slot";
+        sel.setAttribute("aria-label", `代码填空第 ${idx + 1} 处`);
+        spec.options.forEach((opt, oIdx) => {
+          const o = document.createElement("option");
+          o.value = oIdx === 0 ? "" : opt;
+          o.textContent = opt;
+          sel.appendChild(o);
+        });
+        sel.addEventListener("change", () => {
+          sel.classList.remove("slot-ok", "slot-bad");
+          slotFeedbackEl.innerHTML = "";
+        });
+        return sel;
+      });
+
+      // Highlight code blocks safely, then splice <select> nodes into placeholder tokens
+      if (window.hljs) {
+        hljs.highlightElement(quizCodeEl);
+        hljs.highlightElement(fullRefEl);
+      }
+
+      const walker = document.createTreeWalker(quizCodeEl, NodeFilter.SHOW_TEXT, null);
+      const textNodes = [];
+      let cur;
+      while ((cur = walker.nextNode())) {
+        if (/__SLOT_\d+__/.test(cur.nodeValue)) textNodes.push(cur);
+      }
+      textNodes.forEach(tNode => {
+        const parts = tNode.nodeValue.split(/(__SLOT_\d+__)/g);
+        const frag = document.createDocumentFragment();
+        parts.forEach(part => {
+          const m = part.match(/^__SLOT_(\d+)__$/);
+          if (m) {
+            frag.appendChild(selectEls[Number(m[1])]);
+          } else if (part) {
+            frag.appendChild(document.createTextNode(part));
+          }
+        });
+        tNode.parentNode.replaceChild(frag, tNode);
+      });
+
+      document.getElementById("btn-check-slots").addEventListener("click", () => {
+        let correct = 0;
+        let unanswered = 0;
+        selectEls.forEach((sel, idx) => {
+          sel.classList.remove("slot-ok", "slot-bad");
+          if (!sel.value) {
+            unanswered++;
+          } else if (sel.value === slotSpecs[idx].answer) {
+            sel.classList.add("slot-ok");
+            correct++;
+          } else {
+            sel.classList.add("slot-bad");
+          }
+        });
+
+        if (unanswered > 0) {
+          slotFeedbackEl.innerHTML = `<span class="metric-chip warn">还有 ${unanswered} 处未选</span>`;
+        } else if (correct === slotSpecs.length) {
+          slotFeedbackEl.innerHTML = `<span class="metric-chip ok">全部正确 (${correct}/4)</span>`;
+        } else {
+          slotFeedbackEl.innerHTML = `<span class="metric-chip bad">答对 ${correct}/4，标红处可再调整</span>`;
+        }
+      });
+
+      document.getElementById("btn-reset-slots").addEventListener("click", () => {
+        selectEls.forEach(sel => {
+          sel.selectedIndex = 0;
+          sel.classList.remove("slot-ok", "slot-bad");
+        });
+        slotFeedbackEl.innerHTML = "";
+      });
+
+      /* ---------------- Lucide Icons Init ---------------- */
+      if (window.lucide) {
+        lucide.createIcons();
+      }
+    })();
+  </script>
+</body>
+</html>

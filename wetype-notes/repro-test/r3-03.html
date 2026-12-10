@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>从误删事故到开源之路</title>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    :root {
+      --page-bg: #f7f7f5;
+      --surface: #ffffff;
+      --panel: #f1efe9;
+      --panel-2: #e8e5dc;
+      --text: #1f1e1b;
+      --muted: #6c685f;
+      --accent: #d96b38;
+      --accent-soft: rgba(217, 107, 56, 0.12);
+      --warn: #c85a32;
+      --warn-soft: rgba(200, 90, 50, 0.13);
+      --ok: #2f7a59;
+      --ok-soft: rgba(47, 122, 89, 0.12);
+      --border: rgba(31, 30, 27, 0.08);
+      --shadow: 0 2px 12px rgba(31, 30, 27, 0.04);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page-bg: #161614;
+        --surface: #1f1f1c;
+        --panel: #282723;
+        --panel-2: #32302b;
+        --text: #eceae4;
+        --muted: #9e9a90;
+        --accent: #e58555;
+        --accent-soft: rgba(229, 133, 85, 0.16);
+        --warn: #df7450;
+        --warn-soft: rgba(223, 116, 80, 0.16);
+        --ok: #5ab088;
+        --ok-soft: rgba(90, 176, 136, 0.16);
+        --border: rgba(236, 234, 228, 0.09);
+        --shadow: 0 2px 16px rgba(0, 0, 0, 0.25);
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: var(--page-bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      line-height: 1.7;
+      font-size: 15.5px;
+      -webkit-font-smoothing: antialiased;
+      padding: 36px 16px 72px;
+    }
+
+    .container {
+      max-width: 740px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    .hero {
+      padding: 12px 4px 8px;
+    }
+
+    .hero-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 4px 11px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+
+    h1 {
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.3;
+      margin-bottom: 8px;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 15px;
+    }
+
+    .module {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .module-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .module-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    h2 {
+      font-size: 18px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+    }
+
+    .prose {
+      color: var(--text);
+      font-size: 15.5px;
+    }
+
+    .callout {
+      background: var(--panel);
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      font-size: 14.5px;
+      color: var(--text);
+    }
+
+    .callout i {
+      color: var(--accent);
+      flex-shrink: 0;
+      margin-top: 4px;
+    }
+
+    .diagram-panel {
+      background: var(--panel);
+      border-radius: 14px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .panel-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .panel-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      border: none;
+      border-radius: 8px;
+      padding: 6px 12px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface);
+      color: var(--text);
+      transition: background 0.18s ease, color 0.18s ease, transform 0.12s ease;
+    }
+
+    button:hover {
+      background: var(--panel-2);
+    }
+
+    button:active {
+      transform: scale(0.97);
+    }
+
+    button.active,
+    button.primary {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    button.primary:hover {
+      opacity: 0.92;
+    }
+
+    /* Timeline & Halving Animation */
+    .doc-bar-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      background: var(--surface);
+      border-radius: 10px;
+      padding: 14px;
+    }
+
+    .doc-metrics {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 13.5px;
+    }
+
+    .doc-count {
+      font-weight: 700;
+      font-size: 18px;
+      transition: color 0.3s ease;
+    }
+
+    .doc-count.loss {
+      color: var(--warn);
+    }
+
+    .doc-count.restored {
+      color: var(--ok);
+    }
+
+    .bar-track {
+      width: 100%;
+      height: 14px;
+      background: var(--panel);
+      border-radius: 999px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1), background 0.3s ease;
+    }
+
+    .bar-fill.loss {
+      width: 50%;
+      background: var(--warn);
+    }
+
+    .bar-fill.restored {
+      width: 100%;
+      background: var(--ok);
+    }
+
+    /* Git graph transitions */
+    .git-node {
+      transition: all 0.4s ease;
+    }
+
+    /* Chat Bubbles */
+    .chat-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .chat-row {
+      display: flex;
+      flex-direction: column;
+      max-width: 84%;
+    }
+
+    .chat-row.left {
+      align-self: flex-start;
+    }
+
+    .chat-row.right {
+      align-self: flex-end;
+      align-items: flex-end;
+    }
+
+    .chat-who {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 3px;
+      padding: 0 4px;
+    }
+
+    .bubble {
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 14.5px;
+      line-height: 1.55;
+    }
+
+    .chat-row.left .bubble {
+      background: var(--surface);
+      color: var(--text);
+      border-bottom-left-radius: 4px;
+    }
+
+    .chat-row.right .bubble {
+      background: var(--accent-soft);
+      color: var(--text);
+      border-bottom-right-radius: 4px;
+    }
+
+    /* 3D Engine Stepper */
+    .stage-desc {
+      background: var(--surface);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .stage-badge {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .stage-badge.blind {
+      background: var(--panel-2);
+      color: var(--muted);
+    }
+
+    .stage-badge.flaw {
+      background: var(--warn-soft);
+      color: var(--warn);
+    }
+
+    .stage-badge.open {
+      background: var(--ok-soft);
+      color: var(--ok);
+    }
+
+    svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    .svg-text {
+      fill: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+    }
+
+    .svg-muted {
+      fill: var(--muted);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+    }
+
+    .svg-accent {
+      fill: var(--accent);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+    }
+
+    .svg-warn {
+      fill: var(--warn);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+    }
+
+    .svg-ok {
+      fill: var(--ok);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+    }
+
+    .footer-note {
+      text-align: center;
+      font-size: 12.5px;
+      color: var(--muted);
+      padding-top: 8px;
+    }
+
+    @media (max-width: 540px) {
+      .module {
+        padding: 18px;
+      }
+      h1 {
+        font-size: 24px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header class="hero">
+      <div class="hero-tag">
+        <i data-lucide="git-branch" style="width:14px;height:14px;"></i>
+        <span>工程反思与开源认知</span>
+      </div>
+      <h1>从误删事故到开源之路</h1>
+      <p class="subtitle">一次凌晨五点的文档腰斩，如何牵出关于 Git、盲区与代码公开的认知突围。</p>
+    </header>
+
+    <!-- Module 1 -->
+    <section class="module">
+      <div class="module-head">
+        <span class="module-icon"><i data-lucide="clock" style="width:17px;height:17px;"></i></span>
+        <h2>凌晨五点的误删与 Git 启示</h2>
+      </div>
+      <p class="prose">
+        上个月赴深汇报，飞机晚点至凌晨 4 点落地、5 点到酒店。改稿时误操作将 80 多页材料删至 40 多页，距 8 点汇报仅剩一小时。事后痛定思痛：为何不用 Git 管理文件？
+      </p>
+
+      <div class="diagram-panel">
+        <div class="panel-bar">
+          <span class="panel-label">
+            <i data-lucide="history" style="width:15px;height:15px;"></i>
+            <span>事故时间轴与文档恢复演示</span>
+          </span>
+          <div class="btn-group">
+            <button id="btn-accident" class="active" onclick="setGitState('loss')">
+              <i data-lucide="file-minus" style="width:14px;height:14px;"></i>
+              <span>误删瞬间</span>
+            </button>
+            <button id="btn-recover" onclick="setGitState('restored')">
+              <i data-lucide="rotate-ccw" style="width:14px;height:14px;"></i>
+              <span>Git 回滚恢复</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Timeline SVG -->
+        <svg viewBox="0 0 640 88" aria-label="凌晨汇报时间轴">
+          <rect x="24" y="34" width="592" height="4" rx="2" fill="var(--panel-2)" />
+          <rect x="24" y="34" width="400" height="4" rx="2" fill="var(--accent)" opacity="0.55" />
+
+          <circle cx="48" cy="36" r="7" fill="var(--surface)" stroke="var(--accent)" stroke-width="3" />
+          <text x="48" y="18" text-anchor="middle" font-size="12" font-weight="600" class="svg-text">04:00</text>
+          <text x="48" y="64" text-anchor="middle" font-size="11.5" class="svg-muted">落地深圳</text>
+
+          <circle cx="220" cy="36" r="7" fill="var(--surface)" stroke="var(--accent)" stroke-width="3" />
+          <text x="220" y="18" text-anchor="middle" font-size="12" font-weight="600" class="svg-text">05:00</text>
+          <text x="220" y="64" text-anchor="middle" font-size="11.5" class="svg-muted">酒店改稿</text>
+
+          <circle id="tl-incident-dot" cx="404" cy="36" r="8" fill="var(--warn)" />
+          <text x="404" y="18" text-anchor="middle" font-size="12" font-weight="700" class="svg-warn">06:40</text>
+          <text id="tl-incident-txt" x="404" y="64" text-anchor="middle" font-size="11.5" font-weight="600" class="svg-warn">80+ 页删至 40+</text>
+
+          <circle cx="584" cy="36" r="7" fill="var(--surface)" stroke="var(--muted)" stroke-width="3" />
+          <text x="584" y="18" text-anchor="middle" font-size="12" font-weight="600" class="svg-text">08:00</text>
+          <text x="584" y="64" text-anchor="middle" font-size="11.5" class="svg-muted">仓促汇报</text>
+        </svg>
+
+        <!-- Document Halving Bar -->
+        <div class="doc-bar-wrap">
+          <div class="doc-metrics">
+            <span id="doc-status-label" style="color:var(--muted);">当前材料页数（无版本控制）</span>
+            <span id="doc-count-text" class="doc-count loss">42 / 84 页</span>
+          </div>
+          <div class="bar-track">
+            <div id="doc-bar-fill" class="bar-fill loss"></div>
+          </div>
+        </div>
+
+        <!-- Git Commit Tree SVG -->
+        <svg viewBox="0 0 640 76" aria-label="Git 版本恢复示意图">
+          <rect x="0" y="0" width="640" height="76" rx="10" fill="var(--surface)" />
+          <line x1="76" y1="38" x2="220" y2="38" stroke="var(--ok)" stroke-width="3" />
+          <line id="git-branch-line" x1="220" y1="38" x2="380" y2="38" stroke="var(--warn)" stroke-width="3" stroke-dasharray="5 4" />
+
+          <circle cx="76" cy="38" r="10" fill="var(--ok)" />
+          <text x="76" y="42" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">C1</text>
+          <text x="76" y="64" text-anchor="middle" font-size="11" class="svg-muted">初稿 84 页</text>
+
+          <circle cx="220" cy="38" r="10" fill="var(--ok)" />
+          <text x="220" y="42" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">C2</text>
+          <text x="220" y="64" text-anchor="middle" font-size="11" class="svg-muted">酒店前备份</text>
+
+          <circle id="git-c3-node" cx="380" cy="38" r="10" fill="var(--warn)" class="git-node" />
+          <text x="380" y="42" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">C3</text>
+          <text id="git-c3-label" x="380" y="64" text-anchor="middle" font-size="11" class="svg-warn">误删 42 页</text>
+
+          <g id="git-head-badge" transform="translate(465, 22)">
+            <rect x="0" y="0" width="152" height="32" rx="8" fill="var(--warn-soft)" />
+            <text id="git-head-text" x="76" y="20" text-anchor="middle" font-size="11.5" font-weight="600" class="svg-warn">HEAD 停留在误删态</text>
+          </g>
+        </svg>
+      </div>
+
+      <div class="callout">
+        <i data-lucide="sparkles" style="width:17px;height:17px;"></i>
+        <span>想到 Linus 开源 Git 与 Linux，梁文锋开源 DeepSeek：真正推动行业向前的，往往是愿意把核心工具交出去的人。</span>
+      </div>
+    </section>
+
+    <!-- Module 2 -->
+    <section class="module">
+      <div class="module-head">
+        <span class="module-icon"><i data-lucide="layers" style="width:17px;height:17px;"></i></span>
+        <h2>从“藏私”到“开源”的三次转折</h2>
+      </div>
+      <p class="prose">
+        年少时习惯把好歌与学习网站藏起来独享。直到大三密码学课初识开源，在 GitHub 提交几个小项目，校招时竟凭这些记录意外敲开职场大门。
+      </p>
+
+      <div class="diagram-panel">
+        <svg viewBox="0 0 640 130" aria-label="开源认知三次转折">
+          <!-- Step 1 -->
+          <rect x="8" y="22" width="186" height="92" rx="12" fill="var(--surface)" />
+          <text x="24" y="46" font-size="11.5" font-weight="600" class="svg-muted">01 · 学生时代</text>
+          <text x="24" y="70" font-size="14.5" font-weight="700" class="svg-text">封闭独享</text>
+          <text x="24" y="92" font-size="12" class="svg-muted">好歌、好网站自己偷偷用</text>
+
+          <path d="M202 68 L220 68" stroke="var(--muted)" stroke-width="2" marker-end="url(#arrow)" />
+
+          <!-- Step 2 -->
+          <rect x="227" y="22" width="186" height="92" rx="12" fill="var(--surface)" />
+          <text x="243" y="46" font-size="11.5" font-weight="600" class="svg-accent">02 · 大三密码学课</text>
+          <text x="243" y="70" font-size="14.5" font-weight="700" class="svg-text">初触 GitHub</text>
+          <text x="243" y="92" font-size="12" class="svg-muted">随手上传几个小练习项目</text>
+
+          <path d="M421 68 L439 68" stroke="var(--muted)" stroke-width="2" marker-end="url(#arrow)" />
+
+          <!-- Step 3 -->
+          <rect x="446" y="22" width="186" height="92" rx="12" fill="var(--ok-soft)" />
+          <text x="462" y="46" font-size="11.5" font-weight="600" class="svg-ok">03 · 校招面试</text>
+          <text x="462" y="70" font-size="14.5" font-weight="700" class="svg-text">开源背书入场</text>
+          <text x="462" y="92" font-size="12" class="svg-ok">代码可见，直接赢得信任</text>
+
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)" />
+            </marker>
+          </defs>
+        </svg>
+      </div>
+    </section>
+
+    <!-- Module 3 -->
+    <section class="module">
+      <div class="module-head">
+        <span class="module-icon"><i data-lucide="users" style="width:17px;height:17px;"></i></span>
+        <h2>“你不怕我替代你吗？”</h2>
+      </div>
+      <p class="prose">
+        入职后师傅手把手带教一年多，他渐渐膨胀，问出“你不怕我替代你吗”。师傅笑着反问是否学完了行业知识，让他明白技术深不见底，从此立志成为全栈工程师。
+      </p>
+
+      <div class="diagram-panel">
+        <div class="chat-list">
+          <div class="chat-row right">
+            <span class="chat-who">徒弟（入职一年多）</span>
+            <div class="bubble">你把这些东西都教会我了，你不怕我替代你的研发位置吗？</div>
+          </div>
+          <div class="chat-row left">
+            <span class="chat-who">师傅（五年经验工程师）</span>
+            <div class="bubble">跟我做过几个产品了，你觉得自己把这行的知识学完了吗？</div>
+          </div>
+          <div class="chat-row right">
+            <span class="chat-who">徒弟</span>
+            <div class="bubble">没有……越学越觉得不懂的东西太多。</div>
+          </div>
+          <div class="chat-row left">
+            <span class="chat-who">师傅</span>
+            <div class="bubble">是啊，行业知识学不完的。</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Module 4 -->
+    <section class="module">
+      <div class="module-head">
+        <span class="module-icon"><i data-lucide="cpu" style="width:17px;height:17px;"></i></span>
+        <h2>3D 引擎：从闭门造车到开源破局</h2>
+      </div>
+      <p class="prose">
+        业余写出 3D 游戏引擎后，他自认能靠它实现财务自由，便请同学保密审阅。对方一晚就挑出状态保存与短连接的硬伤。开源后行业大佬淡然一笑，他才醒悟：不走进开源世界，永远看不见自己的盲区。
+      </p>
+
+      <div class="diagram-panel">
+        <div class="panel-bar">
+          <span class="panel-label">
+            <i data-lucide="play" style="width:15px;height:15px;"></i>
+            <span>三阶段认知流转演示</span>
+          </span>
+          <div class="btn-group">
+            <button id="step-btn-1" class="active" onclick="setEngineStage(1)">1. 闭门自嗨</button>
+            <button id="step-btn-2" onclick="setEngineStage(2)">2. 同行挑刺</button>
+            <button id="step-btn-3" onclick="setEngineStage(3)">3. 开源破局</button>
+          </div>
+        </div>
+
+        <svg id="engine-svg" viewBox="0 0 640 165" aria-label="3D游戏引擎三阶段演进图">
+          <rect x="0" y="0" width="640" height="165" rx="12" fill="var(--surface)" />
+
+          <!-- Left Node: 3D Client -->
+          <rect x="28" y="42" width="136" height="80" rx="10" fill="var(--panel)" />
+          <text x="96" y="75" text-anchor="middle" font-size="13.5" font-weight="700" class="svg-text">3D 引擎客户端</text>
+          <text x="96" y="98" text-anchor="middle" font-size="11.5" class="svg-muted">渲染 · 玩家输入</text>
+
+          <!-- Center Node: Connection -->
+          <g id="eng-conn-group">
+            <line id="eng-line" x1="172" y1="82" x2="296" y2="82" stroke="var(--accent)" stroke-width="3" />
+            <rect id="eng-conn-box" x="188" y="54" width="94" height="24" rx="6" fill="var(--accent-soft)" />
+            <text id="eng-conn-txt" x="235" y="70" text-anchor="middle" font-size="11.5" font-weight="600" class="svg-accent">自研通信层</text>
+          </g>
+
+          <!-- Middle Node: State Server -->
+          <rect id="eng-srv-box" x="302" y="42" width="138" height="80" rx="10" fill="var(--panel)" />
+          <text x="371" y="75" text-anchor="middle" font-size="13.5" font-weight="700" class="svg-text">状态服务端</text>
+          <text id="eng-srv-sub" x="371" y="98" text-anchor="middle" font-size="11.5" class="svg-muted">自我感觉良好</text>
+
+          <!-- Right Node: Perspective -->
+          <rect id="eng-eye-box" x="468" y="28" width="146" height="108" rx="10" fill="var(--panel)" />
+          <text id="eng-eye-title" x="541" y="58" text-anchor="middle" font-size="12.5" font-weight="700" class="svg-text">封闭视角</text>
+          <text id="eng-eye-l1" x="541" y="84" text-anchor="middle" font-size="11.5" class="svg-muted">视若珍宝的小巧思</text>
+          <text id="eng-eye-l2" x="541" y="104" text-anchor="middle" font-size="11.5" class="svg-muted">幻想申专利发财</text>
+        </svg>
+
+        <div class="stage-desc">
+          <span id="stage-summary">自认为架构无懈可击，嘱咐同学保密，准备靠引擎实现财务自由。</span>
+          <span id="stage-badge" class="stage-badge blind">阶段一 · 盲区未现</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Module 5 -->
+    <section class="module">
+      <div class="module-head">
+        <span class="module-icon"><i data-lucide="shield" style="width:17px;height:17px;"></i></span>
+        <h2>开源之后，如何守住安全边界？</h2>
+      </div>
+      <p class="prose">
+        代码开源不等于裸奔。算法与架构可以公开接受检验，但核心密钥、加密凭证与用户数据必须留在安全边界之内——让逻辑归社区，机密归保险箱。
+      </p>
+
+      <div class="diagram-panel">
+        <svg viewBox="0 0 640 156" aria-label="开源代码与敏感数据安全边界图">
+          <!-- Left: Public Repo -->
+          <rect x="10" y="16" width="256" height="124" rx="12" fill="var(--ok-soft)" />
+          <text x="30" y="44" font-size="13.5" font-weight="700" class="svg-ok">公开仓库 · GitHub</text>
+          <rect x="30" y="58" width="216" height="28" rx="6" fill="var(--surface)" />
+          <text x="138" y="76" text-anchor="middle" font-size="12" class="svg-text">引擎架构与核心算法逻辑</text>
+          <rect x="30" y="94" width="216" height="28" rx="6" fill="var(--surface)" />
+          <text x="138" y="112" text-anchor="middle" font-size="12" class="svg-text">通信协议与工程最佳实践</text>
+
+          <!-- Center: Security Boundary -->
+          <rect x="284" y="16" width="72" height="124" rx="10" fill="var(--panel-2)" />
+          <text x="320" y="64" text-anchor="middle" font-size="12" font-weight="700" class="svg-accent">安全</text>
+          <text x="320" y="82" text-anchor="middle" font-size="12" font-weight="700" class="svg-accent">隔离</text>
+          <text x="320" y="106" text-anchor="middle" font-size="10.5" class="svg-muted">.gitignore</text>
+          <text x="320" y="122" text-anchor="middle" font-size="10.5" class="svg-muted">Env / KMS</text>
+
+          <!-- Right: Private Vault -->
+          <rect x="374" y="16" width="256" height="124" rx="12" fill="var(--warn-soft)" />
+          <text x="394" y="44" font-size="13.5" font-weight="700" class="svg-warn">私有保险箱 · 绝不入库</text>
+          <rect x="394" y="58" width="216" height="28" rx="6" fill="var(--surface)" />
+          <text x="502" y="76" text-anchor="middle" font-size="12" class="svg-text">加密密钥、盐值与签名凭证</text>
+          <rect x="394" y="94" width="216" height="28" rx="6" fill="var(--surface)" />
+          <text x="502" y="112" text-anchor="middle" font-size="12" class="svg-text">数据库密码与用户隐私数据</text>
+        </svg>
+      </div>
+    </section>
+
+    <p class="footer-note">把代码交给阳光，把密钥留在保险箱。</p>
+  </main>
+
+  <template id="share-cover">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+      <rect width="512" height="512" fill="#f7f7f5" />
+      <rect x="36" y="36" width="440" height="440" rx="28" fill="#ffffff" stroke="rgba(31,30,27,0.08)" stroke-width="1.5" />
+
+      <!-- Top Tag -->
+      <rect x="68" y="68" width="132" height="30" rx="15" fill="rgba(217,107,56,0.12)" />
+      <text x="134" y="88" text-anchor="middle" font-family="-apple-system,PingFang SC,sans-serif" font-size="13" font-weight="600" fill="#d96b38">工程反思笔记</text>
+
+      <!-- Title -->
+      <text x="68" y="148" font-family="-apple-system,PingFang SC,sans-serif" font-size="32" font-weight="700" fill="#1f1e1b">从误删事故</text>
+      <text x="68" y="190" font-family="-apple-system,PingFang SC,sans-serif" font-size="32" font-weight="700" fill="#1f1e1b">到开源之路</text>
+      <text x="68" y="226" font-family="-apple-system,PingFang SC,sans-serif" font-size="15" fill="#6c685f">凌晨五点的文档腰斩与认知突围</text>
+
+      <!-- Visual Motif Panel -->
+      <rect x="68" y="260" width="376" height="156" rx="18" fill="#f1efe9" />
+
+      <!-- Halved Bar -->
+      <rect x="96" y="290" width="320" height="12" rx="6" fill="#e8e5dc" />
+      <rect x="96" y="290" width="160" height="12" rx="6" fill="#c85a32" />
+      <text x="96" y="322" font-family="-apple-system,PingFang SC,sans-serif" font-size="12" font-weight="600" fill="#c85a32">80+ 页 -&gt; 40+ 页</text>
+
+      <!-- Git Recovery Branch -->
+      <line x1="112" y1="368" x2="256" y2="368" stroke="#2f7a59" stroke-width="3.5" />
+      <line x1="256" y1="368" x2="388" y2="368" stroke="#d96b38" stroke-width="3.5" stroke-dasharray="6 5" />
+      <circle cx="112" cy="368" r="9" fill="#2f7a59" />
+      <circle cx="256" cy="368" r="9" fill="#2f7a59" />
+      <circle cx="388" cy="368" r="9" fill="#d96b38" />
+      <text x="112" y="395" text-anchor="middle" font-family="-apple-system,PingFang SC,sans-serif" font-size="11" fill="#6c685f">备份</text>
+      <text x="256" y="395" text-anchor="middle" font-family="-apple-system,PingFang SC,sans-serif" font-size="11" fill="#2f7a59">Git 回滚</text>
+      <text x="388" y="395" text-anchor="middle" font-family="-apple-system,PingFang SC,sans-serif" font-size="11" fill="#d96b38">开源共建</text>
+
+      <!-- Footer -->
+      <text x="68" y="448" font-family="-apple-system,PingFang SC,sans-serif" font-size="12.5" fill="#6c685f">把代码交给阳光，把密钥留在保险箱</text>
+    </svg>
+  </template>
+
+  <script>
+    function setGitState(state) {
+      const btnAcc = document.getElementById('btn-accident');
+      const btnRec = document.getElementById('btn-recover');
+      const docLabel = document.getElementById('doc-status-label');
+      const docCount = document.getElementById('doc-count-text');
+      const docFill = document.getElementById('doc-bar-fill');
+      const c3Node = document.getElementById('git-c3-node');
+      const c3Label = document.getElementById('git-c3-label');
+      const branchLine = document.getElementById('git-branch-line');
+      const headBadge = document.getElementById('git-head-badge');
+      const headText = document.getElementById('git-head-text');
+
+      if (state === 'loss') {
+        btnAcc.classList.add('active');
+        btnRec.classList.remove('active');
+        docLabel.textContent = '当前材料页数（无版本控制）';
+        docCount.textContent = '42 / 84 页';
+        docCount.className = 'doc-count loss';
+        docFill.className = 'bar-fill loss';
+        c3Node.setAttribute('fill', 'var(--warn)');
+        c3Label.textContent = '误删 42 页';
+        c3Label.setAttribute('class', 'svg-warn');
+        branchLine.setAttribute('stroke', 'var(--warn)');
+        headBadge.querySelector('rect').setAttribute('fill', 'var(--warn-soft)');
+        headText.textContent = 'HEAD 停留在误删态';
+        headText.setAttribute('class', 'svg-warn');
+      } else {
+        btnRec.classList.add('active');
+        btnAcc.classList.remove('active');
+        docLabel.textContent = '执行 git checkout C2 后已完整恢复';
+        docCount.textContent = '84 / 84 页';
+        docCount.className = 'doc-count restored';
+        docFill.className = 'bar-fill restored';
+        c3Node.setAttribute('fill', 'var(--muted)');
+        c3Label.textContent = '已回滚跳过';
+        c3Label.setAttribute('class', 'svg-muted');
+        branchLine.setAttribute('stroke', 'var(--muted)');
+        headBadge.querySelector('rect').setAttribute('fill', 'var(--ok-soft)');
+        headText.textContent = 'HEAD 已安全指向 C2';
+        headText.setAttribute('class', 'svg-ok');
+      }
+    }
+
+    function setEngineStage(stage) {
+      for (let i = 1; i <= 3; i++) {
+        document.getElementById('step-btn-' + i).classList.toggle('active', i === stage);
+      }
+
+      const line = document.getElementById('eng-line');
+      const connBox = document.getElementById('eng-conn-box');
+      const connTxt = document.getElementById('eng-conn-txt');
+      const srvSub = document.getElementById('eng-srv-sub');
+      const eyeBox = document.getElementById('eng-eye-box');
+      const eyeTitle = document.getElementById('eng-eye-title');
+      const eyeL1 = document.getElementById('eng-eye-l1');
+      const eyeL2 = document.getElementById('eng-eye-l2');
+      const summary = document.getElementById('stage-summary');
+      const badge = document.getElementById('stage-badge');
+
+      if (stage === 1) {
+        line.setAttribute('stroke', 'var(--accent)');
+        line.removeAttribute('stroke-dasharray');
+        connBox.setAttribute('fill', 'var(--accent-soft)');
+        connTxt.textContent = '自研通信层';
+        connTxt.setAttribute('class', 'svg-accent');
+        srvSub.textContent = '自我感觉良好';
+        srvSub.setAttribute('class', 'svg-muted');
+        eyeBox.setAttribute('fill', 'var(--panel)');
+        eyeTitle.textContent = '封闭视角';
+        eyeTitle.setAttribute('class', 'svg-text');
+        eyeL1.textContent = '视若珍宝的小巧思';
+        eyeL2.textContent = '幻想申专利发财';
+        summary.textContent = '自认为架构无懈可击，嘱咐同学保密，准备靠引擎实现财务自由。';
+        badge.textContent = '阶段一 · 盲区未现';
+        badge.className = 'stage-badge blind';
+      } else if (stage === 2) {
+        line.setAttribute('stroke', 'var(--warn)');
+        line.setAttribute('stroke-dasharray', '6 4');
+        connBox.setAttribute('fill', 'var(--warn-soft)');
+        connTxt.textContent = '短连接硬伤';
+        connTxt.setAttribute('class', 'svg-warn');
+        srvSub.textContent = '状态无法持久保存';
+        srvSub.setAttribute('class', 'svg-warn');
+        eyeBox.setAttribute('fill', 'var(--warn-soft)');
+        eyeTitle.textContent = '同学一晚诊断';
+        eyeTitle.setAttribute('class', 'svg-warn');
+        eyeL1.textContent = '未用长连接保活';
+        eyeL2.textContent = '三天挑出多处问题';
+        summary.textContent = '开发同学一晚就看穿硬伤：游戏状态不能靠短连接，应改用长连接。';
+        badge.textContent = '阶段二 · 硬伤暴露';
+        badge.className = 'stage-badge flaw';
+      } else {
+        line.setAttribute('stroke', 'var(--ok)');
+        line.removeAttribute('stroke-dasharray');
+        connBox.setAttribute('fill', 'var(--ok-soft)');
+        connTxt.textContent = '长连接重构';
+        connTxt.setAttribute('class', 'svg-ok');
+        srvSub.textContent = '状态同步稳定';
+        srvSub.setAttribute('class', 'svg-ok');
+        eyeBox.setAttribute('fill', 'var(--ok-soft)');
+        eyeTitle.textContent = '开源社区视角';
+        eyeTitle.setAttribute('class', 'svg-ok');
+        eyeL1.textContent = '行业大佬淡然一笑';
+        eyeL2.textContent = '看见软件世界之广阔';
+        summary.textContent = '把引擎开源后才发现，曾经自以为核心的技巧在社区里只是基础常识。';
+        badge.textContent = '阶段三 · 认知破局';
+        badge.className = 'stage-badge open';
+      }
+    }
+
+    if (window.lucide) {
+      lucide.createIcons();
+    }
+  </script>
+</body>
+</html>

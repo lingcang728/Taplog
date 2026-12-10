@@ -1,0 +1,1161 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>从凌晨五点的误删事故到开源之路</title>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    :root {
+      --bg-canvas: #f7f6f2;
+      --bg-card: #ffffff;
+      --bg-subtle: #efede8;
+      --bg-interactive: #f4f2ec;
+
+      --text-primary: #1c1b19;
+      --text-secondary: #57544e;
+      --text-muted: #8a867e;
+
+      --border-hairline: rgba(28, 27, 25, 0.08);
+      --border-strong: rgba(28, 27, 25, 0.16);
+
+      /* 多元化小面积点缀色：焦糖陶土橙（主） + 松石青（对比） + 语义红（警示） */
+      --accent-warm: #c85a32;
+      --accent-warm-soft: rgba(200, 90, 50, 0.12);
+      --accent-teal: #0f766e;
+      --accent-teal-soft: rgba(15, 118, 110, 0.11);
+      --accent-danger: #c93b3b;
+      --accent-danger-soft: rgba(201, 59, 59, 0.11);
+
+      --shadow-card: 0 2px 14px rgba(28, 27, 25, 0.035), 0 1px 3px rgba(28, 27, 25, 0.04);
+      --radius-lg: 16px;
+      --radius-md: 10px;
+      --radius-pill: 999px;
+      --max-width: 800px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg-canvas: #131311;
+        --bg-card: #1c1c19;
+        --bg-subtle: #252420;
+        --bg-interactive: #21201d;
+
+        --text-primary: #edece6;
+        --text-secondary: #a8a49b;
+        --text-muted: #757168;
+
+        --border-hairline: rgba(237, 236, 230, 0.09);
+        --border-strong: rgba(237, 236, 230, 0.18);
+
+        --accent-warm: #e07a52;
+        --accent-warm-soft: rgba(224, 122, 82, 0.16);
+        --accent-teal: #2dd4bf;
+        --accent-teal-soft: rgba(45, 212, 191, 0.14);
+        --accent-danger: #ef6b6b;
+        --accent-danger-soft: rgba(239, 107, 107, 0.16);
+
+        --shadow-card: 0 4px 20px rgba(0, 0, 0, 0.28);
+      }
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      font-size: 16px;
+      line-height: 1.75;
+      overflow-x: hidden;
+    }
+
+    .page-shell {
+      max-width: var(--max-width);
+      margin: 0 auto;
+      padding: 64px 24px 96px;
+    }
+
+    /* Hero: 裸排在画布底色上 */
+    .hero {
+      margin-bottom: 56px;
+    }
+
+    .hero-kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent-warm);
+      margin-bottom: 16px;
+    }
+
+    .hero-kicker .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background-color: var(--accent-warm);
+      display: inline-block;
+    }
+
+    .hero-title {
+      font-size: clamp(28px, 5vw, 42px);
+      line-height: 1.24;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin: 0 0 18px;
+      color: var(--text-primary);
+    }
+
+    .hero-lead {
+      font-size: 18px;
+      line-height: 1.75;
+      color: var(--text-secondary);
+      margin: 0 0 28px;
+      max-width: 660px;
+    }
+
+    .anchor-nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 20px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border-hairline);
+    }
+
+    .anchor-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      color: var(--text-muted);
+      text-decoration: none;
+      transition: color 0.18s ease;
+    }
+
+    .anchor-link:hover {
+      color: var(--accent-warm);
+    }
+
+    .anchor-num {
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+      color: var(--accent-warm);
+    }
+
+    /* 章节分隔放在卡片外 */
+    .chapter {
+      margin-bottom: 56px;
+    }
+
+    .chapter-header {
+      display: flex;
+      align-items: baseline;
+      gap: 14px;
+      margin-bottom: 20px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .chapter-index {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--accent-warm);
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+
+    .chapter-title {
+      font-size: 22px;
+      font-weight: 700;
+      line-height: 1.35;
+      margin: 0;
+      color: var(--text-primary);
+    }
+
+    /* 内部卡片纯粹承载内容 */
+    .card {
+      background-color: var(--bg-card);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-card);
+      padding: 28px 30px;
+      margin-bottom: 20px;
+    }
+
+    .card:last-child {
+      margin-bottom: 0;
+    }
+
+    .prose p {
+      margin: 0 0 16px;
+      color: var(--text-primary);
+    }
+
+    .prose p:last-child {
+      margin-bottom: 0;
+    }
+
+    .key-phrase {
+      color: var(--accent-warm);
+      font-weight: 600;
+    }
+
+    .key-teal {
+      color: var(--accent-teal);
+      font-weight: 600;
+    }
+
+    /* 全宽图解容器 */
+    .figure-block {
+      width: 100%;
+      margin: 0;
+    }
+
+    .figure-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .figure-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .figure-label svg {
+      width: 16px;
+      height: 16px;
+      color: var(--accent-warm);
+    }
+
+    .segmented {
+      display: inline-flex;
+      background-color: var(--bg-subtle);
+      padding: 3px;
+      border-radius: var(--radius-pill);
+      gap: 2px;
+    }
+
+    .seg-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 14px;
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .seg-btn.is-active {
+      background-color: var(--bg-card);
+      color: var(--text-primary);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+    }
+
+    .seg-btn.is-active[data-tone="teal"] {
+      color: var(--accent-teal);
+    }
+
+    .seg-btn.is-active[data-tone="warm"] {
+      color: var(--accent-warm);
+    }
+
+    .seg-btn.is-active[data-tone="danger"] {
+      color: var(--accent-danger);
+    }
+
+    .svg-stage {
+      width: 100%;
+      background-color: var(--bg-interactive);
+      border-radius: var(--radius-md);
+      padding: 16px 14px;
+      overflow: hidden;
+    }
+
+    .svg-stage svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    figcaption {
+      margin-top: 14px;
+      font-size: 13.5px;
+      line-height: 1.6;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    figcaption .cap-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background-color: var(--accent-warm);
+      margin-top: 8px;
+      flex-shrink: 0;
+    }
+
+    /* 渐进式披露：交互说明面板（无多余描边） */
+    .disclosure-panel {
+      margin-top: 16px;
+      background-color: var(--bg-subtle);
+      border-radius: var(--radius-md);
+      padding: 16px 20px;
+    }
+
+    .disclosure-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: var(--accent-warm);
+      margin-bottom: 6px;
+    }
+
+    .disclosure-meta.is-teal {
+      color: var(--accent-teal);
+    }
+
+    .disclosure-title {
+      font-size: 15px;
+      font-weight: 600;
+      margin: 0 0 6px;
+      color: var(--text-primary);
+    }
+
+    .disclosure-body {
+      font-size: 14.5px;
+      line-height: 1.7;
+      color: var(--text-secondary);
+      margin: 0;
+    }
+
+    /* 折叠面板 details */
+    details.fold-box {
+      margin-top: 18px;
+      background-color: var(--bg-subtle);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+    }
+
+    details.fold-box summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 14px 18px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      user-select: none;
+    }
+
+    details.fold-box summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .summary-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .summary-left svg {
+      width: 16px;
+      height: 16px;
+      color: var(--accent-warm);
+    }
+
+    .summary-chevron {
+      width: 16px;
+      height: 16px;
+      color: var(--text-muted);
+      transition: transform 0.2s ease;
+    }
+
+    details.fold-box[open] .summary-chevron {
+      transform: rotate(180deg);
+    }
+
+    .fold-content {
+      padding: 0 18px 18px;
+      font-size: 14.5px;
+      line-height: 1.75;
+      color: var(--text-secondary);
+    }
+
+    .fold-content p {
+      margin: 0 0 10px;
+    }
+
+    .fold-content p:last-child {
+      margin-bottom: 0;
+    }
+
+    /* 师傅两连问交互步骤条 */
+    .qa-steps {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+      margin-top: 18px;
+    }
+
+    .qa-step-btn {
+      width: 100%;
+      text-align: left;
+      background-color: var(--bg-subtle);
+      border: none;
+      border-radius: var(--radius-md);
+      padding: 14px 18px;
+      cursor: pointer;
+      font-family: inherit;
+      transition: background-color 0.18s ease;
+    }
+
+    .qa-step-btn:hover {
+      background-color: var(--bg-interactive);
+    }
+
+    .qa-step-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 14.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .qa-tag {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--accent-warm);
+      flex-shrink: 0;
+    }
+
+    .qa-answer {
+      display: none;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-hairline);
+      font-size: 14px;
+      line-height: 1.7;
+      color: var(--text-secondary);
+    }
+
+    .qa-step-btn.is-open .qa-answer {
+      display: block;
+    }
+
+    /* 节点按钮可点击态 */
+    .svg-node-hit {
+      cursor: pointer;
+    }
+
+    .svg-node-hit:hover .node-ring {
+      stroke-width: 2.5;
+    }
+
+    /* SVG 内字体系统 */
+    .svg-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      fill: var(--text-primary);
+    }
+
+    .svg-sub {
+      font-size: 12px;
+      fill: var(--text-secondary);
+    }
+
+    .svg-muted {
+      font-size: 11.5px;
+      fill: var(--text-muted);
+    }
+
+    .svg-num {
+      font-size: 14px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 尾声悬念卡片 */
+    .closing-strip {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      background-color: var(--bg-subtle);
+      border-radius: var(--radius-md);
+      padding: 18px 20px;
+      margin-top: 18px;
+    }
+
+    .closing-strip svg {
+      width: 18px;
+      height: 18px;
+      color: var(--accent-teal);
+      margin-top: 3px;
+      flex-shrink: 0;
+    }
+
+    .closing-strip p {
+      margin: 0;
+      font-size: 14.5px;
+      line-height: 1.7;
+      color: var(--text-secondary);
+    }
+
+    @media (max-width: 600px) {
+      .page-shell {
+        padding: 40px 16px 64px;
+      }
+
+      .card {
+        padding: 20px 18px;
+      }
+
+      .chapter-title {
+        font-size: 19px;
+      }
+
+      .hero-lead {
+        font-size: 16px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="page-shell">
+    <!-- Hero 区：直接裸排在画布底色上 -->
+    <header class="hero">
+      <div class="hero-kicker">
+        <span class="dot"></span>
+        <span>PERSONAL REFLECTION · OPEN SOURCE</span>
+      </div>
+      <h1 class="hero-title">从凌晨五点的误删事故到开源之路</h1>
+      <p class="hero-lead">
+        一次临阵修改被意外删掉半份文稿，引出关于版本控制、行业导师与“闭门造车”的连锁反思——一个习惯把好东西藏进抽屉的人，如何真正走进开源世界。
+      </p>
+      <nav class="anchor-nav" aria-label="章节导航">
+        <a class="anchor-link" href="#sec-1"><span class="anchor-num">01</span> 凌晨五点的事故</a>
+        <a class="anchor-link" href="#sec-2"><span class="anchor-num">02</span> 私藏本能与入场券</a>
+        <a class="anchor-link" href="#sec-3"><span class="anchor-num">03</span> 3D 引擎的三天清醒</a>
+        <a class="anchor-link" href="#sec-4"><span class="anchor-num">04</span> 开源之后的安全之问</a>
+      </nav>
+    </header>
+
+    <!-- 第一幕 -->
+    <section class="chapter" id="sec-1">
+      <div class="chapter-header">
+        <span class="chapter-index">01</span>
+        <h2 class="chapter-title">失控的凌晨五点：八十页材料折损一半</h2>
+      </div>
+
+      <article class="card prose">
+        <p>
+          上个月去深圳做早上八点的工作汇报，飞机晚点，凌晨四点多才落地，到酒店躺下已过五点。临睡前突然想再微调一下汇报材料，便顺手打开 AI 助手帮忙修改。
+        </p>
+        <p>
+          意想不到的是，修改过程出了差错——<span class="key-phrase">原本八十多页的材料被误删到只剩四十多页</span>。距离上场只剩一个多小时，只能仓促补救糊弄过去，汇报效果可想而知。
+        </p>
+
+        <details class="fold-box">
+          <summary>
+            <span class="summary-left">
+              <i data-lucide="compass"></i>
+              <span>事后追问：如果我是 Linus，或是梁文锋？</span>
+            </span>
+            <i data-lucide="chevron-down" class="summary-chevron"></i>
+          </summary>
+          <div class="fold-content">
+            <p>
+              事后反复懊恼：为什么当时没有用 <strong>Git</strong> 把文件备份与版本管理好？顺着 Git 又想到它的发明者 Linus Torvalds——他不仅做出了 Git 与 Linux 这样关键的基础设施，最可贵的是将它们彻底开源。很难想象如果核心底层技术不开源，今天会是怎样的格局。
+            </p>
+            <p>
+              换个更近的设问：如果自己不那么伟大，假设我是 DeepSeek 的创始人梁文锋，我会不会选择把它开源？认真审视内心后，答案并不那么理所当然。
+            </p>
+          </div>
+        </details>
+      </article>
+
+      <!-- 全宽图解 1 -->
+      <article class="card">
+        <figure class="figure-block">
+          <div class="figure-header">
+            <span class="figure-label">
+              <i data-lucide="git-branch"></i>
+              <span>倒计时下的版本坍塌：裸奔修改 vs Git 兜底</span>
+            </span>
+            <div class="segmented" role="tablist" aria-label="状态切换">
+              <button class="seg-btn is-active" data-tone="danger" data-fig1="actual" role="tab" aria-selected="true">事故现场（无版本控制）</button>
+              <button class="seg-btn" data-tone="teal" data-fig1="git" role="tab" aria-selected="false">假设启用 Git 管理</button>
+            </div>
+          </div>
+
+          <div class="svg-stage">
+            <svg id="svg-fig1" viewBox="0 0 760 228" role="img" aria-label="凌晨四点到八点汇报材料误删过程与Git对比示意图">
+              <!-- 背景时间轨道 -->
+              <line x1="64" y1="68" x2="696" y2="68" stroke="var(--border-strong)" stroke-width="2" stroke-dasharray="4 4" />
+
+              <!-- 节点 1: 04:00 -->
+              <circle cx="80" cy="68" r="8" fill="var(--bg-card)" stroke="var(--text-muted)" stroke-width="2.5" />
+              <text x="80" y="42" text-anchor="middle" class="svg-num" fill="var(--text-primary)">04:00+</text>
+              <text x="80" y="96" text-anchor="middle" class="svg-sub">飞机晚点落地深圳</text>
+
+              <!-- 节点 2: 05:00 -->
+              <circle cx="275" cy="68" r="8" fill="var(--bg-card)" stroke="var(--accent-warm)" stroke-width="2.5" />
+              <text x="275" y="42" text-anchor="middle" class="svg-num" fill="var(--text-primary)">05:00+</text>
+              <text x="275" y="96" text-anchor="middle" class="svg-sub">酒店床上打开 AI 微调</text>
+
+              <!-- 节点 3: 06:30 事故点 -->
+              <circle id="fig1-node3" cx="485" cy="68" r="10" fill="var(--accent-danger)" />
+              <text id="fig1-time3" x="485" y="42" text-anchor="middle" class="svg-num" fill="var(--accent-danger)">误删发生</text>
+              <text id="fig1-desc3" x="485" y="96" text-anchor="middle" class="svg-sub">材料被截断、无法撤回</text>
+
+              <!-- 节点 4: 08:00 -->
+              <circle id="fig1-node4" cx="680" cy="68" r="8" fill="var(--bg-card)" stroke="var(--accent-danger)" stroke-width="2.5" />
+              <text x="680" y="42" text-anchor="middle" class="svg-num" fill="var(--text-primary)">08:00</text>
+              <text id="fig1-desc4" x="680" y="96" text-anchor="middle" class="svg-sub">仓促糊弄上场汇报</text>
+
+              <!-- 下方页数对比条 -->
+              <rect x="64" y="132" width="632" height="72" rx="10" fill="var(--bg-card)" />
+              <text x="84" y="158" class="svg-title">文稿完整度状态</text>
+              <text id="fig1-metric" x="676" y="158" text-anchor="end" class="svg-num" fill="var(--accent-danger)">80+ 页 → 40+ 页（损失约 50%）</text>
+
+              <!-- 底层完整槽（80页） -->
+              <rect x="84" y="172" width="592" height="16" rx="8" fill="var(--bg-subtle)" />
+              <!-- 保留条 -->
+              <rect id="fig1-bar" x="84" y="172" width="296" height="16" rx="8" fill="var(--accent-danger)" />
+              <!-- 恢复虚线提示（Git 模式显示） -->
+              <rect id="fig1-restore-bar" x="380" y="172" width="296" height="16" rx="8" fill="var(--accent-teal)" opacity="0" />
+            </svg>
+          </div>
+
+          <figcaption>
+            <span class="cap-dot"></span>
+            <span id="fig1-caption">没有版本控制的保护，一次临阵微调就足以让八十页心血在汇报前夜折损半壁。</span>
+          </figcaption>
+        </figure>
+      </article>
+    </section>
+
+    <!-- 第二幕 -->
+    <section class="chapter" id="sec-2">
+      <div class="chapter-header">
+        <span class="chapter-index">02</span>
+        <h2 class="chapter-title">天性里的“私藏”与第一张职场入场券</h2>
+      </div>
+
+      <article class="card prose">
+        <p>
+          坦白说，我从前并不是一个天生无私、乐于公开分享的人。从小时候起，发现好东西就习惯自己收着；直到大三的一门加密算法课，我才第一次知道<span class="key-teal">“开源”与 GitHub</span> 的存在。
+        </p>
+        <p>
+          那时只是随手在 GitHub 上放了几个并不算亮眼的小项目。没想到毕业面试时，恰恰是这个还算早的开源记录，让面试官直接拍板：“不错，那你就来吧。”
+        </p>
+      </article>
+
+      <!-- 全宽图解 2：可交互认知阶段轴 -->
+      <article class="card">
+        <figure class="figure-block">
+          <div class="figure-header">
+            <span class="figure-label">
+              <i data-lucide="route"></i>
+              <span>从“藏进抽屉”到“开源破冰”：点击各阶段节点查看当时心境</span>
+            </span>
+          </div>
+
+          <div class="svg-stage">
+            <svg id="svg-fig2" viewBox="0 0 760 205" role="img" aria-label="从小学到毕业面试的分享心态转变路径图">
+              <!-- 分界线：封闭区 vs 开放区 -->
+              <rect x="28" y="20" width="404" height="165" rx="12" fill="var(--bg-card)" opacity="0.65" />
+              <rect x="448" y="20" width="284" height="165" rx="12" fill="var(--accent-teal-soft)" />
+
+              <text x="48" y="45" class="svg-muted">私藏期 · 习惯独自占有</text>
+              <text x="468" y="45" class="svg-muted" fill="var(--accent-teal)">破冰期 · 进入公共视野</text>
+
+              <!-- 连接主线 -->
+              <line x1="90" y1="108" x2="670" y2="108" stroke="var(--border-strong)" stroke-width="2" />
+
+              <!-- 节点 0：小学 -->
+              <g class="svg-node-hit" data-stage="0">
+                <circle class="node-ring" cx="95" cy="108" r="18" fill="var(--bg-card)" stroke="var(--accent-warm)" stroke-width="2" />
+                <text x="95" y="113" text-anchor="middle" class="svg-num" fill="var(--accent-warm)">01</text>
+                <text x="95" y="148" text-anchor="middle" class="svg-title">小学</text>
+                <text x="95" y="166" text-anchor="middle" class="svg-muted">藏起好东西</text>
+              </g>
+
+              <!-- 节点 1：高中 -->
+              <g class="svg-node-hit" data-stage="1">
+                <circle class="node-ring" cx="230" cy="108" r="18" fill="var(--bg-card)" stroke="var(--border-strong)" stroke-width="1.5" />
+                <text x="230" y="113" text-anchor="middle" class="svg-num" fill="var(--text-secondary)">02</text>
+                <text x="230" y="148" text-anchor="middle" class="svg-title">高中</text>
+                <text x="230" y="166" text-anchor="middle" class="svg-muted">偷偷听好歌</text>
+              </g>
+
+              <!-- 节点 2：大学早期 -->
+              <g class="svg-node-hit" data-stage="2">
+                <circle class="node-ring" cx="365" cy="108" r="18" fill="var(--bg-card)" stroke="var(--border-strong)" stroke-width="1.5" />
+                <text x="365" y="113" text-anchor="middle" class="svg-num" fill="var(--text-secondary)">03</text>
+                <text x="365" y="148" text-anchor="middle" class="svg-title">大学</text>
+                <text x="365" y="166" text-anchor="middle" class="svg-muted">独享好网站</text>
+              </g>
+
+              <!-- 节点 3：大三加密课 -->
+              <g class="svg-node-hit" data-stage="3">
+                <circle class="node-ring" cx="515" cy="108" r="18" fill="var(--bg-card)" stroke="var(--accent-teal)" stroke-width="1.5" />
+                <text x="515" y="113" text-anchor="middle" class="svg-num" fill="var(--accent-teal)">04</text>
+                <text x="515" y="148" text-anchor="middle" class="svg-title">大三课程</text>
+                <text x="515" y="166" text-anchor="middle" class="svg-muted">初识 GitHub</text>
+              </g>
+
+              <!-- 节点 4：毕业面试 -->
+              <g class="svg-node-hit" data-stage="4">
+                <circle class="node-ring" cx="655" cy="108" r="18" fill="var(--bg-card)" stroke="var(--accent-teal)" stroke-width="1.5" />
+                <text x="655" y="113" text-anchor="middle" class="svg-num" fill="var(--accent-teal)">05</text>
+                <text x="655" y="148" text-anchor="middle" class="svg-title">毕业面试</text>
+                <text x="655" y="166" text-anchor="middle" class="svg-muted">凭小项目入职</text>
+              </g>
+            </svg>
+          </div>
+
+          <!-- 渐进式披露：仅展示当前选中节点的细节 -->
+          <div class="disclosure-panel" id="stage-detail">
+            <div class="disclosure-meta" id="stage-meta">阶段 01 · 私藏本能</div>
+            <h3 class="disclosure-title" id="stage-title">小学时代：好东西只想留在自己手里</h3>
+            <p class="disclosure-body" id="stage-body">
+              小时候一旦发现什么好玩、好用的东西，第一反应总是不太想告诉别人，天性里带着一种“先留给自己”的保护欲。
+            </p>
+          </div>
+
+          <figcaption>
+            <span class="cap-dot"></span>
+            <span>人天生习惯将好东西锁进抽屉，但真正替自己敲开职场大门的，恰恰是当年放进公共视野的几个小项目。</span>
+          </figcaption>
+        </figure>
+      </article>
+    </section>
+
+    <!-- 第三幕 -->
+    <section class="chapter" id="sec-3">
+      <div class="chapter-header">
+        <span class="chapter-index">03</span>
+        <h2 class="chapter-title">全栈幻想与 3D 引擎的三天清醒</h2>
+      </div>
+
+      <article class="card prose">
+        <p>
+          入职后遇到了一个好师傅——工作五年的工程师，手把手带我做产品。毕业头一两年成长飞快，学会了几个项目后，我开始有些膨胀，甚至忍不住跑去问他：“你把东西都教会了我，不担心我以后替代你的位置吗？”
+        </p>
+
+        <!-- 渐进式披露：点击揭晓师傅的两连问 -->
+        <div class="qa-steps">
+          <button class="qa-step-btn" type="button" data-qa>
+            <div class="qa-step-head">
+              <span>师傅的第一问：“跟我做了几个产品，觉得学到东西了吗？”</span>
+              <span class="qa-tag">点击查看回应</span>
+            </div>
+            <div class="qa-answer">
+              我老实回答“学到了”。大学刚毕业、从校园走进社会的那一两年，确实是知识增长和角色转换最快的一段时期。
+            </div>
+          </button>
+
+          <button class="qa-step-btn" type="button" data-qa>
+            <div class="qa-step-head">
+              <span>师傅的第二问：“那你觉得把我们这行的知识学完了吗？”</span>
+              <span class="qa-tag">点击揭晓点破</span>
+            </div>
+            <div class="qa-answer">
+              我回答“没有，越学越觉得要懂的太多”。师傅笑着点破：<strong>软件行业的知识浩如烟海，根本学不完，不存在“教会徒弟饿死师傅”。</strong>
+            </div>
+          </button>
+        </div>
+
+        <p style="margin-top: 20px;">
+          可当时偏不服气，立志要做“全栈专家”——前端、后端、数据库、Linux 底层运维统统都要通。于是业余时间闭门写了一款 <span class="key-phrase">3D 游戏引擎</span>，自我感觉极好，只差靠它实现财务自由。
+        </p>
+      </article>
+
+      <!-- 全宽图解 3：闭门造车 vs 开源审视 -->
+      <article class="card">
+        <figure class="figure-block">
+          <div class="figure-header">
+            <span class="figure-label">
+              <i data-lucide="scan-eye"></i>
+              <span>认知落差的尺度：同一份 3D 引擎的三种视角</span>
+            </span>
+            <div class="segmented" role="tablist" aria-label="视角切换">
+              <button class="seg-btn is-active" data-tone="warm" data-fig3="self" role="tab" aria-selected="true">自我闭门视角</button>
+              <button class="seg-btn" data-tone="danger" data-fig3="peer" role="tab" aria-selected="false">同窗 3 天审查</button>
+              <button class="seg-btn" data-tone="teal" data-fig3="open" role="tab" aria-selected="false">开源公海视角</button>
+            </div>
+          </div>
+
+          <div class="svg-stage">
+            <svg id="svg-fig3" viewBox="0 0 760 240" role="img" aria-label="闭门造车与开源视野对比图">
+              <!-- 视角 1：个人封闭边界 vs 未接入的行业真实坐标 -->
+              <g id="fig3-self-group">
+                <!-- 外围：尚未开启的真实行业坐标 -->
+                <rect x="44" y="20" width="672" height="200" rx="16" fill="var(--bg-card)" fill-opacity="0.55" stroke="var(--border-strong)" stroke-width="1.5" stroke-dasharray="6 5" />
+
+                <!-- 左侧：主观放大的封闭护城河 -->
+                <circle cx="216" cy="120" r="90" fill="none" stroke="var(--accent-warm)" stroke-width="1.5" stroke-dasharray="4 4" opacity="0.55" />
+                <circle cx="216" cy="120" r="74" fill="var(--accent-warm-soft)" stroke="var(--accent-warm)" stroke-width="2" />
+                <text x="216" y="102" text-anchor="middle" class="svg-title" fill="var(--accent-warm)">3D 游戏引擎</text>
+                <text x="216" y="124" text-anchor="middle" class="svg-sub">视若珍宝</text>
+                <text x="216" y="145" text-anchor="middle" class="svg-muted">自设保密边界</text>
+
+                <!-- 连接线 -->
+                <line x1="306" y1="76" x2="364" y2="76" stroke="var(--accent-warm)" stroke-width="1.5" />
+                <line x1="306" y1="162" x2="364" y2="162" stroke="var(--border-strong)" stroke-width="1.5" stroke-dasharray="4 4" />
+
+                <!-- 右侧对比卡片：主观幻想 vs 外部坐标 -->
+                <rect x="364" y="40" width="326" height="72" rx="12" fill="var(--bg-card)" />
+                <text x="384" y="68" class="svg-title" fill="var(--accent-warm)">封闭设想 · 自以为的独家壁垒</text>
+                <text x="384" y="92" class="svg-sub">叮嘱同学保密 · 幻想靠专利实现财务自由</text>
+
+                <rect x="364" y="126" width="326" height="72" rx="12" fill="var(--bg-subtle)" stroke="var(--border-strong)" stroke-width="1" stroke-dasharray="4 4" />
+                <text x="384" y="154" class="svg-title" fill="var(--text-muted)">行业真实坐标 · 尚未接入</text>
+                <text x="384" y="178" class="svg-muted">同行架构深度与开源公海仍在视野之外</text>
+              </g>
+
+              <!-- 视角 2：同窗审查漏洞 -->
+              <g id="fig3-peer-group" style="display: none;">
+                <rect x="64" y="34" width="240" height="172" rx="12" fill="var(--bg-card)" />
+                <text x="184" y="72" text-anchor="middle" class="svg-title">第 1 晚 · 初看即问</text>
+                <text x="184" y="100" text-anchor="middle" class="svg-sub" fill="var(--accent-danger)">“你怎么保存状态？”</text>
+                <text x="184" y="124" text-anchor="middle" class="svg-muted">误用短连接而非长连接</text>
+                <line x1="104" y1="146" x2="264" y2="146" stroke="var(--border-hairline)" />
+                <text x="184" y="172" text-anchor="middle" class="svg-muted">起步相同 · 领域思考深度迥异</text>
+
+                <path d="M 322 120 L 414 120" stroke="var(--accent-danger)" stroke-width="2" marker-end="url(#arrow-red)" />
+
+                <rect x="432" y="34" width="264" height="172" rx="12" fill="var(--accent-danger-soft)" />
+                <text x="564" y="72" text-anchor="middle" class="svg-title" fill="var(--accent-danger)">第 3 天 · 架构崩塌</text>
+                <text x="564" y="104" text-anchor="middle" class="svg-sub">接连指出多处底层问题</text>
+                <text x="564" y="132" text-anchor="middle" class="svg-muted">如果不拿给别人看，</text>
+                <text x="564" y="152" text-anchor="middle" class="svg-muted">永远不会意识到自己的作品有缺陷</text>
+              </g>
+
+              <!-- 视角 3：开源公海 -->
+              <g id="fig3-open-group" style="display: none;">
+                <!-- 巨大的开源公海圆环 -->
+                <rect x="44" y="22" width="672" height="196" rx="16" fill="var(--accent-teal-soft)" />
+                <text x="380" y="54" text-anchor="middle" class="svg-title" fill="var(--accent-teal)">广阔的开源软件世界</text>
+
+                <!-- 曾经自以为很厉害的小圆点 -->
+                <circle cx="170" cy="134" r="42" fill="var(--bg-card)" stroke="var(--accent-warm)" stroke-width="1.5" />
+                <text x="170" y="129" text-anchor="middle" class="svg-muted">曾经的</text>
+                <text x="170" y="148" text-anchor="middle" class="svg-sub" fill="var(--accent-warm)">小巧思</text>
+
+                <path d="M 226 134 L 294 134" stroke="var(--accent-teal)" stroke-width="2" />
+
+                <rect x="310" y="82" width="376" height="106" rx="12" fill="var(--bg-card)" />
+                <text x="498" y="114" text-anchor="middle" class="svg-title">业内大佬看了一眼，会心一笑</text>
+                <text x="498" y="140" text-anchor="middle" class="svg-sub">在圈内讨论中直面真实差距</text>
+                <text x="498" y="164" text-anchor="middle" class="svg-muted">不进入开源世界，便不知软件行业有多广阔</text>
+              </g>
+
+              <defs>
+                <marker id="arrow-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent-danger)" />
+                </marker>
+              </defs>
+            </svg>
+          </div>
+
+          <div class="disclosure-panel" id="fig3-note">
+            <div class="disclosure-meta" id="fig3-note-meta">视角 01 · 闭门幻想</div>
+            <p class="disclosure-body" id="fig3-note-body">
+              找同班做软件的同学“秘密鉴赏”时，我还反复叮嘱千万别外传，等靠它财务自由了再带他一把。
+            </p>
+          </div>
+
+          <figcaption>
+            <span class="cap-dot"></span>
+            <span>闭门打磨的“独家巧思”往往脆弱不堪，唯有暴露在同行与公共视野的审视下，才能看清自己真正的坐标。</span>
+          </figcaption>
+        </figure>
+      </article>
+    </section>
+
+    <!-- 第四幕 -->
+    <section class="chapter" id="sec-4">
+      <div class="chapter-header">
+        <span class="chapter-index">04</span>
+        <h2 class="chapter-title">开源之后：代码的透明与数据的安全边界</h2>
+      </div>
+
+      <article class="card prose">
+        <p>
+          真正把引擎开源出去之后，心境反而彻底松绑了。不再纠结于“秘籍被偷”，转而开始思考一个更现实的工程问题：
+        </p>
+        <p>
+          无论是个人作品还是公司产品，当代码选择向世界敞开时，<span class="key-teal">那些需要加密保护的数据、不愿暴露的敏感状态与核心凭据，又该如何安全地保存与隔离？</span>
+        </p>
+      </article>
+
+      <!-- 全宽图解 4：透明代码与安全隔离 -->
+      <article class="card">
+        <figure class="figure-block">
+          <div class="figure-header">
+            <span class="figure-label">
+              <i data-lucide="shield-check"></i>
+              <span>开源的边界：什么放进阳光里，什么锁在安全边界内</span>
+            </span>
+          </div>
+
+          <div class="svg-stage">
+            <svg viewBox="0 0 760 220" role="img" aria-label="开源代码与加密数据的分层安全边界示意图">
+              <!-- 左：公开层 -->
+              <rect x="44" y="30" width="208" height="160" rx="12" fill="var(--accent-teal-soft)" />
+              <text x="148" y="66" text-anchor="middle" class="svg-title" fill="var(--accent-teal)">公开透明层</text>
+              <text x="148" y="96" text-anchor="middle" class="svg-sub">通用框架与算法实现</text>
+              <text x="148" y="122" text-anchor="middle" class="svg-muted">接受同行审视与贡献</text>
+              <text x="148" y="160" text-anchor="middle" class="svg-num" fill="var(--accent-teal)">OPEN SOURCE</text>
+
+              <!-- 连接箭头 1 -->
+              <line x1="258" y1="110" x2="292" y2="110" stroke="var(--border-strong)" stroke-width="2" />
+
+              <!-- 中：加密与边界控制层 -->
+              <rect x="296" y="30" width="168" height="160" rx="12" fill="var(--bg-card)" stroke="var(--accent-warm)" stroke-width="1.5" />
+              <text x="380" y="66" text-anchor="middle" class="svg-title" fill="var(--accent-warm)">加密隔离边界</text>
+              <text x="380" y="96" text-anchor="middle" class="svg-sub">安全算法 · 权限校验</text>
+              <text x="380" y="122" text-anchor="middle" class="svg-muted">阻断未授权读取</text>
+              <text x="380" y="160" text-anchor="middle" class="svg-num" fill="var(--accent-warm)">BOUNDARY</text>
+
+              <!-- 连接箭头 2 -->
+              <line x1="470" y1="110" x2="504" y2="110" stroke="var(--border-strong)" stroke-width="2" />
+
+              <!-- 右：私有数据层 -->
+              <rect x="508" y="30" width="208" height="160" rx="12" fill="var(--bg-card)" />
+              <text x="612" y="66" text-anchor="middle" class="svg-title">私有资产层</text>
+              <text x="612" y="96" text-anchor="middle" class="svg-sub">用户数据 · 私密密钥</text>
+              <text x="612" y="122" text-anchor="middle" class="svg-muted">独立加密存储、不随代码公开</text>
+              <text x="612" y="160" text-anchor="middle" class="svg-num" fill="var(--text-secondary)">PRIVATE DATA</text>
+            </svg>
+          </div>
+
+          <figcaption>
+            <span class="cap-dot"></span>
+            <span>开源不是交出底牌的裸奔，而是把代码逻辑放进阳光里，把真正的密钥与数据留在安全的边界内。</span>
+          </figcaption>
+
+          <div class="closing-strip">
+            <i data-lucide="key-round"></i>
+            <p>
+              从一次“忘记版本备份”的凌晨失误出发，绕过对分享的本能戒备，最终发现真正需要被锁进保险箱的从来不是代码里的几行小聪明，而是用户数据与安全密钥——开源与安全，正是在这一步分清了各自的边界。
+            </p>
+          </div>
+        </figure>
+      </article>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      if (window.lucide) {
+        lucide.createIcons();
+      }
+
+      /* 1. 图解一：事故现场 vs Git 兜底切换 */
+      var fig1Btns = document.querySelectorAll('[data-fig1]');
+      var fig1Node3 = document.getElementById('fig1-node3');
+      var fig1Time3 = document.getElementById('fig1-time3');
+      var fig1Desc3 = document.getElementById('fig1-desc3');
+      var fig1Node4 = document.getElementById('fig1-node4');
+      var fig1Desc4 = document.getElementById('fig1-desc4');
+      var fig1Metric = document.getElementById('fig1-metric');
+      var fig1Bar = document.getElementById('fig1-bar');
+      var fig1Restore = document.getElementById('fig1-restore-bar');
+      var fig1Caption = document.getElementById('fig1-caption');
+
+      fig1Btns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          fig1Btns.forEach(function (b) {
+            b.classList.remove('is-active');
+            b.setAttribute('aria-selected', 'false');
+          });
+          btn.classList.add('is-active');
+          btn.setAttribute('aria-selected', 'true');
+
+          var mode = btn.getAttribute('data-fig1');
+          if (mode === 'git') {
+            fig1Node3.setAttribute('fill', 'var(--accent-teal)');
+            fig1Time3.setAttribute('fill', 'var(--accent-teal)');
+            fig1Time3.textContent = '一键回滚';
+            fig1Desc3.textContent = 'git checkout 找回历史快照';
+            fig1Node4.setAttribute('stroke', 'var(--accent-teal)');
+            fig1Desc4.textContent = '80+ 页完整材料从容汇报';
+            fig1Metric.setAttribute('fill', 'var(--accent-teal)');
+            fig1Metric.textContent = '80+ 页完整恢复（零内容丢失）';
+            fig1Bar.setAttribute('fill', 'var(--accent-teal)');
+            fig1Restore.setAttribute('opacity', '0.55');
+            fig1Caption.textContent = '只要前置做好一次 Git 提交，任何误操作都不过是一条命令就能撤销的虚惊。';
+          } else {
+            fig1Node3.setAttribute('fill', 'var(--accent-danger)');
+            fig1Time3.setAttribute('fill', 'var(--accent-danger)');
+            fig1Time3.textContent = '误删发生';
+            fig1Desc3.textContent = '材料被截断、无法撤回';
+            fig1Node4.setAttribute('stroke', 'var(--accent-danger)');
+            fig1Desc4.textContent = '仓促糊弄上场汇报';
+            fig1Metric.setAttribute('fill', 'var(--accent-danger)');
+            fig1Metric.textContent = '80+ 页 → 40+ 页（损失约 50%）';
+            fig1Bar.setAttribute('fill', 'var(--accent-danger)');
+            fig1Restore.setAttribute('opacity', '0');
+            fig1Caption.textContent = '没有版本控制的保护，一次临阵微调就足以让八十页心血在汇报前夜折损半壁。';
+          }
+        });
+      });
+
+      /* 2. 图解二：成长阶段节点点击披露 */
+      var stages = [
+        {
+          meta: '阶段 01 · 私藏本能',
+          teal: false,
+          title: '小学时代：好东西只想留在自己手里',
+          body: '小时候一旦发现什么好玩、好用的东西，第一反应总是不太想告诉别人，天性里带着一种“先留给自己”的保护欲。'
+        },
+        {
+          meta: '阶段 02 · 私藏本能',
+          teal: false,
+          title: '高中时代：发现好听的歌也要偷偷听',
+          body: '遇到一首特别合心意的歌，不太愿意分享给旁人，总觉得独自循环才最珍贵。'
+        },
+        {
+          meta: '阶段 03 · 私藏本能',
+          teal: false,
+          title: '大学早期：找到顺手的学习网站也不外传',
+          body: '哪怕是能提升效率的学习资源，也习惯当成自己的小秘密；坦诚地说，我本就不是一个天生无私的人。'
+        },
+        {
+          meta: '阶段 04 · 破冰转折',
+          teal: true,
+          title: '大三加密算法课：第一次听说“开源”与 GitHub',
+          body: '软件学院课上经老师介绍，才知道世上还有开源这回事，顺手注册并上传了几个随手写下的小项目。'
+        },
+        {
+          meta: '阶段 05 · 意外回报',
+          teal: true,
+          title: '毕业面试：几个不起眼的小项目敲开了工作大门',
+          body: '刚毕业时能力其实并不算强，只是当时接触 GitHub 较早，面试官看了那几个简单的开源项目后直接点头录用。'
+        }
+      ];
+
+      var stageNodes = document.querySelectorAll('[data-stage]');
+      var stageMeta = document.getElementById('stage-meta');
+      var stageTitle = document.getElementById('stage-title');
+      var stageBody = document.getElementById('stage-body');
+
+      stageNodes.forEach(function (node) {
+        node.addEventListener('click', function () {
+          var idx = parseInt(node.getAttribute('data-stage'), 10);
+          var data = stages[idx];
+
+          stageNodes.forEach(function (n, i) {
+            var ring = n.querySelector('.node-ring');
+            var activeColor = stages[i].teal ? 'var(--accent-teal)' : 'var(--accent-warm)';
+            if (i === idx) {
+              ring.setAttribute('stroke', activeColor);
+              ring.setAttribute('stroke-width', '2.5');
+            } else {
+              ring.setAttribute('stroke', stages[i].teal ? 'var(--accent-teal)' : 'var(--border-strong)');
+              ring.setAttribute('stroke-width', '1.5');
+            }
+          });
+
+          stageMeta.textContent = data.meta;
+          stageMeta.classList.toggle('is-teal', data.teal);
+          stageTitle.textContent = data.title;
+          stageBody.textContent = data.body;
+        });
+      });
+
+      /* 3. 师傅两连问手风琴 */
+      var qaBtns = document.querySelectorAll('[data-qa]');
+      qaBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          btn.classList.toggle('is-open');
+        });
+      });
+
+      /* 4. 图解三：三种视角切换 */
+      var fig3Btns = document.querySelectorAll('[data-fig3]');
+      var gSelf = document.getElementById('fig3-self-group');
+      var gPeer = document.getElementById('fig3-peer-group');
+      var gOpen = document.getElementById('fig3-open-group');
+      var fig3Meta = document.getElementById('fig3-note-meta');
+      var fig3Body = document.getElementById('fig3-note-body');
+
+      var fig3Notes = {
+        self: {
+          meta: '视角 01 · 闭门幻想',
+          teal: false,
+          body: '找同班做软件的同学“秘密鉴赏”时，我还反复叮嘱千万别外传，等靠它财务自由了再带他一把。'
+        },
+        peer: {
+          meta: '视角 02 · 同窗审视',
+          teal: false,
+          body: '对方只看了一晚上就指出状态保存错用了短连接而非长连接，三天内又列出了一连串底层问题——同窗起步相近，但思考深度截然不同。'
+        },
+        open: {
+          meta: '视角 03 · 彻底开源',
+          teal: true,
+          body: '把引擎开源到游戏圈后，业内大佬看完只是会心一笑。那时才猛然惊醒：当年以为能申请专利发财的“核心技术”，在广阔行业面前何等渺小。'
+        }
+      };
+
+      fig3Btns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          fig3Btns.forEach(function (b) {
+            b.classList.remove('is-active');
+            b.setAttribute('aria-selected', 'false');
+          });
+          btn.classList.add('is-active');
+          btn.setAttribute('aria-selected', 'true');
+
+          var mode = btn.getAttribute('data-fig3');
+          gSelf.style.display = mode === 'self' ? '' : 'none';
+          gPeer.style.display = mode === 'peer' ? '' : 'none';
+          gOpen.style.display = mode === 'open' ? '' : 'none';
+
+          var info = fig3Notes[mode];
+          fig3Meta.textContent = info.meta;
+          fig3Meta.classList.toggle('is-teal', info.teal);
+          fig3Body.textContent = info.body;
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,1124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>从凌晨误删八十页，到走进开源世界</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #fafbfd;
+      --surface: #ffffff;
+      --text: #162032;
+      --text-muted: #526075;
+      --text-subtle: #708096;
+      --line: #e2e8f0;
+      --line-strong: #cbd5e1;
+
+      --blue: #0ea5e9;
+      --blue-deep: #0284c7;
+      --blue-tint: rgba(14, 165, 233, 0.11);
+
+      --mint: #10b981;
+      --mint-deep: #059669;
+      --mint-tint: rgba(16, 185, 129, 0.11);
+
+      --coral: #f97316;
+      --coral-red: #ef4444;
+      --coral-tint: rgba(249, 115, 22, 0.11);
+      --danger-tint: rgba(239, 68, 68, 0.10);
+
+      --amber: #f59e0b;
+      --amber-tint: rgba(245, 158, 11, 0.12);
+
+      --violet: #8b5cf6;
+      --violet-tint: rgba(139, 92, 246, 0.11);
+
+      --neutral-tint: rgba(100, 116, 139, 0.08);
+      --radius-lg: 18px;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0c121e;
+        --surface: #131c2e;
+        --text: #eef2f8;
+        --text-muted: #a6b4c8;
+        --text-subtle: #7f90a8;
+        --line: #233046;
+        --line-strong: #324461;
+
+        --blue: #38bdf8;
+        --blue-deep: #0ea5e9;
+        --blue-tint: rgba(56, 189, 248, 0.14);
+
+        --mint: #34d399;
+        --mint-deep: #10b981;
+        --mint-tint: rgba(52, 211, 153, 0.13);
+
+        --coral: #fb923c;
+        --coral-red: #f87171;
+        --coral-tint: rgba(251, 146, 60, 0.13);
+        --danger-tint: rgba(248, 113, 113, 0.14);
+
+        --amber: #fbbf24;
+        --amber-tint: rgba(251, 191, 36, 0.13);
+
+        --violet: #a78bfa;
+        --violet-tint: rgba(167, 139, 250, 0.14);
+
+        --neutral-tint: rgba(148, 163, 184, 0.10);
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+      box-shadow: none !important;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Google Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      font-weight: 400;
+      line-height: 1.72;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .page-wrap {
+      max-width: 880px;
+      margin: 0 auto;
+      padding: 48px 24px 80px;
+    }
+
+    /* Header */
+    .hero {
+      padding-bottom: 32px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 44px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 14px;
+      border-radius: 999px;
+      background: var(--blue-tint);
+      color: var(--blue-deep);
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      margin-bottom: 16px;
+      white-space: nowrap;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      .eyebrow {
+        color: var(--blue);
+      }
+    }
+
+    .eyebrow svg {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+    }
+
+    h1 {
+      margin: 0 0 14px;
+      font-size: clamp(28px, 4.4vw, 40px);
+      font-weight: 700;
+      line-height: 1.24;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    .lead {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 300;
+      color: var(--text-muted);
+      max-width: 68ch;
+    }
+
+    /* Quick Nav */
+    .toc-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 24px;
+    }
+
+    .toc-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 13px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 500;
+      transition: border-color 0.2s, color 0.2s, background 0.2s;
+      white-space: nowrap;
+    }
+
+    .toc-link:hover {
+      border-color: var(--blue);
+      color: var(--blue-deep);
+      background: var(--blue-tint);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      .toc-link:hover {
+        color: var(--blue);
+      }
+    }
+
+    .toc-num {
+      font-weight: 700;
+      color: var(--blue);
+    }
+
+    /* Sections */
+    .section {
+      margin-bottom: 56px;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 20px;
+    }
+
+    .sec-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 34px;
+      height: 34px;
+      padding: 0 10px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 700;
+      color: #ffffff;
+      flex-shrink: 0;
+    }
+
+    .badge-coral { background: var(--coral); }
+    .badge-amber { background: var(--amber); }
+    .badge-mint { background: var(--mint); }
+    .badge-violet { background: var(--violet); }
+    .badge-blue { background: var(--blue); }
+
+    h2 {
+      margin: 0;
+      font-size: clamp(20px, 2.8vw, 24px);
+      font-weight: 600;
+      line-height: 1.32;
+      color: var(--text);
+    }
+
+    p {
+      margin: 0 0 16px;
+      font-size: 16px;
+      color: var(--text);
+    }
+
+    .muted-note {
+      font-size: 14px;
+      font-weight: 300;
+      color: var(--text-muted);
+    }
+
+    /* Figure Stages */
+    figure.stage {
+      margin: 22px 0 18px;
+      width: 100%;
+    }
+
+    .stage-box {
+      width: 100%;
+      background: var(--neutral-tint);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+    }
+
+    .stage-box.tint-blue { background: var(--blue-tint); }
+    .stage-box.tint-mint { background: var(--mint-tint); }
+    .stage-box.tint-violet { background: var(--violet-tint); }
+    .stage-box.tint-amber { background: var(--amber-tint); }
+
+    .stage-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .stage-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .stage-title svg {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+    }
+
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    button.ctrl-btn {
+      appearance: none;
+      border: 1px dashed var(--line-strong);
+      background: var(--surface);
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      padding: 6px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      white-space: nowrap;
+    }
+
+    button.ctrl-btn:hover {
+      border-color: var(--blue);
+      color: var(--text);
+    }
+
+    button.ctrl-btn.active {
+      border-style: solid;
+      border-color: transparent;
+      background: var(--blue);
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    button.ctrl-btn.active-coral {
+      border-style: solid;
+      border-color: transparent;
+      background: var(--coral);
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    button.ctrl-btn.active-mint {
+      border-style: solid;
+      border-color: transparent;
+      background: var(--mint);
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    button.ctrl-btn.active-violet {
+      border-style: solid;
+      border-color: transparent;
+      background: var(--violet);
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    .svg-fluid {
+      display: block;
+      width: 100%;
+      height: auto;
+      overflow: visible;
+    }
+
+    figcaption {
+      margin-top: 10px;
+      font-size: 13.5px;
+      font-weight: 300;
+      color: var(--text-subtle);
+      text-align: center;
+    }
+
+    /* Chat Bubbles for Section 03 */
+    .chat-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .chat-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 10px;
+    }
+
+    .chat-row.me {
+      flex-direction: row-reverse;
+    }
+
+    .avatar-dot {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 700;
+      color: #ffffff;
+      flex-shrink: 0;
+    }
+
+    .avatar-me { background: var(--amber); }
+    .avatar-mentor { background: var(--mint); }
+
+    .bubble {
+      max-width: 78%;
+      padding: 11px 16px;
+      border-radius: 16px;
+      font-size: 14.5px;
+      line-height: 1.55;
+    }
+
+    .bubble-me {
+      background: var(--amber-tint);
+      color: var(--text);
+      border-bottom-right-radius: 4px;
+    }
+
+    .bubble-mentor {
+      background: var(--mint-tint);
+      color: var(--text);
+      border-bottom-left-radius: 4px;
+    }
+
+    .bubble strong {
+      font-weight: 600;
+    }
+
+    /* Slider control */
+    .slider-bar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 14px;
+      margin-top: 14px;
+      padding: 12px 16px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+    }
+
+    .slider-bar label {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .slider-bar input[type="range"] {
+      flex: 1 1 200px;
+      accent-color: var(--mint);
+      cursor: pointer;
+    }
+
+    .slider-readout {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--mint-deep);
+      white-space: nowrap;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      .slider-readout {
+        color: var(--mint);
+      }
+    }
+
+    /* Dynamic readout banner */
+    .info-strip {
+      margin-top: 14px;
+      padding: 12px 16px;
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      border: 1px dashed var(--line-strong);
+      font-size: 14px;
+      color: var(--text-muted);
+      line-height: 1.6;
+    }
+
+    .info-strip strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    /* Progressive disclosure details */
+    details.note-fold {
+      margin-top: 14px;
+      border: 1px dashed var(--line-strong);
+      border-radius: var(--radius-md);
+      padding: 12px 16px;
+      background: transparent;
+    }
+
+    details.note-fold summary {
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-muted);
+      list-style: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    details.note-fold summary::-webkit-details-marker {
+      display: none;
+    }
+
+    details.note-fold summary::before {
+      content: "+";
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      border-radius: 6px;
+      background: var(--blue-tint);
+      color: var(--blue-deep);
+      font-weight: 700;
+      font-size: 14px;
+      flex-shrink: 0;
+    }
+
+    details.note-fold[open] summary::before {
+      content: "−";
+    }
+
+    details.note-fold .fold-body {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--line);
+      font-size: 14.5px;
+      color: var(--text-muted);
+      line-height: 1.68;
+    }
+
+    /* Pulse animation for active nodes */
+    @keyframes softPulse {
+      0%, 100% { transform: scale(1); opacity: 0.9; }
+      50% { transform: scale(1.08); opacity: 0.45; }
+    }
+
+    .pulse-ring {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: softPulse 2.4s ease-in-out infinite;
+    }
+
+    .svg-click-node {
+      cursor: pointer;
+      transition: opacity 0.2s;
+    }
+
+    .svg-click-node:hover {
+      opacity: 0.86;
+    }
+
+    @media (max-width: 600px) {
+      .page-wrap {
+        padding: 28px 16px 56px;
+      }
+      .stage-box {
+        padding: 14px 12px;
+      }
+      .bubble {
+        max-width: 86%;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="page-wrap">
+    <header class="hero">
+      <div class="eyebrow">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="18" cy="18" r="3"></circle>
+          <circle cx="6" cy="6" r="3"></circle>
+          <path d="M13 6h3a2 2 0 0 1 2 2v7"></path>
+          <line x1="6" y1="9" x2="6" y2="21"></line>
+        </svg>
+        软件工程与开源文化
+      </div>
+      <h1>从凌晨误删八十页，到走进开源世界</h1>
+      <p class="lead">一次深圳出差途中的汇报翻车，让一位曾经爱藏私的程序员回溯起自己的技术来路——从大三的 GitHub 敲门砖、师父的点拨，到手写 3D 引擎被同窗和社区大佬接连点醒，最终撞上“开源之后如何守住安全”的新考题。</p>
+      <nav class="toc-row" aria-label="章节导航">
+        <a class="toc-link" href="#sec-01"><span class="toc-num">01</span>凌晨误删与 Git</a>
+        <a class="toc-link" href="#sec-02"><span class="toc-num">02</span>藏私与敲门砖</a>
+        <a class="toc-link" href="#sec-03"><span class="toc-num">03</span>师父的两句反问</a>
+        <a class="toc-link" href="#sec-04"><span class="toc-num">04</span>3D 引擎被点醒</a>
+        <a class="toc-link" href="#sec-05"><span class="toc-num">05</span>开源后的安全题</a>
+      </nav>
+    </header>
+
+    <!-- 01 -->
+    <section class="section" id="sec-01">
+      <div class="section-head">
+        <span class="sec-badge badge-coral">01</span>
+        <h2>凌晨五点误删材料，才想起 Git 的好</h2>
+      </div>
+      <p>上个月我去深圳参加早上八点的工作汇报，飞机晚点，到酒店已经五点多。临睡前我躺在床上打开电脑想再调一下材料，结果工具一通操作，把八十多页内容直接删成了四十多页。离汇报只剩一个多小时，只能仓促凑合收场，效果自然不理想。</p>
+      <p>懊恼之余我一直在想：为什么当时不用 Git 把这份文档管起来？顺着这个念头，我又想到了发明 Git 和 Linux 并把它们开源出来的 Linus——要是没有这两样底座，软件世界真不知道会是什么样子。如果换成我自己，哪怕只是做出像 DeepSeek 这样级别的成果，我真的舍得开源吗？</p>
+
+      <figure class="stage">
+        <div class="stage-box" id="stage-01">
+          <div class="stage-toolbar">
+            <span class="stage-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"></circle>
+                <polyline points="12 6 12 12 16 14"></polyline>
+              </svg>
+              汇报前夜状态对比
+            </span>
+            <div class="btn-group" role="tablist" aria-label="切换版本控制状态">
+              <button class="ctrl-btn active-coral" id="btn-nogit" type="button" onclick="setGitMode('nogit')">现实经历：无备份直接改</button>
+              <button class="ctrl-btn" id="btn-withgit" type="button" onclick="setGitMode('withgit')">假设复盘：有 Git 版本快照</button>
+            </div>
+          </div>
+
+          <svg id="svg-01" class="svg-fluid" viewBox="0 0 800 260" role="img" aria-label="凌晨误删事故与Git备份对比图">
+            <!-- Timeline Base -->
+            <line x1="65" y1="72" x2="735" y2="72" stroke="var(--line-strong)" stroke-width="3" stroke-linecap="round"/>
+
+            <!-- Nodes on timeline -->
+            <circle cx="95" cy="72" r="10" fill="var(--blue)"/>
+            <text x="95" y="46" text-anchor="middle" font-size="14" font-weight="600" fill="var(--text)">04:00 落地</text>
+            <text x="95" y="102" text-anchor="middle" font-size="13" fill="var(--text-muted)">航班延误抵深</text>
+
+            <circle cx="275" cy="72" r="10" fill="var(--blue)"/>
+            <text x="275" y="46" text-anchor="middle" font-size="14" font-weight="600" fill="var(--text)">05:15 进酒店</text>
+            <text x="275" y="102" text-anchor="middle" font-size="13" fill="var(--text-muted)">临时起意再改几处</text>
+
+            <!-- Crisis / Recovery Node -->
+            <circle id="s1-node3-ring" cx="485" cy="72" r="18" fill="var(--danger-tint)" class="pulse-ring"/>
+            <circle id="s1-node3" cx="485" cy="72" r="11" fill="var(--coral-red)"/>
+            <text id="s1-t3-top" x="485" y="46" text-anchor="middle" font-size="14" font-weight="700" fill="var(--coral-red)">05:40 误删骤减</text>
+            <text id="s1-t3-bot" x="485" y="102" text-anchor="middle" font-size="13" fill="var(--text-muted)">未留快照，无法回退</text>
+
+            <circle id="s1-node4" cx="700" cy="72" r="10" fill="var(--coral)"/>
+            <text x="700" y="46" text-anchor="middle" font-size="14" font-weight="600" fill="var(--text)">08:00 汇报</text>
+            <text id="s1-t4-bot" x="700" y="102" text-anchor="middle" font-size="13" fill="var(--coral)">仅剩 1 小时仓促补救</text>
+
+            <!-- Page count meter -->
+            <rect x="65" y="138" width="670" height="96" rx="14" fill="var(--surface)" stroke="var(--line)" stroke-width="1.5"/>
+            <text x="90" y="168" font-size="14" font-weight="600" fill="var(--text)">汇报材料完整度变化</text>
+            <text id="s1-page-label" x="710" y="168" text-anchor="end" font-size="15" font-weight="700" fill="var(--coral-red)">80+ 页 → 40+ 页（丢失近半）</text>
+
+            <!-- Track -->
+            <rect x="90" y="184" width="620" height="22" rx="11" fill="var(--neutral-tint)"/>
+            <!-- Lost ghost bar -->
+            <rect id="s1-ghost-bar" x="90" y="184" width="620" height="22" rx="11" fill="none" stroke="var(--coral-red)" stroke-width="1.5" stroke-dasharray="6 5"/>
+            <!-- Active bar -->
+            <rect id="s1-active-bar" x="90" y="184" width="320" height="22" rx="11" fill="var(--coral-red)"/>
+            <text id="s1-bar-text" x="250" y="199" text-anchor="middle" font-size="13" font-weight="600" fill="#ffffff">幸存 ~40 页</text>
+            <text id="s1-ghost-text" x="560" y="199" text-anchor="middle" font-size="13" font-weight="500" fill="var(--coral-red)">被删掉的 ~40 页无法找回</text>
+          </svg>
+        </div>
+        <figcaption>点击上方按钮对比：没有版本管理时一次误操作就是不可逆损失；有了 Git 提交记录，误删随时能退回上一版。</figcaption>
+      </figure>
+    </section>
+
+    <!-- 02 -->
+    <section class="section" id="sec-02">
+      <div class="section-head">
+        <span class="sec-badge badge-amber">02</span>
+        <h2>从爱藏私的学生，到靠 GitHub 敲开职场大门</h2>
+      </div>
+      <p>认真反省自己，我其实从来不是一个天生无私的人。小学发现好东西舍不得告诉别人，高中听到一首好歌只想自己偷偷听，大学找到好用的学习网站也不愿往外分享。</p>
+      <p>转变发生在大三。软件学院有一门加密算法课，老师顺带给我们介绍了开源社区和 GitHub。我开始试着把几个小项目传上去。结果毕业面试时，面试官问我写过什么软件，看完我的 GitHub 账号后很惊喜——虽然只是几个简单项目，但因为当时做开源的人还不多，我竟凭着这几份公开代码拿到了录用机会。</p>
+
+      <figure class="stage">
+        <div class="stage-box tint-amber">
+          <div class="stage-toolbar">
+            <span class="stage-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+                <path d="M2 17l10 5 10-5"></path>
+                <path d="M2 12l10 5 10-5"></path>
+              </svg>
+              心态与回报的转折路径（点击阶段查看细节）
+            </span>
+          </div>
+
+          <svg class="svg-fluid" viewBox="0 0 800 270" role="img" aria-label="从藏私心态到GitHub公开作品获得工作机会的演进图">
+            <!-- Left Closed Zone -->
+            <rect x="24" y="20" width="286" height="226" rx="16" fill="var(--surface)" stroke="var(--amber)" stroke-width="1.5" stroke-dasharray="6 5"/>
+            <text x="167" y="48" text-anchor="middle" font-size="14" font-weight="600" fill="var(--amber)">封闭口袋：好东西自己留着</text>
+
+            <g class="svg-click-node" onclick="showGrowthTip('primary')">
+              <rect x="46" y="68" width="242" height="44" rx="12" fill="var(--amber-tint)"/>
+              <circle cx="72" cy="90" r="10" fill="var(--amber)"/>
+              <text x="72" y="95" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">小</text>
+              <text x="94" y="95" font-size="14" font-weight="500" fill="var(--text)">小学 · 发现好东西不外传</text>
+            </g>
+
+            <g class="svg-click-node" onclick="showGrowthTip('high')">
+              <rect x="46" y="124" width="242" height="44" rx="12" fill="var(--amber-tint)"/>
+              <circle cx="72" cy="146" r="10" fill="var(--amber)"/>
+              <text x="72" y="151" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">高</text>
+              <text x="94" y="151" font-size="14" font-weight="500" fill="var(--text)">高中 · 好听的歌自己偷偷听</text>
+            </g>
+
+            <g class="svg-click-node" onclick="showGrowthTip('college')">
+              <rect x="46" y="180" width="242" height="44" rx="12" fill="var(--amber-tint)"/>
+              <circle cx="72" cy="202" r="10" fill="var(--amber)"/>
+              <text x="72" y="207" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">大</text>
+              <text x="94" y="207" font-size="14" font-weight="500" fill="var(--text)">大学 · 好用学习站独自收藏</text>
+            </g>
+
+            <!-- Bridge Arrow -->
+            <path d="M 322 135 L 386 135" stroke="var(--blue)" stroke-width="3" stroke-linecap="round"/>
+            <polygon points="384,127 398,135 384,143" fill="var(--blue)"/>
+            <rect x="320" y="92" width="76" height="28" rx="999" fill="var(--blue)"/>
+            <text x="358" y="110" text-anchor="middle" font-size="13" font-weight="600" fill="#ffffff">大三转折</text>
+
+            <!-- Right Open Zone -->
+            <rect x="406" y="20" width="370" height="226" rx="16" fill="var(--surface)" stroke="var(--blue)" stroke-width="1.5"/>
+            <text x="591" y="48" text-anchor="middle" font-size="14" font-weight="600" fill="var(--blue-deep)">公开信号塔：微小代码变成可见凭证</text>
+
+            <g class="svg-click-node" onclick="showGrowthTip('crypto')">
+              <rect x="428" y="68" width="150" height="72" rx="12" fill="var(--blue-tint)"/>
+              <text x="503" y="98" text-anchor="middle" font-size="14" font-weight="600" fill="var(--text)">加密算法课</text>
+              <text x="503" y="121" text-anchor="middle" font-size="13" fill="var(--text-muted)">初次听说 GitHub</text>
+            </g>
+
+            <g class="svg-click-node" onclick="showGrowthTip('repo')">
+              <rect x="604" y="68" width="150" height="72" rx="12" fill="var(--blue-tint)"/>
+              <text x="679" y="98" text-anchor="middle" font-size="14" font-weight="600" fill="var(--text)">上传几个小项目</text>
+              <text x="679" y="121" text-anchor="middle" font-size="13" fill="var(--text-muted)">算不上大贡献</text>
+            </g>
+
+            <path d="M 578 104 L 600 104" stroke="var(--blue)" stroke-width="2.5"/>
+            <path d="M 679 144 L 679 166" stroke="var(--mint)" stroke-width="2.5"/>
+            <polygon points="673,163 679,173 685,163" fill="var(--mint)"/>
+
+            <g class="svg-click-node" onclick="showGrowthTip('offer')">
+              <rect x="428" y="174" width="326" height="52" rx="12" fill="var(--mint)"/>
+              <text x="591" y="197" text-anchor="middle" font-size="14" font-weight="700" fill="#ffffff">校招面试官看到 GitHub → 直接发 Offer</text>
+              <text x="591" y="216" text-anchor="middle" font-size="13" fill="rgba(255,255,255,0.92)">早一步把作品摆到台面上，能力就被看见了</text>
+            </g>
+          </svg>
+
+          <div class="info-strip" id="growth-tip">
+            <strong>点击上方任意卡片</strong>，查看那个阶段的具体心态与收获。
+          </div>
+        </div>
+        <figcaption>把私藏的东西放到公共空间里，哪怕起初只是几个练习项目，也会成为他人认识你的窗口。</figcaption>
+      </figure>
+    </section>
+
+    <!-- 03 -->
+    <section class="section" id="sec-03">
+      <div class="section-head">
+        <span class="sec-badge badge-mint">03</span>
+        <h2>工作一年多想挑战师父，两句反问点破天高地厚</h2>
+      </div>
+      <p>入职后带我的师父是一位工作五年的工程师，手把手教我做软件开发。刚工作那一两年是成长最快的时期，人也很容易飘，觉得软件开发好像也没那么难。有天我忍不住问了师父一个直白的问题：</p>
+
+      <div class="chat-list" aria-label="师徒对话还原">
+        <div class="chat-row me">
+          <span class="avatar-dot avatar-me">我</span>
+          <div class="bubble bubble-me">你把这些本事都教会我了，不担心以后我替代你的研发职位吗？</div>
+        </div>
+        <div class="chat-row">
+          <span class="avatar-dot avatar-mentor">师</span>
+          <div class="bubble bubble-mentor">你跟着我学了一年多、做了几个产品，觉得自己学到东西了吗？</div>
+        </div>
+        <div class="chat-row me">
+          <span class="avatar-dot avatar-me">我</span>
+          <div class="bubble bubble-me">学到了，这绝对是我成长最快的一段日子。</div>
+        </div>
+        <div class="chat-row">
+          <span class="avatar-dot avatar-mentor">师</span>
+          <div class="bubble bubble-mentor"><strong>那你觉得，你把我们这个行业的知识学完了吗？</strong></div>
+        </div>
+        <div class="chat-row me">
+          <span class="avatar-dot avatar-me">我</span>
+          <div class="bubble bubble-me">没有……反而觉得学得越多，不懂的东西越多。</div>
+        </div>
+      </div>
+
+      <figure class="stage">
+        <div class="stage-box tint-mint">
+          <div class="stage-toolbar">
+            <span class="stage-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"></circle>
+                <circle cx="12" cy="12" r="4"></circle>
+              </svg>
+              知识圆圈越大，接触到的未知边缘越长
+            </span>
+          </div>
+
+          <svg id="svg-03" class="svg-fluid" viewBox="0 0 800 280" role="img" aria-label="已学知识与未知行业边界扩张示意图">
+            <!-- Outer universe labels -->
+            <rect x="44" y="24" width="128" height="32" rx="999" fill="var(--surface)" stroke="var(--line-strong)" stroke-dasharray="5 4"/>
+            <text x="108" y="45" text-anchor="middle" font-size="13" fill="var(--text-muted)">前端与交互</text>
+
+            <rect x="628" y="24" width="128" height="32" rx="999" fill="var(--surface)" stroke="var(--line-strong)" stroke-dasharray="5 4"/>
+            <text x="692" y="45" text-anchor="middle" font-size="13" fill="var(--text-muted)">后端与高并发</text>
+
+            <rect x="34" y="218" width="142" height="32" rx="999" fill="var(--surface)" stroke="var(--line-strong)" stroke-dasharray="5 4"/>
+            <text x="105" y="239" text-anchor="middle" font-size="13" fill="var(--text-muted)">数据库与存储</text>
+
+            <rect x="614" y="218" width="152" height="32" rx="999" fill="var(--surface)" stroke="var(--line-strong)" stroke-dasharray="5 4"/>
+            <text x="690" y="239" text-anchor="middle" font-size="13" fill="var(--text-muted)">Linux 底层运维</text>
+
+            <!-- Concentric circles -->
+            <circle id="c-unknown" cx="400" cy="140" r="95" fill="var(--surface)" stroke="var(--mint)" stroke-width="2" stroke-dasharray="7 5"/>
+            <circle id="c-known" cx="400" cy="140" r="42" fill="var(--mint)"/>
+
+            <text id="c-known-label" x="400" y="145" text-anchor="middle" font-size="14" font-weight="700" fill="#ffffff">已掌握</text>
+            <text id="c-unknown-label" x="400" y="68" text-anchor="middle" font-size="13.5" font-weight="600" fill="var(--mint-deep)">看到的未知边界</text>
+          </svg>
+
+          <div class="slider-bar">
+            <label for="knowledge-slider">拖动体验技术成长深度</label>
+            <input id="knowledge-slider" type="range" min="1" max="5" value="2" oninput="updateKnowledgeCircle(this.value)">
+            <span class="slider-readout" id="knowledge-readout">入行 1 年 · 初觉全能</span>
+          </div>
+        </div>
+        <figcaption>师父笑而不担心的底气在于：行业知识根本学不完，藏着那点经验守不住明天。</figcaption>
+      </figure>
+    </section>
+
+    <!-- 04 -->
+    <section class="section" id="sec-04">
+      <div class="section-head">
+        <span class="sec-badge badge-violet">04</span>
+        <h2>业余手写 3D 游戏引擎，被同窗和开源社区轮番点醒</h2>
+      </div>
+      <p>那时候我还不服气，立志成为既懂前端、后端，又懂数据库和 Linux 运维的全栈专家。业余时间我自己写了一个 3D 游戏引擎，自我感觉好得不得了。我挑了一位同样做软件开发的同班同学，神秘兮兮地拿给他看，还嘱咐千万别外传，以后靠它财务自由了带他一把。</p>
+      <p>结果同学一晚上就看出门道：状态怎么保存？多半用的是短连接而不是长连接吧？看了三天更是挑出一大堆问题。我瞬间受了打击——明明起步差不多、学的东西也差不多，如果我不拿给别人看，永远不知道自己写的代码藏着这么多硬伤。于是我干脆把引擎开源，和网上的开发者一起聊天，行业大佬看完都只是笑了笑。那一刻我才看清，从前视若珍宝、恨不得拿去申请专利的“小巧思”，放进开源世界里是多么微不足道。</p>
+
+      <figure class="stage">
+        <div class="stage-box tint-violet">
+          <div class="stage-toolbar">
+            <span class="stage-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2"></polygon>
+                <line x1="12" y1="22" x2="12" y2="15.5"></line>
+                <polyline points="22 8.5 12 15.5 2 8.5"></polyline>
+              </svg>
+              3D 游戏引擎的三次视角照妖镜
+            </span>
+            <div class="btn-group" role="tablist" aria-label="切换引擎检验阶段">
+              <button class="ctrl-btn active-violet" id="eng-btn-1" type="button" onclick="setEngineStage(1)">1. 闭门自嗨</button>
+              <button class="ctrl-btn" id="eng-btn-2" type="button" onclick="setEngineStage(2)">2. 同学夜审</button>
+              <button class="ctrl-btn" id="eng-btn-3" type="button" onclick="setEngineStage(3)">3. 开源见大佬</button>
+            </div>
+          </div>
+
+          <svg id="svg-04" class="svg-fluid" viewBox="0 0 800 265" role="img" aria-label="3D游戏引擎从自以为是到开源看清行业广度的三阶段图">
+            <!-- Left: Engine Core -->
+            <rect x="34" y="28" width="296" height="208" rx="16" fill="var(--surface)" stroke="var(--violet)" stroke-width="1.5"/>
+            <text x="182" y="56" text-anchor="middle" font-size="14" font-weight="600" fill="var(--text)">自研 3D 游戏引擎代码</text>
+
+            <!-- 3D wireframe cube icon inside -->
+            <polygon points="182,78 232,104 232,158 182,184 132,158 132,104" fill="var(--violet-tint)" stroke="var(--violet)" stroke-width="2"/>
+            <polyline points="132,104 182,130 232,104" fill="none" stroke="var(--violet)" stroke-width="2"/>
+            <line x1="182" y1="130" x2="182" y2="184" stroke="var(--violet)" stroke-width="2"/>
+
+            <rect id="eng-pill-1" x="62" y="196" width="110" height="26" rx="999" fill="var(--violet)"/>
+            <text id="eng-pill-1-txt" x="117" y="213" text-anchor="middle" font-size="13" font-weight="600" fill="#ffffff">自封核心巧思</text>
+
+            <rect id="eng-pill-2" x="188" y="196" width="116" height="26" rx="999" fill="var(--neutral-tint)" stroke="var(--line-strong)" stroke-dasharray="4 3"/>
+            <text id="eng-pill-2-txt" x="246" y="213" text-anchor="middle" font-size="13" font-weight="500" fill="var(--text-muted)">暗藏连接隐患</text>
+
+            <!-- Center Lens Beam -->
+            <path id="eng-beam" d="M 338 132 L 430 132" stroke="var(--violet)" stroke-width="3.5" stroke-linecap="round"/>
+            <polygon id="eng-arrow" points="428,124 444,132 428,140" fill="var(--violet)"/>
+
+            <!-- Right: External Reality -->
+            <rect id="eng-right-box" x="452" y="28" width="314" height="208" rx="16" fill="var(--surface)" stroke="var(--line-strong)" stroke-width="1.5"/>
+            <text id="eng-right-title" x="609" y="60" text-anchor="middle" font-size="15" font-weight="700" fill="var(--violet)">第一阶段：自我滤镜</text>
+            <text id="eng-right-l1" x="609" y="102" text-anchor="middle" font-size="14" fill="var(--text)">觉得别人想不到这套设计</text>
+            <text id="eng-right-l2" x="609" y="132" text-anchor="middle" font-size="14" fill="var(--text)">想保密甚至盘算申请专利发财</text>
+            <rect id="eng-right-badge" x="504" y="164" width="210" height="40" rx="10" fill="var(--violet-tint)"/>
+            <text id="eng-right-l3" x="609" y="189" text-anchor="middle" font-size="13.5" font-weight="600" fill="var(--violet)">真实水位：尚未经受他人检验</text>
+          </svg>
+        </div>
+        <figcaption>切换三个阶段可以看到：没有外部反馈的“独家核心技术”，往往只是没遇到真正懂行的人。</figcaption>
+      </figure>
+
+      <details class="note-fold">
+        <summary>延伸体会：为什么同窗之间思考深度会拉开差距？</summary>
+        <div class="fold-body">
+          两人明明在同一所学校起步、学差不多的课程、进同一个行业，但各自深耕的业务场景不同，对状态管理、网络长短连接和架构边界的敏感度很快就会拉开差距。把代码捂在手里只会自我陶醉，亮出来挨几句批评，反而省下几个月弯路。
+        </div>
+      </details>
+    </section>
+
+    <!-- 05 -->
+    <section class="section" id="sec-05">
+      <div class="section-head">
+        <span class="sec-badge badge-blue">05</span>
+        <h2>代码开源出去之后，安全边界又该怎么守？</h2>
+      </div>
+      <p>想通了开源的意义、真的把代码放出去以后，一个避不开的工程问题马上就摆到了面前：无论是公司产品还是个人软件，我们总要把一部分关键数据存起来，不能让攻击者轻易看到；也总有些不想直接暴露的东西，需要做加密和隔离。开源与安全之间，到底该如何妥善保存？</p>
+
+      <figure class="stage">
+        <div class="stage-box tint-blue">
+          <div class="stage-toolbar">
+            <span class="stage-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+              </svg>
+              开源架构的公开区与保护区（点击模块查看边界）
+            </span>
+          </div>
+
+          <svg class="svg-fluid" viewBox="0 0 800 245" role="img" aria-label="开源代码公开区与加密安全保护区双层示意图">
+            <!-- Left Open Zone -->
+            <rect x="28" y="22" width="356" height="200" rx="16" fill="var(--surface)" stroke="var(--blue)" stroke-width="2" stroke-dasharray="7 5"/>
+            <text x="206" y="52" text-anchor="middle" font-size="14.5" font-weight="700" fill="var(--blue-deep)">公开协作区（可开源）</text>
+
+            <g class="svg-click-node" onclick="showSecTip('framework')">
+              <rect x="52" y="74" width="308" height="58" rx="12" fill="var(--blue-tint)"/>
+              <text x="206" y="100" text-anchor="middle" font-size="14" font-weight="600" fill="var(--text)">通用框架与引擎主干</text>
+              <text x="206" y="121" text-anchor="middle" font-size="13" fill="var(--text-muted)">接受社区审视，越晒越健壮</text>
+            </g>
+
+            <g class="svg-click-node" onclick="showSecTip('protocol')">
+              <rect x="52" y="146" width="308" height="58" rx="12" fill="var(--blue-tint)"/>
+              <text x="206" y="172" text-anchor="middle" font-size="14" font-weight="600" fill="var(--text)">公开加密算法实现</text>
+              <text x="206" y="193" text-anchor="middle" font-size="13" fill="var(--text-muted)">算法不怕公开，靠密钥守住安全</text>
+            </g>
+
+            <!-- Divider Shield -->
+            <line x1="400" y1="30" x2="400" y2="214" stroke="var(--line-strong)" stroke-width="2" stroke-dasharray="4 4"/>
+            <circle cx="400" cy="122" r="22" fill="var(--mint)"/>
+            <text x="400" y="127" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">隔离</text>
+
+            <!-- Right Protected Zone -->
+            <rect x="416" y="22" width="356" height="200" rx="16" fill="var(--surface)" stroke="var(--mint)" stroke-width="2"/>
+            <text x="594" y="52" text-anchor="middle" font-size="14.5" font-weight="700" fill="var(--mint-deep)">加密保护区（防攻击者读取）</text>
+
+            <g class="svg-click-node" onclick="showSecTip('data')">
+              <rect x="440" y="74" width="308" height="58" rx="12" fill="var(--mint-tint)"/>
+              <text x="594" y="100" text-anchor="middle" font-size="14" font-weight="600" fill="var(--text)">加密存储的业务数据</text>
+              <text x="594" y="121" text-anchor="middle" font-size="13" fill="var(--text-muted)">就算仓库公开，密文依然不可读</text>
+            </g>
+
+            <g class="svg-click-node" onclick="showSecTip('secret')">
+              <rect x="440" y="146" width="308" height="58" rx="12" fill="var(--mint-tint)"/>
+              <text x="594" y="172" text-anchor="middle" font-size="14" font-weight="600" fill="var(--text)">不想暴露的核心配置与密钥</text>
+              <text x="594" y="193" text-anchor="middle" font-size="13" fill="var(--text-muted)">脱离源码仓库单独托管保存</text>
+            </g>
+          </svg>
+
+          <div class="info-strip" id="sec-tip">
+            <strong>点击左右两侧任意模块</strong>，理清“代码公开”和“数据加密”如何各司其职。
+          </div>
+        </div>
+        <figcaption>这恰好呼应了大三那门加密算法课：开源公开的是逻辑与代码，真正需要加密藏好的，是数据和密钥。</figcaption>
+      </figure>
+    </section>
+  </main>
+
+  <script>
+    function setGitMode(mode) {
+      const btnNo = document.getElementById('btn-nogit');
+      const btnYes = document.getElementById('btn-withgit');
+      const node3Ring = document.getElementById('s1-node3-ring');
+      const node3 = document.getElementById('s1-node3');
+      const t3Top = document.getElementById('s1-t3-top');
+      const t3Bot = document.getElementById('s1-t3-bot');
+      const node4 = document.getElementById('s1-node4');
+      const t4Bot = document.getElementById('s1-t4-bot');
+      const pageLabel = document.getElementById('s1-page-label');
+      const activeBar = document.getElementById('s1-active-bar');
+      const barText = document.getElementById('s1-bar-text');
+      const ghostBar = document.getElementById('s1-ghost-bar');
+      const ghostText = document.getElementById('s1-ghost-text');
+
+      if (mode === 'nogit') {
+        btnNo.className = 'ctrl-btn active-coral';
+        btnYes.className = 'ctrl-btn';
+        node3Ring.setAttribute('fill', 'var(--danger-tint)');
+        node3.setAttribute('fill', 'var(--coral-red)');
+        t3Top.setAttribute('fill', 'var(--coral-red)');
+        t3Top.textContent = '05:40 误删骤减';
+        t3Bot.textContent = '未留快照，无法回退';
+        node4.setAttribute('fill', 'var(--coral)');
+        t4Bot.setAttribute('fill', 'var(--coral)');
+        t4Bot.textContent = '仅剩 1 小时仓促补救';
+        pageLabel.setAttribute('fill', 'var(--coral-red)');
+        pageLabel.textContent = '80+ 页 → 40+ 页（丢失近半）';
+        activeBar.setAttribute('width', '320');
+        activeBar.setAttribute('fill', 'var(--coral-red)');
+        barText.setAttribute('x', '250');
+        barText.textContent = '幸存 ~40 页';
+        ghostBar.style.opacity = '1';
+        ghostText.style.opacity = '1';
+      } else {
+        btnNo.className = 'ctrl-btn';
+        btnYes.className = 'ctrl-btn active-mint';
+        node3Ring.setAttribute('fill', 'var(--mint-tint)');
+        node3.setAttribute('fill', 'var(--mint)');
+        t3Top.setAttribute('fill', 'var(--mint-deep)');
+        t3Top.textContent = '05:40 误删后一键回滚';
+        t3Bot.textContent = 'git checkout 恢复完整提交';
+        node4.setAttribute('fill', 'var(--mint)');
+        t4Bot.setAttribute('fill', 'var(--mint-deep)');
+        t4Bot.textContent = '80+ 页完好如初，安心睡一觉';
+        pageLabel.setAttribute('fill', 'var(--mint-deep)');
+        pageLabel.textContent = '80+ 页 → 80+ 页（100% 完整）';
+        activeBar.setAttribute('width', '620');
+        activeBar.setAttribute('fill', 'var(--mint)');
+        barText.setAttribute('x', '400');
+        barText.textContent = '完整保留 80+ 页历史版本';
+        ghostBar.style.opacity = '0';
+        ghostText.style.opacity = '0';
+      }
+    }
+
+    const growthTips = {
+      primary: '<strong>小学时期：</strong>发现一点好玩的东西总想捂在自己手里，觉得独享才珍贵。',
+      high: '<strong>高中时期：</strong>碰到真正打动自己的好歌也不愿分享给同学，只想一个人偷偷听。',
+      college: '<strong>大学早期：</strong>找到好用的学习网站自己藏着用，从没想过自己能做什么公开贡献。',
+      crypto: '<strong>大三加密算法课：</strong>第一次从老师口中听到“开源”和 GitHub，原来代码还能这样公开协作。',
+      repo: '<strong>上传练习项目：</strong>当时传上去的只是几个简单的练手项目，远算不上什么大事。',
+      offer: '<strong>校招面试现场：</strong>面试官看过 GitHub 后很意外，觉得有开源意识很难得，能力不算出众也顺利拿到了机会。'
+    };
+
+    function showGrowthTip(key) {
+      const box = document.getElementById('growth-tip');
+      if (growthTips[key]) {
+        box.innerHTML = growthTips[key];
+      }
+    }
+
+    const knowledgeLevels = {
+      '1': { kr: 26, ur: 62, text: '刚入校门 · 以为学会几门课就够了', label: '已知一小块' },
+      '2': { kr: 42, ur: 95, text: '入行 1 年 · 初觉全能，想问师父怕不怕被替代', label: '看到的未知边界' },
+      '3': { kr: 56, ur: 112, text: '入行 2 年 · 碰过全栈与引擎，开始发现盲区', label: '边界向外急剧扩大' },
+      '4': { kr: 70, ur: 125, text: '入行多年 · 学得越多，越觉得不懂的东西太多', label: '永远学不完的行业版图' },
+      '5': { kr: 82, ur: 132, text: '开源视野 · 在社区面前始终保持敬畏', label: '个人所知只是沧海一粟' }
+    };
+
+    function updateKnowledgeCircle(val) {
+      const cfg = knowledgeLevels[String(val)];
+      if (!cfg) return;
+      document.getElementById('c-known').setAttribute('r', cfg.kr);
+      document.getElementById('c-unknown').setAttribute('r', cfg.ur);
+      document.getElementById('knowledge-readout').textContent = cfg.text;
+      const uLabel = document.getElementById('c-unknown-label');
+      uLabel.textContent = cfg.label;
+      uLabel.setAttribute('y', String(140 - cfg.ur + 22));
+    }
+
+    const engineStages = {
+      1: {
+        btnClass: 'active-violet',
+        color: 'var(--violet)',
+        tint: 'var(--violet-tint)',
+        title: '第一阶段：自我滤镜',
+        l1: '觉得别人想不到这套设计',
+        l2: '想保密甚至盘算申请专利发财',
+        l3: '真实水位：尚未经受他人检验',
+        pill1Bg: 'var(--violet)',
+        pill1Txt: '#ffffff',
+        pill2Bg: 'var(--neutral-tint)',
+        pill2Txt: 'var(--text-muted)'
+      },
+      2: {
+        btnClass: 'active-coral',
+        color: 'var(--coral)',
+        tint: 'var(--coral-tint)',
+        title: '第二阶段：同学夜审',
+        l1: '一晚上看出短连接与状态保存硬伤',
+        l2: '三天连续挑出一堆工程漏洞',
+        l3: '真实水位：不给别人看永远不知有错',
+        pill1Bg: 'var(--neutral-tint)',
+        pill1Txt: 'var(--text-muted)',
+        pill2Bg: 'var(--coral)',
+        pill2Txt: '#ffffff'
+      },
+      3: {
+        btnClass: 'active-mint',
+        color: 'var(--mint)',
+        tint: 'var(--mint-tint)',
+        title: '第三阶段：开源见大佬',
+        l1: '行业前辈看完只是笑着点拨几句',
+        l2: '昔日视若珍宝的小巧思瞬间祛魅',
+        l3: '真实水位：走进开源方知行业广阔',
+        pill1Bg: 'var(--neutral-tint)',
+        pill1Txt: 'var(--text-muted)',
+        pill2Bg: 'var(--mint)',
+        pill2Txt: '#ffffff'
+      }
+    };
+
+    function setEngineStage(stage) {
+      const s = engineStages[stage];
+      if (!s) return;
+      [1, 2, 3].forEach((n) => {
+        const b = document.getElementById('eng-btn-' + n);
+        b.className = n === stage ? 'ctrl-btn ' + s.btnClass : 'ctrl-btn';
+      });
+      document.getElementById('eng-beam').setAttribute('stroke', s.color);
+      document.getElementById('eng-arrow').setAttribute('fill', s.color);
+      const titleEl = document.getElementById('eng-right-title');
+      titleEl.setAttribute('fill', s.color);
+      titleEl.textContent = s.title;
+      document.getElementById('eng-right-l1').textContent = s.l1;
+      document.getElementById('eng-right-l2').textContent = s.l2;
+      document.getElementById('eng-right-badge').setAttribute('fill', s.tint);
+      const l3El = document.getElementById('eng-right-l3');
+      l3El.setAttribute('fill', s.color);
+      l3El.textContent = s.l3;
+
+      document.getElementById('eng-pill-1').setAttribute('fill', s.pill1Bg);
+      document.getElementById('eng-pill-1-txt').setAttribute('fill', s.pill1Txt);
+      document.getElementById('eng-pill-2').setAttribute('fill', s.pill2Bg);
+      document.getElementById('eng-pill-2-txt').setAttribute('fill', s.pill2Txt);
+    }
+
+    const secTips = {
+      framework: '<strong>通用框架与引擎主干：</strong>这些基础结构越公开，越容易被社区帮忙发现长短连接或状态管理的隐藏 bug。',
+      protocol: '<strong>公开加密算法实现：</strong>真正稳固的加密体系不靠“藏着算法不让人看”，代码公开反而能让更多人验证它没有漏洞。',
+      data: '<strong>加密存储的业务数据：</strong>无论是公司产品还是个人软件，用户和业务数据都要经过加密再落地，不让攻击者直接读到明文。',
+      secret: '<strong>核心配置与密钥：</strong>真正不能暴露出去的密钥与敏感凭证必须和开源仓库彻底隔离，绝不能直接写进代码提交上去。'
+    };
+
+    function showSecTip(key) {
+      const box = document.getElementById('sec-tip');
+      if (secTips[key]) {
+        box.innerHTML = secTips[key];
+      }
+    }
+  </script>
+</body>
+</html>

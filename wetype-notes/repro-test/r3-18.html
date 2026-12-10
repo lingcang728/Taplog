@@ -1,0 +1,1355 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>N 皇后：从穷举到剪枝回溯</title>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    :root {
+      --page-bg: #f6f3ec;
+      --surface: #fdfcf9;
+      --panel: #eeeae0;
+      --panel-strong: #e4dfd2;
+      --border: rgba(38, 42, 48, 0.10);
+      --text: #1f242c;
+      --muted: #5d6470;
+      --cobalt: #2354a6;
+      --cobalt-soft: rgba(35, 84, 166, 0.12);
+      --amber: #b86f18;
+      --amber-soft: rgba(184, 111, 24, 0.14);
+      --danger: #b5403a;
+      --danger-soft: rgba(181, 64, 58, 0.13);
+      --ok: #267352;
+      --ok-soft: rgba(38, 115, 82, 0.14);
+      --cell-light: #faf8f2;
+      --cell-dark: #e6e0d2;
+      --code-bg: #ebe6da;
+      --shadow: 0 2px 10px rgba(31, 36, 44, 0.04);
+      --radius-lg: 16px;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page-bg: #141619;
+        --surface: #1b1e23;
+        --panel: #242830;
+        --panel-strong: #2d323c;
+        --border: rgba(230, 232, 236, 0.09);
+        --text: #e6e8ec;
+        --muted: #9aa1ae;
+        --cobalt: #6c9ef0;
+        --cobalt-soft: rgba(108, 158, 240, 0.16);
+        --amber: #e2a54f;
+        --amber-soft: rgba(226, 165, 79, 0.16);
+        --danger: #e0726b;
+        --danger-soft: rgba(224, 114, 107, 0.18);
+        --ok: #5bbd8e;
+        --ok-soft: rgba(91, 189, 142, 0.16);
+        --cell-light: #262a33;
+        --cell-dark: #1f232b;
+        --code-bg: #20242c;
+        --shadow: 0 2px 12px rgba(0, 0, 0, 0.25);
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: var(--page-bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+      line-height: 1.7;
+      font-size: 15.5px;
+      -webkit-font-smoothing: antialiased;
+      padding: 36px 18px 64px;
+    }
+
+    .container {
+      max-width: 740px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    header.hero {
+      padding: 8px 4px 4px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: var(--cobalt);
+      background: var(--cobalt-soft);
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+
+    h1 {
+      font-size: 27px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.3;
+      margin-bottom: 8px;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 15px;
+    }
+
+    .module {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 22px 24px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .module-head {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .module-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: var(--radius-sm);
+      background: var(--panel);
+      color: var(--cobalt);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .module-icon.amber {
+      color: var(--amber);
+    }
+
+    h2 {
+      font-size: 18px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+    }
+
+    p.prose {
+      color: var(--text);
+      font-size: 15px;
+    }
+
+    .callout {
+      background: var(--panel);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      font-size: 14px;
+      color: var(--text);
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .callout-icon {
+      color: var(--amber);
+      flex-shrink: 0;
+      margin-top: 3px;
+    }
+
+    .panel-box {
+      background: var(--panel);
+      border-radius: var(--radius-md);
+      padding: 16px;
+    }
+
+    .split-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    .sub-panel {
+      background: var(--panel);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .sub-title {
+      font-size: 13.5px;
+      font-weight: 650;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: var(--text);
+    }
+
+    .badge {
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--panel-strong);
+      color: var(--muted);
+    }
+
+    .badge.cobalt {
+      background: var(--cobalt-soft);
+      color: var(--cobalt);
+    }
+
+    .badge.amber {
+      background: var(--amber-soft);
+      color: var(--amber);
+    }
+
+    .badge.ok {
+      background: var(--ok-soft);
+      color: var(--ok);
+    }
+
+    .badge.danger {
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
+
+    svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    /* Interactive Diagonal Probe */
+    .probe-wrap {
+      display: grid;
+      grid-template-columns: 240px 1fr;
+      gap: 18px;
+      align-items: center;
+    }
+
+    .board-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      background: var(--panel-strong);
+      padding: 6px;
+      border-radius: var(--radius-md);
+      user-select: none;
+    }
+
+    .board-cell {
+      aspect-ratio: 1;
+      border-radius: 6px;
+      border: none;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+      background: var(--cell-light);
+      transition: transform 0.12s ease, background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .board-cell.alt {
+      background: var(--cell-dark);
+    }
+
+    .board-cell:hover {
+      transform: scale(0.96);
+    }
+
+    .board-cell.diag-main {
+      background: var(--cobalt-soft);
+      color: var(--cobalt);
+    }
+
+    .board-cell.diag-anti {
+      background: var(--amber-soft);
+      color: var(--amber);
+    }
+
+    .board-cell.same-rc {
+      background: var(--panel-strong);
+      color: var(--text);
+    }
+
+    .board-cell.selected {
+      background: var(--cobalt);
+      color: #ffffff;
+    }
+
+    .probe-info {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .formula-row {
+      background: var(--surface);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13.5px;
+    }
+
+    .formula-label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .dot.cobalt { background: var(--cobalt); }
+    .dot.amber { background: var(--amber); }
+    .dot.muted { background: var(--muted); }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+    }
+
+    /* DFS Stepper */
+    .dfs-layout {
+      display: grid;
+      grid-template-columns: 205px 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+
+    .dfs-board {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      background: var(--panel-strong);
+      padding: 6px;
+      border-radius: var(--radius-md);
+    }
+
+    .dfs-cell {
+      aspect-ratio: 1;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+      background: var(--cell-light);
+      color: var(--muted);
+      position: relative;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    .dfs-cell.alt { background: var(--cell-dark); }
+    .dfs-cell.queen { background: var(--cobalt); color: #ffffff; }
+    .dfs-cell.trying { background: var(--amber-soft); color: var(--amber); }
+    .dfs-cell.conflict { background: var(--danger-soft); color: var(--danger); }
+    .dfs-cell.solved { background: var(--ok); color: #ffffff; }
+
+    .controls-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border: none;
+      border-radius: var(--radius-sm);
+      padding: 7px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--surface);
+      color: var(--text);
+      transition: background-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: var(--panel-strong);
+    }
+
+    .btn:active:not(:disabled) {
+      transform: scale(0.97);
+    }
+
+    .btn.primary {
+      background: var(--cobalt);
+      color: #ffffff;
+    }
+
+    .btn.primary:hover:not(:disabled) {
+      filter: brightness(1.08);
+      background: var(--cobalt);
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .step-status {
+      margin-left: auto;
+      font-size: 12.5px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .dfs-caption {
+      background: var(--surface);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-size: 13.5px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* Code Quiz */
+    .code-block {
+      background: var(--code-bg);
+      border-radius: var(--radius-md);
+      padding: 16px 18px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13.5px;
+      line-height: 1.85;
+      overflow-x: auto;
+      color: var(--text);
+    }
+
+    .kw { color: var(--cobalt); font-weight: 650; }
+    .cm { color: var(--muted); }
+
+    .blank-slot {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 112px;
+      padding: 1px 10px;
+      margin: 0 2px;
+      border-radius: 6px;
+      border: none;
+      background: var(--surface);
+      color: var(--cobalt);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 650;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .blank-slot.active {
+      background: var(--cobalt-soft);
+      box-shadow: inset 0 0 0 1.5px var(--cobalt);
+    }
+
+    .blank-slot.correct {
+      background: var(--ok-soft);
+      color: var(--ok);
+    }
+
+    .blank-slot.wrong {
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
+
+    .quiz-options {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .chip-btn {
+      border: none;
+      border-radius: var(--radius-sm);
+      padding: 6px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12.5px;
+      font-weight: 600;
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      transition: background-color 0.15s ease;
+    }
+
+    .chip-btn:hover {
+      background: var(--cobalt-soft);
+      color: var(--cobalt);
+    }
+
+    .quiz-feedback {
+      font-size: 13.5px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      color: var(--muted);
+      margin-top: 10px;
+    }
+
+    .quiz-feedback.ok {
+      background: var(--ok-soft);
+      color: var(--ok);
+    }
+
+    .quiz-feedback.err {
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
+
+    .elements-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .element-card {
+      background: var(--panel);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+    }
+
+    .element-card strong {
+      display: block;
+      font-size: 13.5px;
+      margin-bottom: 2px;
+      color: var(--text);
+    }
+
+    .element-card span {
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    footer {
+      text-align: center;
+      font-size: 12.5px;
+      color: var(--muted);
+      padding-top: 6px;
+    }
+
+    @media (max-width: 640px) {
+      .split-grid,
+      .probe-wrap,
+      .dfs-layout,
+      .elements-grid {
+        grid-template-columns: 1fr;
+      }
+      .module {
+        padding: 18px 16px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="hero">
+      <div class="eyebrow">
+        <i data-lucide="crown" style="width:14px;height:14px;"></i>
+        <span>算法可视化笔记</span>
+      </div>
+      <h1>N 皇后：从穷举到剪枝回溯</h1>
+      <p class="subtitle">以 4×4 棋盘为例，看问题如何从全排列穷举收敛到树上剪枝与回溯。</p>
+    </header>
+
+    <!-- 模块 1：皇后攻击范围 & 表示降维 -->
+    <section class="module">
+      <div class="module-head">
+        <div class="module-icon"><i data-lucide="layers" style="width:17px;height:17px;"></i></div>
+        <h2>皇后攻击范围与表示降维</h2>
+      </div>
+      <p class="prose">皇后可沿同行、同列、主对角线与副对角线四个方向攻击。要在 N×N 棋盘摆下 N 个互不冲突的皇后，本质是寻找无碰撞的坐标组合。</p>
+
+      <!-- 皇后四向攻击范围图 -->
+      <div class="panel-box">
+        <div class="sub-title" style="margin-bottom:10px;">
+          <span>四向攻击覆盖（以第 2 行第 2 列为例）</span>
+          <span class="badge amber">4 个受控方向</span>
+        </div>
+        <svg viewBox="0 0 560 170" aria-label="皇后四向攻击范围图">
+          <!-- 左侧 4x4 棋盘 -->
+          <g transform="translate(20, 10)">
+            <!-- 格子底色 -->
+            <rect x="0" y="0" width="36" height="36" rx="5" fill="var(--amber-soft)" />
+            <rect x="38" y="0" width="36" height="36" rx="5" fill="var(--cobalt-soft)" />
+            <rect x="76" y="0" width="36" height="36" rx="5" fill="var(--amber-soft)" />
+            <rect x="114" y="0" width="36" height="36" rx="5" fill="var(--cell-dark)" />
+
+            <rect x="0" y="38" width="36" height="36" rx="5" fill="var(--cobalt-soft)" />
+            <rect x="38" y="38" width="36" height="36" rx="5" fill="var(--cobalt)" />
+            <rect x="76" y="38" width="36" height="36" rx="5" fill="var(--cobalt-soft)" />
+            <rect x="114" y="38" width="36" height="36" rx="5" fill="var(--cobalt-soft)" />
+
+            <rect x="0" y="76" width="36" height="36" rx="5" fill="var(--amber-soft)" />
+            <rect x="38" y="76" width="36" height="36" rx="5" fill="var(--cobalt-soft)" />
+            <rect x="76" y="76" width="36" height="36" rx="5" fill="var(--amber-soft)" />
+            <rect x="114" y="76" width="36" height="36" rx="5" fill="var(--cell-dark)" />
+
+            <rect x="0" y="114" width="36" height="36" rx="5" fill="var(--cell-light)" />
+            <rect x="38" y="114" width="36" height="36" rx="5" fill="var(--cobalt-soft)" />
+            <rect x="76" y="114" width="36" height="36" rx="5" fill="var(--cell-light)" />
+            <rect x="114" y="114" width="36" height="36" rx="5" fill="var(--amber-soft)" />
+
+            <!-- 攻击线 -->
+            <line x1="8" y1="56" x2="142" y2="56" stroke="var(--cobalt)" stroke-width="2" stroke-dasharray="4 3" />
+            <line x1="56" y1="8" x2="56" y2="142" stroke="var(--cobalt)" stroke-width="2" stroke-dasharray="4 3" />
+            <line x1="12" y1="12" x2="138" y2="138" stroke="var(--amber)" stroke-width="2" stroke-dasharray="4 3" />
+            <line x1="100" y1="12" x2="12" y2="100" stroke="var(--amber)" stroke-width="2" stroke-dasharray="4 3" />
+
+            <!-- 皇后字母标记 -->
+            <circle cx="56" cy="56" r="13" fill="var(--cobalt)" />
+            <text x="56" y="61" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="700">Q</text>
+          </g>
+
+          <!-- 右侧图例与说明 -->
+          <g transform="translate(205, 22)" font-size="13" fill="var(--text)">
+            <rect x="0" y="0" width="14" height="14" rx="4" fill="var(--cobalt-soft)" />
+            <text x="24" y="12" font-weight="600">同行 / 同列攻击</text>
+            <text x="24" y="30" fill="var(--muted)" font-size="12">所在第 2 行、第 2 列其余格均不可落子</text>
+
+            <rect x="0" y="52" width="14" height="14" rx="4" fill="var(--amber-soft)" />
+            <text x="24" y="64" font-weight="600">主 / 副对角线攻击</text>
+            <text x="24" y="82" fill="var(--muted)" font-size="12">左斜与右斜两条对角线同样互斥</text>
+
+            <rect x="0" y="104" width="14" height="14" rx="4" fill="var(--cell-dark)" />
+            <text x="24" y="116" font-weight="600">安全候选格（仅剩 4 格）</text>
+            <text x="24" y="134" fill="var(--muted)" font-size="12">每放入 1 个皇后，棋盘可用空间急剧收缩</text>
+          </g>
+        </svg>
+      </div>
+
+      <p class="prose">若用二维矩阵存棋盘，4×4 共 16 格仅有 4 个有效位，空间为 O(N²)。利用“每行每列恰有一皇后”的规律，改用一维数组 pos[row] = col，空间降至 O(N)，解空间压缩为 1~N 的全排列。</p>
+
+      <!-- 二维矩阵 vs 一维排列 独立双栏图解 -->
+      <div class="split-grid">
+        <div class="sub-panel">
+          <div class="sub-title">
+            <span>二维稀疏矩阵</span>
+            <span class="badge">空间 O(N²)</span>
+          </div>
+          <svg viewBox="0 0 220 130" aria-label="二维矩阵表示">
+            <g transform="translate(46, 6)" font-family="ui-monospace, monospace" font-size="12" font-weight="600">
+              <!-- 4x4 grid -->
+              <rect x="0" y="0" width="28" height="24" rx="4" fill="var(--surface)" />
+              <text x="14" y="16" text-anchor="middle" fill="var(--muted)">0</text>
+              <rect x="32" y="0" width="28" height="24" rx="4" fill="var(--cobalt)" />
+              <text x="46" y="16" text-anchor="middle" fill="#fff">1</text>
+              <rect x="64" y="0" width="28" height="24" rx="4" fill="var(--surface)" />
+              <text x="78" y="16" text-anchor="middle" fill="var(--muted)">0</text>
+              <rect x="96" y="0" width="28" height="24" rx="4" fill="var(--surface)" />
+              <text x="110" y="16" text-anchor="middle" fill="var(--muted)">0</text>
+
+              <rect x="0" y="28" width="28" height="24" rx="4" fill="var(--surface)" />
+              <text x="14" y="44" text-anchor="middle" fill="var(--muted)">0</text>
+              <rect x="32" y="28" width="28" height="24" rx="4" fill="var(--surface)" />
+              <text x="46" y="44" text-anchor="middle" fill="var(--muted)">0</text>
+              <rect x="64" y="28" width="28" height="24" rx="4" fill="var(--surface)" />
+              <text x="78" y="44" text-anchor="middle" fill="var(--muted)">0</text>
+              <rect x="96" y="28" width="28" height="24" rx="4" fill="var(--cobalt)" />
+              <text x="110" y="44" text-anchor="middle" fill="#fff">1</text>
+
+              <rect x="0" y="56" width="28" height="24" rx="4" fill="var(--cobalt)" />
+              <text x="14" y="72" text-anchor="middle" fill="#fff">1</text>
+              <rect x="32" y="56" width="28" height="24" rx="4" fill="var(--surface)" />
+              <text x="46" y="72" text-anchor="middle" fill="var(--muted)">0</text>
+              <rect x="64" y="56" width="28" height="24" rx="4" fill="var(--surface)" />
+              <text x="78" y="72" text-anchor="middle" fill="var(--muted)">0</text>
+              <rect x="96" y="56" width="28" height="24" rx="4" fill="var(--surface)" />
+              <text x="110" y="72" text-anchor="middle" fill="var(--muted)">0</text>
+
+              <rect x="0" y="84" width="28" height="24" rx="4" fill="var(--surface)" />
+              <text x="14" y="100" text-anchor="middle" fill="var(--muted)">0</text>
+              <rect x="32" y="84" width="28" height="24" rx="4" fill="var(--surface)" />
+              <text x="46" y="100" text-anchor="middle" fill="var(--muted)">0</text>
+              <rect x="64" y="84" width="28" height="24" rx="4" fill="var(--cobalt)" />
+              <text x="78" y="100" text-anchor="middle" fill="#fff">1</text>
+              <rect x="96" y="84" width="28" height="24" rx="4" fill="var(--surface)" />
+              <text x="110" y="100" text-anchor="middle" fill="var(--muted)">0</text>
+            </g>
+            <text x="110" y="126" text-anchor="middle" font-size="11.5" fill="var(--muted)">16 格中有 12 个 0，大量冗余</text>
+          </svg>
+        </div>
+
+        <div class="sub-panel">
+          <div class="sub-title">
+            <span>一维排列 pos[row]</span>
+            <span class="badge cobalt">空间 O(N)</span>
+          </div>
+          <svg viewBox="0 0 220 130" aria-label="一维排列表示">
+            <g transform="translate(22, 16)" font-family="ui-monospace, monospace">
+              <text x="20" y="12" text-anchor="middle" font-size="11" fill="var(--muted)">行 1</text>
+              <text x="64" y="12" text-anchor="middle" font-size="11" fill="var(--muted)">行 2</text>
+              <text x="108" y="12" text-anchor="middle" font-size="11" fill="var(--muted)">行 3</text>
+              <text x="152" y="12" text-anchor="middle" font-size="11" fill="var(--muted)">行 4</text>
+
+              <rect x="2" y="22" width="36" height="36" rx="8" fill="var(--cobalt)" />
+              <text x="20" y="45" text-anchor="middle" font-size="15" font-weight="700" fill="#fff">2</text>
+
+              <rect x="46" y="22" width="36" height="36" rx="8" fill="var(--cobalt)" />
+              <text x="64" y="45" text-anchor="middle" font-size="15" font-weight="700" fill="#fff">4</text>
+
+              <rect x="90" y="22" width="36" height="36" rx="8" fill="var(--cobalt)" />
+              <text x="108" y="45" text-anchor="middle" font-size="15" font-weight="700" fill="#fff">1</text>
+
+              <rect x="134" y="22" width="36" height="36" rx="8" fill="var(--cobalt)" />
+              <text x="152" y="45" text-anchor="middle" font-size="15" font-weight="700" fill="#fff">3</text>
+
+              <text x="88" y="80" text-anchor="middle" font-size="11.5" fill="var(--cobalt)" font-weight="600">值 = 所在列号（互不重复）</text>
+            </g>
+            <text x="110" y="126" text-anchor="middle" font-size="11.5" fill="var(--muted)">仅存 4 个数，直接对应 1~4 全排列</text>
+          </svg>
+        </div>
+      </div>
+
+      <div class="callout">
+        <i data-lucide="sparkles" class="callout-icon" style="width:16px;height:16px;"></i>
+        <span>表示法决定搜索空间：从“格子里选位置”变为“行号固定、列号做全排列”，复杂度从组合级直接降为 N!。</span>
+      </div>
+    </section>
+
+    <!-- 模块 2：对角线冲突探测器 -->
+    <section class="module">
+      <div class="module-head">
+        <div class="module-icon amber"><i data-lucide="compass" style="width:17px;height:17px;"></i></div>
+        <h2>常数时间冲突判定</h2>
+      </div>
+      <p class="prose">一维排列已保证行列不重，只需判斜线冲突：主对角线满足 r - c 相等，副对角线满足 r + c 相等。点击棋格即可验证。</p>
+
+      <div class="panel-box">
+        <div class="probe-wrap">
+          <div class="board-grid" id="probeBoard" aria-label="对角线公式探测器"></div>
+          <div class="probe-info">
+            <div class="sub-title">
+              <span>当前选中格</span>
+              <span class="badge cobalt mono" id="probeCoord">(r=2, c=2)</span>
+            </div>
+            <div class="formula-row">
+              <span class="formula-label"><span class="dot cobalt"></span>主对角线公式</span>
+              <span class="mono" id="probeMain">r - c = 0</span>
+            </div>
+            <div class="formula-row">
+              <span class="formula-label"><span class="dot amber"></span>副对角线公式</span>
+              <span class="mono" id="probeAnti">r + c = 4</span>
+            </div>
+            <div class="formula-row">
+              <span class="formula-label"><span class="dot muted"></span>同列冲突条件</span>
+              <span class="mono" id="probeCol">c = 2</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 模块 3：排列树 DFS 剪枝回溯步进演示器 -->
+    <section class="module">
+      <div class="module-head">
+        <div class="module-icon"><i data-lucide="git-branch" style="width:17px;height:17px;"></i></div>
+        <h2>排列树上的剪枝与回溯</h2>
+      </div>
+      <p class="prose">先生成全部 N! 个排列再逐一验算依然低效。若按行深度优先（DFS）逐个放置，一旦当前列与已放皇后冲突，便直接剪枝，整棵子树无需展开。若某一层的所有备选列均告失败，算法撤销上一步选择并退回父节点，换下一列继续试探，这一过程称为回溯。</p>
+
+      <div class="panel-box" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="controls-bar">
+          <button class="btn" id="btnPrev" type="button">
+            <i data-lucide="chevron-left" style="width:15px;height:15px;"></i>
+            <span>上一步</span>
+          </button>
+          <button class="btn primary" id="btnNext" type="button">
+            <span>下一步</span>
+            <i data-lucide="chevron-right" style="width:15px;height:15px;"></i>
+          </button>
+          <button class="btn" id="btnPlay" type="button">
+            <i data-lucide="play" style="width:15px;height:15px;"></i>
+            <span id="playLabel">自动播放</span>
+          </button>
+          <button class="btn" id="btnReset" type="button">
+            <i data-lucide="rotate-ccw" style="width:15px;height:15px;"></i>
+            <span>重置</span>
+          </button>
+          <span class="step-status mono" id="stepCounter">0 / 16</span>
+        </div>
+
+        <div class="dfs-layout">
+          <div>
+            <div class="dfs-board" id="dfsBoard"></div>
+            <div class="mono" id="dfsArrayView" style="margin-top:8px;font-size:12px;color:var(--muted);text-align:center;">
+              pos = [ ]
+            </div>
+          </div>
+
+          <div style="background:var(--surface);border-radius:var(--radius-md);padding:10px;">
+            <svg id="treeSvg" viewBox="0 0 420 270" aria-label="4皇后排列树DFS剪枝回溯图">
+              <!-- 连线由 JS 渲染 -->
+              <g id="treeEdges"></g>
+              <g id="treeNodes"></g>
+            </svg>
+          </div>
+        </div>
+
+        <div class="dfs-caption">
+          <span id="dfsMsg">点击“下一步”或“自动播放”，观察排列树上的剪枝与回溯。</span>
+          <span class="badge" id="dfsBadge">准备就绪</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 模块 4：回溯三要素与关键代码填空自测 -->
+    <section class="module">
+      <div class="module-head">
+        <div class="module-icon amber"><i data-lucide="code-2" style="width:17px;height:17px;"></i></div>
+        <h2>回溯三要素与关键代码填空</h2>
+      </div>
+      <p class="prose">回溯算法由备选项（1..N 列）、约束（列与双对角线不冲突）、目标（填满第 N 行）三部分构成。补全下方递归模板中的两处关键返回语句。</p>
+
+      <div class="elements-grid">
+        <div class="element-card">
+          <strong>1. 备选项 Choice</strong>
+          <span>当前行可尝试的列号 1..N</span>
+        </div>
+        <div class="element-card">
+          <strong>2. 约束 Constraint</strong>
+          <span>col、r - c、r + c 均不冲突</span>
+        </div>
+        <div class="element-card">
+          <strong>3. 目标 Goal</strong>
+          <span>成功放置到 row &gt; N 即结束</span>
+        </div>
+      </div>
+
+      <div class="panel-box">
+        <div class="sub-title" style="margin-bottom:10px;">
+          <span>点击空位后，选择下方选项填入</span>
+          <button class="btn" id="btnQuizReset" type="button" style="padding:4px 10px;font-size:12px;">
+            <i data-lucide="rotate-ccw" style="width:13px;height:13px;"></i>
+            <span>重置自测</span>
+          </button>
+        </div>
+
+        <div class="code-block">
+<span class="kw">def</span> solve(row):<br>
+&nbsp;&nbsp;<span class="kw">if</span> row &gt; N: <span class="kw">return True</span> <span class="cm"># 边界条件：全部放完</span><br>
+&nbsp;&nbsp;<span class="kw">for</span> col <span class="kw">in</span> range(1, N + 1):<br>
+&nbsp;&nbsp;&nbsp;&nbsp;<span class="kw">if</span> is_safe(row, col):<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;place_queen(row, col)<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="kw">if</span> solve(row + 1): <button type="button" class="blank-slot active" data-blank="0">[ 空 1 ]</button><br>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;remove_queen(row, col) <span class="cm"># 回溯撤销</span><br>
+&nbsp;&nbsp;<button type="button" class="blank-slot" data-blank="1">[ 空 2 ]</button> <span class="cm"># 本行所有列均失败</span>
+        </div>
+
+        <div class="quiz-options" id="quizOptions">
+          <button type="button" class="chip-btn" data-val="return True">return True</button>
+          <button type="button" class="chip-btn" data-val="return False">return False</button>
+          <button type="button" class="chip-btn" data-val="break">break</button>
+          <button type="button" class="chip-btn" data-val="continue">continue</button>
+        </div>
+
+        <div class="quiz-feedback" id="quizFeedback">当前选中：[ 空 1 ] — 下一行递归返回成功时，当前层应该如何向上传递结果？</div>
+      </div>
+    </section>
+
+    <footer>N 皇后问题 · 剪枝回溯可视化笔记</footer>
+  </div>
+
+  <!-- 512x512 分享封面模板 -->
+  <template id="share-cover">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+      <rect width="512" height="512" fill="#f6f3ec" />
+      <rect x="36" y="36" width="440" height="440" rx="28" fill="#fdfcf9" stroke="rgba(38,42,48,0.1)" stroke-width="2" />
+      <!-- 4x4 极简棋盘 (解 2, 4, 1, 3) -->
+      <g transform="translate(116, 86)">
+        <rect x="0" y="0" width="64" height="64" rx="10" fill="#eeeae0" />
+        <rect x="72" y="0" width="64" height="64" rx="10" fill="#2354a6" />
+        <rect x="144" y="0" width="64" height="64" rx="10" fill="#eeeae0" />
+        <rect x="216" y="0" width="64" height="64" rx="10" fill="#e4dfd2" />
+
+        <rect x="0" y="72" width="64" height="64" rx="10" fill="#e4dfd2" />
+        <rect x="72" y="72" width="64" height="64" rx="10" fill="#eeeae0" />
+        <rect x="144" y="72" width="64" height="64" rx="10" fill="#e4dfd2" />
+        <rect x="216" y="72" width="64" height="64" rx="10" fill="#2354a6" />
+
+        <rect x="0" y="144" width="64" height="64" rx="10" fill="#2354a6" />
+        <rect x="72" y="144" width="64" height="64" rx="10" fill="#e4dfd2" />
+        <rect x="144" y="144" width="64" height="64" rx="10" fill="#eeeae0" />
+        <rect x="216" y="144" width="64" height="64" rx="10" fill="#e4dfd2" />
+
+        <rect x="0" y="216" width="64" height="64" rx="10" fill="#e4dfd2" />
+        <rect x="72" y="216" width="64" height="64" rx="10" fill="#eeeae0" />
+        <rect x="144" y="216" width="64" height="64" rx="10" fill="#2354a6" />
+        <rect x="216" y="216" width="64" height="64" rx="10" fill="#eeeae0" />
+
+        <text x="104" y="42" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-size="28" font-weight="700">Q</text>
+        <text x="248" y="114" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-size="28" font-weight="700">Q</text>
+        <text x="32" y="186" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-size="28" font-weight="700">Q</text>
+        <text x="176" y="258" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-size="28" font-weight="700">Q</text>
+      </g>
+      <text x="256" y="410" text-anchor="middle" fill="#1f242c" font-family="PingFang SC, sans-serif" font-size="24" font-weight="700">N 皇后：从穷举到剪枝回溯</text>
+      <text x="256" y="440" text-anchor="middle" fill="#b86f18" font-family="ui-monospace, monospace" font-size="14" font-weight="600">pos = [ 2, 4, 1, 3 ]</text>
+    </svg>
+  </template>
+
+  <script>
+    (function () {
+      if (window.lucide) {
+        lucide.createIcons();
+      }
+
+      /* 1. 对角线公式探测器 */
+      var probeBoard = document.getElementById("probeBoard");
+      var probeCoord = document.getElementById("probeCoord");
+      var probeMain = document.getElementById("probeMain");
+      var probeAnti = document.getElementById("probeAnti");
+      var probeCol = document.getElementById("probeCol");
+      var selectedR = 2;
+      var selectedC = 2;
+
+      function renderProbe() {
+        probeBoard.innerHTML = "";
+        for (var r = 1; r <= 4; r++) {
+          for (var c = 1; c <= 4; c++) {
+            var btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "board-cell";
+            if ((r + c) % 2 === 1) btn.classList.add("alt");
+
+            if (r === selectedR && c === selectedC) {
+              btn.classList.add("selected");
+              btn.textContent = "Q";
+            } else if (r - c === selectedR - selectedC) {
+              btn.classList.add("diag-main");
+              btn.textContent = r + "," + c;
+            } else if (r + c === selectedR + selectedC) {
+              btn.classList.add("diag-anti");
+              btn.textContent = r + "," + c;
+            } else if (r === selectedR || c === selectedC) {
+              btn.classList.add("same-rc");
+              btn.textContent = r + "," + c;
+            } else {
+              btn.textContent = r + "," + c;
+            }
+
+            (function (row, col) {
+              btn.addEventListener("click", function () {
+                selectedR = row;
+                selectedC = col;
+                renderProbe();
+              });
+            })(r, c);
+
+            probeBoard.appendChild(btn);
+          }
+        }
+        probeCoord.textContent = "(r=" + selectedR + ", c=" + selectedC + ")";
+        probeMain.textContent = "r - c = " + (selectedR - selectedC);
+        probeAnti.textContent = "r + c = " + (selectedR + selectedC);
+        probeCol.textContent = "c = " + selectedC;
+      }
+      renderProbe();
+
+      /* 2. 4x4 棋盘与排列树 DFS 剪枝回溯步进演示器 */
+      var treeNodeDefs = [
+        { id: "root", label: "[]", x: 210, y: 22, parent: null },
+        { id: "1", label: "1", x: 110, y: 76, parent: "root" },
+        { id: "2", label: "2", x: 295, y: 76, parent: "root" },
+        { id: "3", label: "3", x: 358, y: 76, parent: "root" },
+        { id: "4", label: "4", x: 400, y: 76, parent: "root" },
+
+        { id: "1-2", label: "2", x: 45, y: 134, parent: "1" },
+        { id: "1-3", label: "3", x: 105, y: 134, parent: "1" },
+        { id: "1-4", label: "4", x: 175, y: 134, parent: "1" },
+
+        { id: "1-3-2", label: "2", x: 82, y: 194, parent: "1-3" },
+        { id: "1-3-4", label: "4", x: 128, y: 194, parent: "1-3" },
+
+        { id: "1-4-2", label: "2", x: 162, y: 194, parent: "1-4" },
+        { id: "1-4-3", label: "3", x: 206, y: 194, parent: "1-4" },
+        { id: "1-4-2-3", label: "3", x: 162, y: 248, parent: "1-4-2" },
+
+        { id: "2-1", label: "1", x: 242, y: 134, parent: "2" },
+        { id: "2-3", label: "3", x: 295, y: 134, parent: "2" },
+        { id: "2-4", label: "4", x: 350, y: 134, parent: "2" },
+
+        { id: "2-4-1", label: "1", x: 325, y: 194, parent: "2-4" },
+        { id: "2-4-3", label: "3", x: 375, y: 194, parent: "2-4" },
+        { id: "2-4-1-3", label: "3", x: 325, y: 248, parent: "2-4-1" }
+      ];
+
+      var dfsSteps = [
+        {
+          queens: [], tryCell: null, conflictCell: null,
+          activeNode: "root", path: ["root"], pruned: [],
+          msg: "初始状态：空棋盘，从第 1 行开始深度优先搜索。",
+          badge: "准备就绪", badgeCls: ""
+        },
+        {
+          queens: [1], tryCell: null, conflictCell: null,
+          activeNode: "1", path: ["root", "1"], pruned: [],
+          msg: "第 1 行尝试放在第 1 列，合法。",
+          badge: "放置 Q", badgeCls: "cobalt"
+        },
+        {
+          queens: [1], tryCell: null, conflictCell: [2, 2],
+          activeNode: "1-2", path: ["root", "1", "1-2"], pruned: ["1-2"],
+          msg: "第 2 行尝试第 2 列：与 (1,1) 主对角线冲突，直接剪枝！",
+          badge: "剪枝", badgeCls: "danger"
+        },
+        {
+          queens: [1, 3], tryCell: null, conflictCell: null,
+          activeNode: "1-3", path: ["root", "1", "1-3"], pruned: ["1-2"],
+          msg: "第 2 行改放第 3 列，合法。",
+          badge: "放置 Q", badgeCls: "cobalt"
+        },
+        {
+          queens: [1, 3], tryCell: null, conflictCell: [3, 2],
+          activeNode: "1-3-2", path: ["root", "1", "1-3", "1-3-2"], pruned: ["1-2", "1-3-2"],
+          msg: "第 3 行尝试第 2 列：与 (2,3) 副对角线冲突，剪枝。",
+          badge: "剪枝", badgeCls: "danger"
+        },
+        {
+          queens: [1, 3], tryCell: null, conflictCell: [3, 4],
+          activeNode: "1-3-4", path: ["root", "1", "1-3", "1-3-4"], pruned: ["1-2", "1-3-2", "1-3-4"],
+          msg: "第 3 行尝试第 4 列：与 (2,3) 主对角线冲突，剪枝。",
+          badge: "剪枝", badgeCls: "danger"
+        },
+        {
+          queens: [1], tryCell: null, conflictCell: null,
+          activeNode: "1", path: ["root", "1"], pruned: ["1-2", "1-3-2", "1-3-4", "1-3"],
+          msg: "节点 [1,3] 子树全军覆没，撤销第 2 行，回溯至 [1]。",
+          badge: "回溯", badgeCls: "amber"
+        },
+        {
+          queens: [1, 4], tryCell: null, conflictCell: null,
+          activeNode: "1-4", path: ["root", "1", "1-4"], pruned: ["1-2", "1-3-2", "1-3-4", "1-3"],
+          msg: "第 2 行改放第 4 列，合法。",
+          badge: "放置 Q", badgeCls: "cobalt"
+        },
+        {
+          queens: [1, 4, 2], tryCell: null, conflictCell: null,
+          activeNode: "1-4-2", path: ["root", "1", "1-4", "1-4-2"], pruned: ["1-2", "1-3-2", "1-3-4", "1-3"],
+          msg: "第 3 行尝试第 2 列，合法。",
+          badge: "放置 Q", badgeCls: "cobalt"
+        },
+        {
+          queens: [1, 4, 2], tryCell: null, conflictCell: [4, 3],
+          activeNode: "1-4-2-3", path: ["root", "1", "1-4", "1-4-2", "1-4-2-3"], pruned: ["1-2", "1-3-2", "1-3-4", "1-3", "1-4-2-3"],
+          msg: "第 4 行仅剩第 3 列，与 (3,2) 对角线冲突，剪枝。",
+          badge: "剪枝", badgeCls: "danger"
+        },
+        {
+          queens: [1, 4], tryCell: null, conflictCell: [3, 3],
+          activeNode: "1-4-3", path: ["root", "1", "1-4", "1-4-3"], pruned: ["1-2", "1-3-2", "1-3-4", "1-3", "1-4-2-3", "1-4-2", "1-4-3"],
+          msg: "回溯后尝试第 3 列：与 (1,1) 主对角线冲突，剪枝。",
+          badge: "回溯 + 剪枝", badgeCls: "amber"
+        },
+        {
+          queens: [], tryCell: null, conflictCell: null,
+          activeNode: "root", path: ["root"], pruned: ["1-2", "1-3-2", "1-3-4", "1-3", "1-4-2-3", "1-4-2", "1-4-3", "1-4", "1"],
+          msg: "第 1 行放 1 的所有分支均失败，彻底回溯至根节点！",
+          badge: "回溯至根", badgeCls: "amber"
+        },
+        {
+          queens: [2], tryCell: null, conflictCell: null,
+          activeNode: "2", path: ["root", "2"], pruned: ["1-2", "1-3-2", "1-3-4", "1-3", "1-4-2-3", "1-4-2", "1-4-3", "1-4", "1"],
+          msg: "第 1 行改放第 2 列，开启新分支。",
+          badge: "放置 Q", badgeCls: "cobalt"
+        },
+        {
+          queens: [2], tryCell: null, conflictCell: [2, 1],
+          activeNode: "2-1", path: ["root", "2", "2-1"], pruned: ["1-2", "1-3-2", "1-3-4", "1-3", "1-4-2-3", "1-4-2", "1-4-3", "1-4", "1", "2-1"],
+          msg: "第 2 行尝试第 1 列：与 (1,2) 副对角线冲突，剪枝。",
+          badge: "剪枝", badgeCls: "danger"
+        },
+        {
+          queens: [2], tryCell: null, conflictCell: [2, 3],
+          activeNode: "2-3", path: ["root", "2", "2-3"], pruned: ["1-2", "1-3-2", "1-3-4", "1-3", "1-4-2-3", "1-4-2", "1-4-3", "1-4", "1", "2-1", "2-3"],
+          msg: "第 2 行尝试第 3 列：与 (1,2) 主对角线冲突，剪枝。",
+          badge: "剪枝", badgeCls: "danger"
+        },
+        {
+          queens: [2, 4], tryCell: null, conflictCell: null,
+          activeNode: "2-4", path: ["root", "2", "2-4"], pruned: ["1-2", "1-3-2", "1-3-4", "1-3", "1-4-2-3", "1-4-2", "1-4-3", "1-4", "1", "2-1", "2-3"],
+          msg: "第 2 行放第 4 列，合法！",
+          badge: "放置 Q", badgeCls: "cobalt"
+        },
+        {
+          queens: [2, 4, 1], tryCell: null, conflictCell: null,
+          activeNode: "2-4-1", path: ["root", "2", "2-4", "2-4-1"], pruned: ["1-2", "1-3-2", "1-3-4", "1-3", "1-4-2-3", "1-4-2", "1-4-3", "1-4", "1", "2-1", "2-3"],
+          msg: "第 3 行放第 1 列，合法！",
+          badge: "放置 Q", badgeCls: "cobalt"
+        },
+        {
+          queens: [2, 4, 1, 3], tryCell: null, conflictCell: null,
+          activeNode: "2-4-1-3", path: ["root", "2", "2-4", "2-4-1", "2-4-1-3"], pruned: ["1-2", "1-3-2", "1-3-4", "1-3", "1-4-2-3", "1-4-2", "1-4-3", "1-4", "1", "2-1", "2-3"],
+          msg: "第 4 行放第 3 列成功！得到可行解 pos = [2, 4, 1, 3]。",
+          badge: "找到解", badgeCls: "ok", solved: true
+        }
+      ];
+
+      var stepIdx = 0;
+      var playTimer = null;
+
+      var dfsBoard = document.getElementById("dfsBoard");
+      var dfsArrayView = document.getElementById("dfsArrayView");
+      var treeEdges = document.getElementById("treeEdges");
+      var treeNodes = document.getElementById("treeNodes");
+      var dfsMsg = document.getElementById("dfsMsg");
+      var dfsBadge = document.getElementById("dfsBadge");
+      var stepCounter = document.getElementById("stepCounter");
+      var btnPrev = document.getElementById("btnPrev");
+      var btnNext = document.getElementById("btnNext");
+      var btnPlay = document.getElementById("btnPlay");
+      var playLabel = document.getElementById("playLabel");
+      var btnReset = document.getElementById("btnReset");
+
+      var nodeMap = {};
+      treeNodeDefs.forEach(function (n) { nodeMap[n.id] = n; });
+
+      function renderDfsStep() {
+        var s = dfsSteps[stepIdx];
+        stepCounter.textContent = stepIdx + " / " + (dfsSteps.length - 1);
+        btnPrev.disabled = stepIdx === 0;
+        btnNext.disabled = stepIdx === dfsSteps.length - 1;
+
+        dfsMsg.textContent = s.msg;
+        dfsBadge.textContent = s.badge;
+        dfsBadge.className = "badge" + (s.badgeCls ? " " + s.badgeCls : "");
+        dfsArrayView.textContent = "pos = [ " + (s.queens.length ? s.queens.join(", ") : " ") + " ]";
+
+        // 渲染 4x4 棋盘
+        dfsBoard.innerHTML = "";
+        for (var r = 1; r <= 4; r++) {
+          for (var c = 1; c <= 4; c++) {
+            var cell = document.createElement("div");
+            cell.className = "dfs-cell";
+            if ((r + c) % 2 === 1) cell.classList.add("alt");
+
+            if (s.queens[r - 1] === c) {
+              cell.classList.add(s.solved ? "solved" : "queen");
+              cell.textContent = "Q";
+            } else if (s.conflictCell && s.conflictCell[0] === r && s.conflictCell[1] === c) {
+              cell.classList.add("conflict");
+              cell.textContent = "X";
+            }
+            dfsBoard.appendChild(cell);
+          }
+        }
+
+        // 渲染排列树连线与节点
+        treeEdges.innerHTML = "";
+        treeNodes.innerHTML = "";
+
+        treeNodeDefs.forEach(function (n) {
+          if (!n.parent) return;
+          var p = nodeMap[n.parent];
+          var inPath = s.path.indexOf(n.id) !== -1 && s.path.indexOf(p.id) !== -1;
+          var isPruned = s.pruned.indexOf(n.id) !== -1;
+
+          var line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+          line.setAttribute("x1", p.x);
+          line.setAttribute("y1", p.y);
+          line.setAttribute("x2", n.x);
+          line.setAttribute("y2", n.y);
+          line.setAttribute("stroke", inPath ? (s.solved ? "var(--ok)" : "var(--cobalt)") : (isPruned ? "var(--danger)" : "var(--panel-strong)"));
+          line.setAttribute("stroke-width", inPath ? "2.4" : "1.4");
+          if (isPruned && !inPath) line.setAttribute("stroke-dasharray", "3 3");
+          treeEdges.appendChild(line);
+        });
+
+        treeNodeDefs.forEach(function (n) {
+          var inPath = s.path.indexOf(n.id) !== -1;
+          var isActive = s.activeNode === n.id;
+          var isPruned = s.pruned.indexOf(n.id) !== -1;
+
+          var g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+          var circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+          circle.setAttribute("cx", n.x);
+          circle.setAttribute("cy", n.y);
+          circle.setAttribute("r", n.id === "root" ? "13" : "11");
+
+          var fill = "var(--panel)";
+          var textFill = "var(--muted)";
+          if (s.solved && inPath) {
+            fill = "var(--ok)";
+            textFill = "#ffffff";
+          } else if (isActive && isPruned) {
+            fill = "var(--danger)";
+            textFill = "#ffffff";
+          } else if (inPath) {
+            fill = "var(--cobalt)";
+            textFill = "#ffffff";
+          } else if (isPruned) {
+            fill = "var(--danger-soft)";
+            textFill = "var(--danger)";
+          }
+
+          circle.setAttribute("fill", fill);
+          g.appendChild(circle);
+
+          var txt = document.createElementNS("http://www.w3.org/2000/svg", "text");
+          txt.setAttribute("x", n.x);
+          txt.setAttribute("y", n.y + 4);
+          txt.setAttribute("text-anchor", "middle");
+          txt.setAttribute("font-size", "11");
+          txt.setAttribute("font-weight", "700");
+          txt.setAttribute("font-family", "ui-monospace, monospace");
+          txt.setAttribute("fill", textFill);
+          txt.textContent = n.label;
+          g.appendChild(txt);
+
+          treeNodes.appendChild(g);
+        });
+      }
+
+      function stopAutoPlay() {
+        if (playTimer) {
+          clearInterval(playTimer);
+          playTimer = null;
+        }
+        playLabel.textContent = "自动播放";
+      }
+
+      btnPrev.addEventListener("click", function () {
+        stopAutoPlay();
+        if (stepIdx > 0) {
+          stepIdx--;
+          renderDfsStep();
+        }
+      });
+
+      btnNext.addEventListener("click", function () {
+        stopAutoPlay();
+        if (stepIdx < dfsSteps.length - 1) {
+          stepIdx++;
+          renderDfsStep();
+        }
+      });
+
+      btnReset.addEventListener("click", function () {
+        stopAutoPlay();
+        stepIdx = 0;
+        renderDfsStep();
+      });
+
+      btnPlay.addEventListener("click", function () {
+        if (playTimer) {
+          stopAutoPlay();
+          return;
+        }
+        if (stepIdx === dfsSteps.length - 1) {
+          stepIdx = 0;
+          renderDfsStep();
+        }
+        playLabel.textContent = "暂停";
+        playTimer = setInterval(function () {
+          if (stepIdx < dfsSteps.length - 1) {
+            stepIdx++;
+            renderDfsStep();
+          } else {
+            stopAutoPlay();
+          }
+        }, 950);
+      });
+
+      renderDfsStep();
+
+      /* 3. 关键代码填空自测 */
+      var activeBlank = 0;
+      var answers = ["return True", "return False"];
+      var userVals = [null, null];
+      var blankSlots = document.querySelectorAll(".blank-slot");
+      var quizOptions = document.getElementById("quizOptions");
+      var quizFeedback = document.getElementById("quizFeedback");
+      var btnQuizReset = document.getElementById("btnQuizReset");
+
+      function updateQuizUI(msg, type) {
+        blankSlots.forEach(function (slot, idx) {
+          slot.classList.remove("active", "correct", "wrong");
+          if (idx === activeBlank) slot.classList.add("active");
+          if (userVals[idx] === null) {
+            slot.textContent = "[ 空 " + (idx + 1) + " ]";
+          } else {
+            slot.textContent = userVals[idx];
+            slot.classList.add(userVals[idx] === answers[idx] ? "correct" : "wrong");
+          }
+        });
+        if (msg) {
+          quizFeedback.textContent = msg;
+          quizFeedback.className = "quiz-feedback" + (type ? " " + type : "");
+        }
+      }
+
+      blankSlots.forEach(function (slot) {
+        slot.addEventListener("click", function () {
+          activeBlank = parseInt(slot.getAttribute("data-blank"), 10);
+          var hint = activeBlank === 0
+            ? "当前选中：[ 空 1 ] — 下一行递归返回成功时，当前层应该如何向上传递结果？"
+            : "当前选中：[ 空 2 ] — 本行循环全部列都无法找到解，应向调用方返回什么？";
+          updateQuizUI(hint, "");
+        });
+      });
+
+      quizOptions.addEventListener("click", function (e) {
+        var btn = e.target.closest(".chip-btn");
+        if (!btn) return;
+        var val = btn.getAttribute("data-val");
+        userVals[activeBlank] = val;
+
+        if (val === answers[activeBlank]) {
+          if (userVals[0] === answers[0] && userVals[1] === answers[1]) {
+            updateQuizUI("全部正确！找到解时立刻 return True 向上传递，本行全失败则 return False 触发上层回溯。", "ok");
+          } else {
+            var nextBlank = activeBlank === 0 ? 1 : 0;
+            activeBlank = nextBlank;
+            updateQuizUI("填入正确！已自动切换到 [ 空 " + (nextBlank + 1) + " ]。", "ok");
+          }
+        } else {
+          var errHint = activeBlank === 0
+            ? "再想想：如果下一行已经成功放完所有皇后，这里需要立刻把成功信号传回上一层。"
+            : "再想想：for 循环结束仍未返回，说明这一行无路可走，需要通知上一层进行回溯。";
+          updateQuizUI(errHint, "err");
+        }
+      });
+
+      btnQuizReset.addEventListener("click", function () {
+        userVals = [null, null];
+        activeBlank = 0;
+        updateQuizUI("当前选中：[ 空 1 ] — 下一行递归返回成功时，当前层应该如何向上传递结果？", "");
+      });
+    })();
+  </script>
+</body>
+</html>

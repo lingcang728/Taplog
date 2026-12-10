@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>从一场误删事故到开源之路</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #F6F8FB;
+      --surface: #FFFFFF;
+      --text: #18202C;
+      --text-muted: #526074;
+      --text-subtle: #6E7C91;
+      --border: rgba(24, 32, 44, 0.10);
+      --border-dashed: rgba(24, 32, 44, 0.20);
+
+      /* 1 主色（晴空蓝）+ 1 辅色（薄荷青） */
+      --primary: #2563EB;
+      --primary-soft: rgba(37, 99, 235, 0.09);
+      --primary-mid: rgba(37, 99, 235, 0.16);
+      --primary-ink: #1D4ED8;
+      --on-primary: #FFFFFF;
+
+      --secondary: #0F766E;
+      --secondary-soft: rgba(13, 148, 136, 0.09);
+      --secondary-mid: rgba(13, 148, 136, 0.16);
+      --secondary-ink: #0F766E;
+      --on-secondary: #FFFFFF;
+
+      /* 局部语义点缀（仅用于误删事故） */
+      --danger: #E11D48;
+      --danger-soft: rgba(225, 29, 72, 0.09);
+      --danger-ink: #BE123C;
+      --on-danger: #FFFFFF;
+
+      --stage-bg: rgba(37, 99, 235, 0.055);
+      --stage-alt-bg: rgba(13, 148, 136, 0.06);
+      --pill-bg: rgba(24, 32, 44, 0.05);
+      --radius-lg: 16px;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #11151B;
+        --surface: #181E27;
+        --text: #E9EEF5;
+        --text-muted: #A4B1C4;
+        --text-subtle: #7D8B9F;
+        --border: rgba(233, 238, 245, 0.11);
+        --border-dashed: rgba(233, 238, 245, 0.22);
+
+        --primary: #60A5FA;
+        --primary-soft: rgba(96, 165, 250, 0.12);
+        --primary-mid: rgba(96, 165, 250, 0.22);
+        --primary-ink: #93C5FD;
+        --on-primary: #0B1420;
+
+        --secondary: #2DD4BF;
+        --secondary-soft: rgba(45, 212, 191, 0.11);
+        --secondary-mid: rgba(45, 212, 191, 0.20);
+        --secondary-ink: #5EEAD4;
+        --on-secondary: #071A17;
+
+        --danger: #FB7185;
+        --danger-soft: rgba(251, 113, 133, 0.12);
+        --danger-ink: #FDA4AF;
+        --on-danger: #230910;
+
+        --stage-bg: rgba(96, 165, 250, 0.08);
+        --stage-alt-bg: rgba(45, 212, 191, 0.08);
+        --pill-bg: rgba(233, 238, 245, 0.07);
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+      box-shadow: none !important;
+    }
+
+    html {
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: "Google Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      font-weight: 400;
+      font-size: 16px;
+      line-height: 1.78;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    .page {
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 56px 24px 88px;
+    }
+
+    /* 页眉 */
+    .hero {
+      margin-bottom: 48px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--primary-soft);
+      color: var(--primary-ink);
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+      margin-bottom: 16px;
+    }
+
+    .eyebrow-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--primary);
+      flex-shrink: 0;
+    }
+
+    h1 {
+      margin: 0 0 14px;
+      font-size: clamp(28px, 4.4vw, 38px);
+      font-weight: 700;
+      line-height: 1.24;
+      letter-spacing: -0.015em;
+      color: var(--text);
+    }
+
+    .lead {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 300;
+      line-height: 1.72;
+      color: var(--text-muted);
+      max-width: 660px;
+    }
+
+    /* 章节排版 */
+    .section {
+      padding-top: 36px;
+      margin-top: 36px;
+      border-top: 1px solid var(--border);
+    }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+
+    .sec-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 34px;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: var(--radius-sm);
+      background: var(--primary);
+      color: var(--on-primary);
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .sec-num.alt {
+      background: var(--secondary);
+      color: var(--on-secondary);
+    }
+
+    h2 {
+      margin: 0;
+      font-size: clamp(20px, 2.8vw, 23px);
+      font-weight: 600;
+      line-height: 1.35;
+      color: var(--text);
+    }
+
+    p {
+      margin: 0 0 14px;
+      color: var(--text);
+    }
+
+    p:last-child {
+      margin-bottom: 0;
+    }
+
+    /* 图形舞台 */
+    figure.diagram {
+      margin: 22px 0 6px;
+      width: 100%;
+    }
+
+    .stage {
+      width: 100%;
+      background: var(--stage-bg);
+      border-radius: var(--radius-lg);
+      padding: 20px 18px 16px;
+      overflow: hidden;
+    }
+
+    .stage.alt {
+      background: var(--stage-alt-bg);
+    }
+
+    .stage-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .seg-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      padding: 6px 13px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+    }
+
+    .seg-btn:hover {
+      color: var(--text);
+      border-color: var(--primary);
+    }
+
+    .seg-btn.is-active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--on-primary);
+    }
+
+    .seg-btn.is-active.danger-active {
+      background: var(--danger);
+      border-color: var(--danger);
+      color: var(--on-danger);
+    }
+
+    .seg-btn.is-active.alt-active {
+      background: var(--secondary);
+      border-color: var(--secondary);
+      color: var(--on-secondary);
+    }
+
+    .svg-wrap {
+      width: 100%;
+      display: block;
+    }
+
+    .svg-wrap svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      font-family: "Google Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    }
+
+    figcaption {
+      margin-top: 10px;
+      font-size: 13.5px;
+      font-weight: 300;
+      line-height: 1.55;
+      color: var(--text-subtle);
+    }
+
+    /* 柔和对话气泡 */
+    .dialogue {
+      margin: 22px 0 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .bubble-row {
+      display: flex;
+      flex-direction: column;
+      max-width: 86%;
+    }
+
+    .bubble-row.left {
+      align-self: flex-start;
+      align-items: flex-start;
+    }
+
+    .bubble-row.right {
+      align-self: flex-end;
+      align-items: flex-end;
+    }
+
+    .speaker {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-subtle);
+      margin: 0 6px 4px;
+    }
+
+    .bubble {
+      padding: 12px 16px;
+      border-radius: 14px;
+      font-size: 15px;
+      line-height: 1.65;
+      color: var(--text);
+    }
+
+    .bubble-row.left .bubble {
+      background: var(--primary-soft);
+      border-bottom-left-radius: 4px;
+    }
+
+    .bubble-row.right .bubble {
+      background: var(--secondary-soft);
+      border-bottom-right-radius: 4px;
+    }
+
+    /* 渐进式披露 details */
+    details.fold {
+      margin-top: 16px;
+      border: 1px dashed var(--border-dashed);
+      border-radius: var(--radius-md);
+      padding: 12px 16px;
+      background: transparent;
+    }
+
+    details.fold summary {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--primary-ink);
+      user-select: none;
+    }
+
+    details.fold summary::-webkit-details-marker {
+      display: none;
+    }
+
+    details.fold summary svg {
+      transition: transform 0.2s ease;
+      flex-shrink: 0;
+    }
+
+    details.fold[open] summary svg {
+      transform: rotate(180deg);
+    }
+
+    .fold-body {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      font-size: 14.5px;
+      font-weight: 400;
+      line-height: 1.7;
+      color: var(--text-muted);
+    }
+
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--pill-bg);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    /* 结尾提示条 */
+    .callout {
+      margin-top: 18px;
+      padding: 15px 18px;
+      border-radius: var(--radius-md);
+      background: var(--secondary-soft);
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .callout-icon {
+      color: var(--secondary);
+      margin-top: 3px;
+      flex-shrink: 0;
+    }
+
+    .callout p {
+      margin: 0;
+      font-size: 15px;
+      line-height: 1.68;
+      color: var(--text);
+    }
+
+    @media (max-width: 600px) {
+      .page {
+        padding: 36px 16px 64px;
+      }
+      .stage {
+        padding: 16px 12px 14px;
+      }
+      .bubble-row {
+        max-width: 94%;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="hero">
+      <div class="eyebrow">
+        <span class="eyebrow-dot" aria-hidden="true"></span>
+        <span>软件工程 · 开源文化</span>
+      </div>
+      <h1>从一场误删事故到开源之路</h1>
+      <p class="lead">凌晨五点被改坏的八十页汇报，把一位原本习惯把好东西藏起来的工程师，带回了自己从闭门造车到拥抱开源的几段经历。</p>
+    </header>
+
+    <!-- 01 -->
+    <section class="section">
+      <div class="section-head">
+        <span class="sec-num">01</span>
+        <h2>凌晨五点的误删事故</h2>
+      </div>
+      <p>上个月去深圳参加早八点的汇报，航班延误到凌晨四点多才落地，进酒店已是五点多。躺下后我临时想再微调一下材料，便顺手让 AI 助手帮忙改一版，结果它直接把八十多页的文档删减到了四十多页。离上场只剩一个多小时，只能草草应付，效果自然不好。</p>
+      <p>事后懊恼之余，我问自己一个很基础的问题：写代码都知道用 Git，为什么汇报材料却没有做版本快照？顺着这个念头往深处想，发明 Git 和 Linux 的 Linus 在做出这么关键的基础设施后选择全部开源，换作是我自己——哪怕站在今天 DeepSeek 创始人梁文锋的位置上，我真的舍得把成果公开吗？</p>
+
+      <figure class="diagram">
+        <div class="stage">
+          <div class="stage-controls" role="tablist" aria-label="文档管理模式对比">
+            <button class="seg-btn is-active danger-active" type="button" data-timeline="accident" aria-selected="true">无版本管理（事故现场）</button>
+            <button class="seg-btn" type="button" data-timeline="git" aria-selected="false">Git 快照流（可回溯）</button>
+          </div>
+          <div class="svg-wrap">
+            <svg id="timeline-svg" viewBox="0 0 680 210" role="img" aria-label="文档原地覆盖与 Git 快照回溯机制对比图"></svg>
+          </div>
+        </div>
+        <figcaption id="timeline-caption">原地覆盖模式下，修改一旦落盘就会抹掉前一版；换用 Git 快照，误删发生后仍能沿着提交节点退回完整的八十多页。</figcaption>
+      </figure>
+    </section>
+
+    <!-- 02 -->
+    <section class="section">
+      <div class="section-head">
+        <span class="sec-num alt">02</span>
+        <h2>从藏私到第一张入场券</h2>
+      </div>
+      <p>坦白讲，我并不是天生无私的人。高中听到好听的歌，只想自己偷偷听；大学发现好用的学习网站，也不大愿意告诉别人。直到大三软件学院的加密算法课上，老师带我们接触开源社区，我才在 GitHub 上建了账号，传了几个练习性质的小项目。</p>
+      <p>真正尝到甜头是在毕业求职时。面试官翻了翻我的 GitHub，里面其实只有几段很浅的代码，算不上像样的贡献。但当时国内开发者做开源的还不算多，对方一眼觉得难得，便给了录用通知。刚毕业时我的硬实力并不突出，恰恰是这几个公开的小项目替我拿到了第一张入场券。</p>
+
+      <figure class="diagram">
+        <div class="stage alt">
+          <div class="svg-wrap">
+            <svg viewBox="0 0 680 210" role="img" aria-label="个人藏私习惯与 GitHub 公开信号转化图">
+              <!-- 左侧：封闭的个人习惯 -->
+              <rect x="24" y="24" width="210" height="162" rx="12" fill="var(--surface)" stroke="var(--border-dashed)" stroke-width="1.5" stroke-dasharray="6 5" />
+              <text x="44" y="52" font-size="14" font-weight="600" fill="var(--text-muted)">过去的私人边界</text>
+
+              <rect x="44" y="70" width="170" height="30" rx="8" fill="var(--pill-bg)" />
+              <text x="58" y="90" font-size="13.5" fill="var(--text-muted)">好听的歌 · 自己偷偷听</text>
+
+              <rect x="44" y="108" width="170" height="30" rx="8" fill="var(--pill-bg)" />
+              <text x="58" y="128" font-size="13.5" fill="var(--text-muted)">学习网站 · 不愿分享</text>
+
+              <rect x="44" y="146" width="170" height="30" rx="8" fill="var(--pill-bg)" />
+              <text x="58" y="166" font-size="13.5" fill="var(--text-muted)">课程代码 · 仅存本地</text>
+
+              <!-- 中间转化桥梁 -->
+              <path d="M 234 105 L 288 105" stroke="var(--secondary)" stroke-width="2.5" fill="none" />
+              <polygon points="286,99 298,105 286,111" fill="var(--secondary)" />
+
+              <rect x="302" y="64" width="142" height="82" rx="12" fill="var(--secondary)" />
+              <text x="373" y="99" text-anchor="middle" font-size="15" font-weight="600" fill="var(--on-secondary)">GitHub 开源</text>
+              <text x="373" y="123" text-anchor="middle" font-size="13" fill="var(--on-secondary)" opacity="0.88">几个简单小项目</text>
+
+              <!-- 右侧：求职信号 -->
+              <path d="M 444 105 L 498 105" stroke="var(--primary)" stroke-width="2.5" fill="none" />
+              <polygon points="496,99 508,105 496,111" fill="var(--primary)" />
+
+              <rect x="512" y="46" width="144" height="118" rx="12" fill="var(--surface)" stroke="var(--primary)" stroke-width="2" />
+              <circle cx="584" cy="82" r="14" fill="var(--primary)" />
+              <path d="M 578 82 L 582 86 L 591 77" stroke="var(--on-primary)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+              <text x="584" y="121" text-anchor="middle" font-size="14.5" font-weight="600" fill="var(--text)">可见的能力凭证</text>
+              <text x="584" y="144" text-anchor="middle" font-size="13" fill="var(--text-muted)">顺利通过面试</text>
+            </svg>
+          </div>
+        </div>
+        <figcaption>本地代码的价值别人无从得知，放进公开仓库之后，哪怕体量很小也成了面试官可直接核验的信号。</figcaption>
+      </figure>
+    </section>
+
+    <!-- 03 -->
+    <section class="section">
+      <div class="section-head">
+        <span class="sec-num">03</span>
+        <h2>师父的追问与全栈执念</h2>
+      </div>
+      <p>入职后行业氛围很好，带我的师父已有五年工作经验，手把手教我做产品。毕业头一两年是从学生变成社会人的阶段，我每天都在飞快吸收新东西，久而久之心里也飘了起来，觉得软件研发似乎也就这么回事。</p>
+
+      <div class="dialogue" aria-label="师徒对话">
+        <div class="bubble-row left">
+          <span class="speaker">我（刚工作一年多）</span>
+          <div class="bubble">你把这些研发设计全都教会我了，不担心以后我把你替代掉吗？</div>
+        </div>
+        <div class="bubble-row right">
+          <span class="speaker">师父（五年经验工程师）</span>
+          <div class="bubble">跟我做了几个产品，觉得学到东西了吗？那你觉得自己把这行的知识学完了吗？</div>
+        </div>
+        <div class="bubble-row left">
+          <span class="speaker">我</span>
+          <div class="bubble">学到了……但没有学完。越往深处学，反而越觉得要懂的东西太多。</div>
+        </div>
+        <div class="bubble-row right">
+          <span class="speaker">师父</span>
+          <div class="bubble">是啊，这个行业的知识本来就学不完。</div>
+        </div>
+      </div>
+
+      <p style="margin-top: 16px;">嘴上答着“学不完”，心气正盛的我偏不肯服软，暗自发誓一定要做个全能的专家，把整条技术链路都打通。</p>
+
+      <details class="fold">
+        <summary>
+          <span>当时立志打通的全栈版图</span>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </summary>
+        <div class="fold-body">
+          不满足于只写单一模块，计划把从用户界面到服务器最底层的每一环都自己吃透：
+          <div class="chip-row">
+            <span class="chip">前端交互</span>
+            <span class="chip">后端业务</span>
+            <span class="chip">数据库</span>
+            <span class="chip">Linux 底层运维</span>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- 04 -->
+    <section class="section">
+      <div class="section-head">
+        <span class="sec-num alt">04</span>
+        <h2>一晚被拆穿的 3D 引擎</h2>
+      </div>
+      <p>为了证明自己能突破边界，我利用业余时间写了一套 3D 游戏引擎。写完时自我感觉极好，既按捺不住分享欲，又怕核心点子被偷走，便悄悄找来一位同样做开发的同班同学帮我看看，还特意叮嘱他别告诉别人，将来靠它财务自由了带他一把。</p>
+      <p>结果仅仅过了一晚，同学就指出了状态保存和短连接等明显硬伤；看了三天之后，他列出一长串问题。那次打击让我第一次真切意识到，起点和课程背景几乎一样的两个人，只要进入不同领域，思考深度就会拉开巨大差距。如果不把代码递到别人手里，自己永远看不见那些漏洞。</p>
+      <p>后来我干脆把这套引擎开源了。在网上请业内前辈看过、听完几句客气的笑谈之后，我才彻底醒悟：曾经视若珍宝、甚至盘算着申请专利发财的“核心小巧思”，放在真实广阔的软件行业里根本微不足道。</p>
+
+      <figure class="diagram">
+        <div class="stage">
+          <div class="stage-controls" role="tablist" aria-label="认知边界变化三阶段">
+            <button class="seg-btn is-active" type="button" data-stage="1" aria-selected="true">1. 闭门自研</button>
+            <button class="seg-btn" type="button" data-stage="2" aria-selected="false">2. 同学审阅</button>
+            <button class="seg-btn" type="button" data-stage="3" aria-selected="false">3. 开源公开</button>
+          </div>
+          <div class="svg-wrap">
+            <svg id="blindspot-svg" viewBox="0 0 680 230" role="img" aria-label="从闭门自研到开源公开的认知视野变化图"></svg>
+          </div>
+        </div>
+        <figcaption id="blindspot-caption">自研阶段只看得见眼前的局部成果；外部反馈每多进一层，盲区就少一分，行业真实坐标系也跟着浮现。</figcaption>
+      </figure>
+    </section>
+
+    <!-- 05 -->
+    <section class="section">
+      <div class="section-head">
+        <span class="sec-num">05</span>
+        <h2>代码公开之后如何守住安全</h2>
+      </div>
+      <p>走到把项目放进开源世界这一步，一个现实的问题立刻摆在了面前：无论是公司的产品还是个人的软件，总有些数据不想被攻击者窥探，也有些核心逻辑不愿直接暴露。代码既然公开了，真正该藏好的东西又该用什么方式加密和隔离？</p>
+
+      <figure class="diagram">
+        <div class="stage alt">
+          <div class="svg-wrap">
+            <svg viewBox="0 0 680 220" role="img" aria-label="公开代码层与加密保护层边界隔离图">
+              <!-- 上层：公开代码层 -->
+              <rect x="28" y="20" width="624" height="76" rx="12" fill="var(--surface)" stroke="var(--primary)" stroke-width="2" />
+              <rect x="44" y="34" width="94" height="26" rx="6" fill="var(--primary)" />
+              <text x="91" y="52" text-anchor="middle" font-size="13" font-weight="600" fill="var(--on-primary)">公开代码层</text>
+              <text x="156" y="52" font-size="14.5" font-weight="600" fill="var(--text)">通用引擎架构 · 基础算法 · 社区可审计源码</text>
+              <text x="156" y="76" font-size="13" fill="var(--text-muted)">面向外部协作、暴露缺陷、建立技术信用</text>
+
+              <!-- 中间隔离线 -->
+              <line x1="28" y1="112" x2="652" y2="112" stroke="var(--secondary)" stroke-width="2" stroke-dasharray="7 5" />
+              <rect x="242" y="99" width="196" height="26" rx="13" fill="var(--secondary)" />
+              <text x="340" y="117" text-anchor="middle" font-size="13" font-weight="600" fill="var(--on-secondary)">加密与权限隔离边界</text>
+
+              <!-- 下层：受保护层 -->
+              <rect x="28" y="128" width="624" height="76" rx="12" fill="var(--surface)" stroke="var(--border-dashed)" stroke-width="1.5" />
+              <rect x="44" y="142" width="94" height="26" rx="6" fill="var(--secondary-soft)" />
+              <text x="91" y="160" text-anchor="middle" font-size="13" font-weight="600" fill="var(--secondary-ink)">受保护层</text>
+              <text x="156" y="160" font-size="14.5" font-weight="600" fill="var(--text)">敏感运行数据 · 核心凭证 · 私密存储状态</text>
+              <text x="156" y="184" font-size="13" fill="var(--text-muted)">通过加密机制阻断攻击者直接读取</text>
+            </svg>
+          </div>
+        </div>
+        <figcaption>开源解决的是代码协作与盲区暴露，安全边界则靠加密存储与权限隔离把敏感数据留在门内。</figcaption>
+      </figure>
+
+      <div class="callout">
+        <svg class="callout-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="5" y="11" width="14" height="9" rx="2" stroke="currentColor" stroke-width="2" />
+          <path d="M8 11V7a4 4 0 0 1 8 0v4" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+        </svg>
+        <p>把逻辑摊在阳光下接受检验，并不意味着放弃防护。真正成熟的开源实践，往往从分清“哪些代码可以公开”和“哪些数据必须加密”开始。</p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const timelineSvg = document.getElementById("timeline-svg");
+      const timelineCaption = document.getElementById("timeline-caption");
+      const timelineBtns = document.querySelectorAll("[data-timeline]");
+
+      function renderTimeline(mode) {
+        if (!timelineSvg) return;
+        if (mode === "accident") {
+          timelineSvg.innerHTML = `
+            <!-- 初始稿节点 -->
+            <rect x="28" y="56" width="166" height="84" rx="12" fill="var(--surface)" stroke="var(--border-dashed)" stroke-width="1.5" stroke-dasharray="6 4" />
+            <text x="111" y="88" text-anchor="middle" font-size="14.5" font-weight="600" fill="var(--text-muted)">原有材料（已覆盖）</text>
+            <text x="111" y="114" text-anchor="middle" font-size="14" fill="var(--text-subtle)">80 多页 · 无历史备份</text>
+
+            <!-- 误改连线 -->
+            <path d="M 194 98 L 284 98" stroke="var(--danger)" stroke-width="2.5" fill="none" />
+            <polygon points="282,92 294,98 282,104" fill="var(--danger)" />
+            <rect x="206" y="64" width="76" height="24" rx="6" fill="var(--danger-soft)" />
+            <text x="244" y="81" text-anchor="middle" font-size="13" font-weight="500" fill="var(--danger-ink)">AI 误删</text>
+
+            <!-- 当前残稿 -->
+            <rect x="298" y="56" width="176" height="84" rx="12" fill="var(--surface)" stroke="var(--danger)" stroke-width="2" />
+            <circle cx="322" cy="84" r="6" fill="var(--danger)" />
+            <text x="336" y="89" font-size="14.5" font-weight="600" fill="var(--text)">仅剩 40 多页</text>
+            <text x="386" y="116" text-anchor="middle" font-size="13.5" fill="var(--danger-ink)">原地覆写 · 无法撤回</text>
+
+            <!-- 汇报倒计时 -->
+            <path d="M 474 98 L 534 98" stroke="var(--border-dashed)" stroke-width="1.5" stroke-dasharray="4 4" fill="none" />
+            <rect x="536" y="64" width="116" height="68" rx="12" fill="var(--danger-soft)" />
+            <text x="594" y="93" text-anchor="middle" font-size="14" font-weight="600" fill="var(--danger-ink)">距汇报 1 小时</text>
+            <text x="594" y="115" text-anchor="middle" font-size="13" fill="var(--text-muted)">只能仓促应付</text>
+          `;
+          timelineCaption.textContent = "原地覆盖模式下，修改一旦落盘就会抹掉前一版；离上场只剩一小时时，八十多页已无处找回。";
+        } else {
+          timelineSvg.innerHTML = `
+            <!-- 主时间轴 -->
+            <line x1="70" y1="68" x2="590" y2="68" stroke="var(--primary)" stroke-width="2.5" />
+
+            <!-- Commit 1 -->
+            <circle cx="110" cy="68" r="11" fill="var(--primary)" />
+            <text x="110" y="72" text-anchor="middle" font-size="13" font-weight="600" fill="var(--on-primary)">c1</text>
+            <rect x="34" y="92" width="152" height="62" rx="10" fill="var(--surface)" stroke="var(--primary)" stroke-width="1.75" />
+            <text x="110" y="118" text-anchor="middle" font-size="14" font-weight="600" fill="var(--text)">完整初稿 80+ 页</text>
+            <text x="110" y="139" text-anchor="middle" font-size="13" fill="var(--primary-ink)">快照永久保留</text>
+
+            <!-- Commit 2（误删分支） -->
+            <circle cx="340" cy="68" r="11" fill="var(--surface)" stroke="var(--primary)" stroke-width="2.5" />
+            <text x="340" y="72" text-anchor="middle" font-size="13" font-weight="600" fill="var(--primary-ink)">c2</text>
+            <rect x="260" y="92" width="160" height="62" rx="10" fill="var(--surface)" stroke="var(--border-dashed)" stroke-width="1.5" stroke-dasharray="5 4" />
+            <text x="340" y="118" text-anchor="middle" font-size="14" font-weight="500" fill="var(--text-muted)">AI 误删 40+ 页</text>
+            <text x="340" y="139" text-anchor="middle" font-size="13" fill="var(--text-subtle)">可丢弃的变更记录</text>
+
+            <!-- 回滚曲线 -->
+            <path d="M 340 52 C 340 16, 110 16, 110 50" stroke="var(--secondary)" stroke-width="2.2" fill="none" />
+            <polygon points="104,46 110,56 116,46" fill="var(--secondary)" />
+            <rect x="166" y="10" width="118" height="24" rx="12" fill="var(--secondary)" />
+            <text x="225" y="27" text-anchor="middle" font-size="13" font-weight="600" fill="var(--on-secondary)">一键回溯 c1</text>
+
+            <!-- 恢复结果 -->
+            <circle cx="562" cy="68" r="11" fill="var(--secondary)" />
+            <path d="M 557 68 L 561 72 L 568 64" stroke="var(--on-secondary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+            <rect x="480" y="92" width="164" height="62" rx="10" fill="var(--secondary-soft)" />
+            <text x="562" y="118" text-anchor="middle" font-size="14" font-weight="600" fill="var(--secondary-ink)">秒级恢复完整稿</text>
+            <text x="562" y="139" text-anchor="middle" font-size="13" fill="var(--text-muted)">从容继续微调</text>
+          `;
+          timelineCaption.textContent = "每次提交都会留下独立快照；即便 AI 改坏了当前版本，也能顺着提交历史一键回到完整的 c1。";
+        }
+      }
+
+      timelineBtns.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const mode = btn.getAttribute("data-timeline");
+          timelineBtns.forEach(function (b) {
+            b.classList.remove("is-active", "danger-active", "alt-active");
+            b.setAttribute("aria-selected", "false");
+          });
+          btn.classList.add("is-active");
+          btn.classList.add(mode === "accident" ? "danger-active" : "alt-active");
+          btn.setAttribute("aria-selected", "true");
+          renderTimeline(mode);
+        });
+      });
+
+      renderTimeline("accident");
+
+      // 04 认知边界三阶段
+      const blindspotSvg = document.getElementById("blindspot-svg");
+      const blindspotCaption = document.getElementById("blindspot-caption");
+      const stageBtns = document.querySelectorAll("[data-stage]");
+
+      function renderStage(step) {
+        if (!blindspotSvg) return;
+        if (step === "1") {
+          blindspotSvg.innerHTML = `
+            <!-- 未知外部虚线框 -->
+            <rect x="34" y="20" width="612" height="190" rx="14" fill="none" stroke="var(--border-dashed)" stroke-width="1.5" stroke-dasharray="6 5" />
+            <text x="54" y="48" font-size="13.5" fill="var(--text-subtle)">未接触的行业全貌（暂时看不见）</text>
+
+            <!-- 孤立内核 -->
+            <rect x="200" y="64" width="280" height="114" rx="14" fill="var(--surface)" stroke="var(--primary)" stroke-width="2.2" />
+            <circle cx="340" cy="96" r="10" fill="var(--primary)" />
+            <text x="340" y="128" text-anchor="middle" font-size="15.5" font-weight="600" fill="var(--text)">自研 3D 游戏引擎</text>
+            <text x="340" y="154" text-anchor="middle" font-size="13.5" fill="var(--primary-ink)">自我满意 · 幻想申请专利财务自由</text>
+          `;
+          blindspotCaption.textContent = "只看自己的代码时，局部实现很容易被当成独门绝技，外部真正的水位完全不在视野里。";
+        } else if (step === "2") {
+          blindspotSvg.innerHTML = `
+            <!-- 左：同班同学切入 -->
+            <rect x="28" y="48" width="186" height="134" rx="12" fill="var(--secondary)" />
+            <text x="121" y="90" text-anchor="middle" font-size="15" font-weight="600" fill="var(--on-secondary)">同班开发同学</text>
+            <text x="121" y="116" text-anchor="middle" font-size="13.5" fill="var(--on-secondary)" opacity="0.9">1 晚揪出核心硬伤</text>
+            <text x="121" y="140" text-anchor="middle" font-size="13.5" fill="var(--on-secondary)" opacity="0.9">3 天列出一串漏洞</text>
+
+            <!-- 两条正交反馈线 -->
+            <path d="M 214 88 L 284 88" stroke="var(--secondary)" stroke-width="2.2" fill="none" />
+            <polygon points="282,82 294,88 282,94" fill="var(--secondary)" />
+
+            <path d="M 214 142 L 284 142" stroke="var(--secondary)" stroke-width="2.2" fill="none" />
+            <polygon points="282,136 294,142 282,148" fill="var(--secondary)" />
+
+            <!-- 右：被拆开的引擎结构 -->
+            <rect x="298" y="34" width="354" height="162" rx="14" fill="var(--surface)" stroke="var(--primary)" stroke-width="2" />
+            <text x="322" y="64" font-size="14.5" font-weight="600" fill="var(--text)">引擎内部暴露的真实差距</text>
+
+            <rect x="322" y="76" width="306" height="44" rx="8" fill="var(--primary-soft)" />
+            <text x="338" y="103" font-size="14" fill="var(--text)">状态保存机制存在盲点</text>
+
+            <rect x="322" y="130" width="306" height="44" rx="8" fill="var(--primary-soft)" />
+            <text x="338" y="157" font-size="14" fill="var(--text)">误用短连接替代长连接</text>
+          `;
+          blindspotCaption.textContent = "起点相近的同学因为所在领域不同，仅用一晚就看穿了架构隐患——不给外人看，问题永远藏在暗处。";
+        } else {
+          blindspotSvg.innerHTML = `
+            <!-- 广阔开源社区坐标系 -->
+            <rect x="24" y="18" width="632" height="194" rx="14" fill="var(--surface)" stroke="var(--secondary)" stroke-width="2" />
+            <text x="46" y="48" font-size="15" font-weight="600" fill="var(--secondary-ink)">真实广阔的开源世界</text>
+
+            <!-- 上方同行节点 -->
+            <rect x="46" y="68" width="176" height="54" rx="10" fill="var(--secondary-soft)" />
+            <text x="134" y="92" text-anchor="middle" font-size="13.5" font-weight="500" fill="var(--text)">成熟引擎生态</text>
+            <text x="134" y="112" text-anchor="middle" font-size="13" fill="var(--text-muted)">工业级架构积累</text>
+
+            <rect x="252" y="68" width="176" height="54" rx="10" fill="var(--secondary-soft)" />
+            <text x="340" y="92" text-anchor="middle" font-size="13.5" font-weight="500" fill="var(--text)">业内资深前辈</text>
+            <text x="340" y="112" text-anchor="middle" font-size="13" fill="var(--text-muted)">笑而不语 · 点破局限</text>
+
+            <rect x="458" y="68" width="176" height="54" rx="10" fill="var(--secondary-soft)" />
+            <text x="546" y="92" text-anchor="middle" font-size="13.5" font-weight="500" fill="var(--text)">公开交流讨论</text>
+            <text x="546" y="112" text-anchor="middle" font-size="13" fill="var(--text-muted)">看清行业真实标尺</text>
+
+            <!-- 底部还原坐标的小引擎 -->
+            <line x1="340" y1="122" x2="340" y2="146" stroke="var(--primary)" stroke-width="2" />
+            <rect x="170" y="148" width="340" height="46" rx="10" fill="var(--primary)" />
+            <text x="340" y="176" text-anchor="middle" font-size="14" font-weight="600" fill="var(--on-primary)">自己的引擎 · 只是浩瀚行业中的一小块</text>
+          `;
+          blindspotCaption.textContent = "把代码放进公共坐标系里，曾经引以为傲的小巧思才还原到真实尺寸，人也真正见到了行业之大。";
+        }
+      }
+
+      stageBtns.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const step = btn.getAttribute("data-stage");
+          stageBtns.forEach(function (b) {
+            b.classList.remove("is-active", "alt-active");
+            b.setAttribute("aria-selected", "false");
+          });
+          btn.classList.add("is-active");
+          if (step === "2" || step === "3") {
+            btn.classList.add("alt-active");
+          }
+          btn.setAttribute("aria-selected", "true");
+          renderStage(step);
+        });
+      });
+
+      renderStage("1");
+    })();
+  </script>
+</body>
+</html>

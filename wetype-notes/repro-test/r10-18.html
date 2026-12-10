@@ -1,0 +1,2261 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>N 皇后问题中的穷举与剪枝回溯</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&display=swap">
+  <style>
+    :root {
+      --bg-canvas: #f4f5f7;
+      --bg-card: #ffffff;
+      --bg-subtle: #ebedf2;
+      --bg-code: #f0f2f6;
+      --text-main: #2b3038;
+      --text-strong: #15181e;
+      --text-muted: #68707c;
+      --border-soft: #e0e3ea;
+      --border-strong: #cfd4df;
+
+      /* 主点缀色：松石青 Teal（非传统蓝） */
+      --accent: #0f766e;
+      --accent-hover: #0d625b;
+      --accent-ink: #ffffff;
+      --accent-soft: #dff2ef;
+      --accent-soft-ink: #0c5953;
+
+      /* 辅助点缀色：琥珀 Amber（试探与回溯） */
+      --amber: #b45309;
+      --amber-ink: #ffffff;
+      --amber-soft: #fef0d8;
+      --amber-soft-ink: #8a3f06;
+
+      /* 语义红：砖红 Crimson（局部冲突与剪枝） */
+      --danger: #be123c;
+      --danger-ink: #ffffff;
+      --danger-soft: #fde8ee;
+      --danger-soft-ink: #981031;
+
+      /* 棋盘格 */
+      --cell-light: #f8f9fb;
+      --cell-dark: #e6e9f0;
+      --cell-attack: #f9dce3;
+      --cell-attack-dark: #f2ccd6;
+
+      /* 树连线 */
+      --edge-idle: #cfd4df;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg-canvas: #111317;
+        --bg-card: #191c23;
+        --bg-subtle: #232731;
+        --bg-code: #15181e;
+        --text-main: #d8dde6;
+        --text-strong: #f2f4f8;
+        --text-muted: #939ba8;
+        --border-soft: #2a2f3b;
+        --border-strong: #394050;
+
+        --accent: #0d9488;
+        --accent-hover: #14b8a6;
+        --accent-ink: #ffffff;
+        --accent-soft: #133834;
+        --accent-soft-ink: #5eead4;
+
+        --amber: #d97706;
+        --amber-ink: #ffffff;
+        --amber-soft: #3b2810;
+        --amber-soft-ink: #fbbf24;
+
+        --danger: #e11d48;
+        --danger-ink: #ffffff;
+        --danger-soft: #3d1622;
+        --danger-soft-ink: #fda4af;
+
+        --cell-light: #20242d;
+        --cell-dark: #282d38;
+        --cell-attack: #3a1d26;
+        --cell-attack-dark: #47222d;
+
+        --edge-idle: #394050;
+      }
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-canvas);
+      color: var(--text-main);
+      font-family: "Google Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      font-weight: 400;
+      font-size: 16px;
+      line-height: 1.72;
+      overflow-x: hidden;
+    }
+
+    .page-wrap {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 48px 20px 88px;
+    }
+
+    /* 页头 */
+    .doc-header {
+      margin-bottom: 44px;
+    }
+
+    .doc-kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background-color: var(--accent);
+      color: var(--accent-ink);
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      margin-bottom: 16px;
+    }
+
+    .doc-title {
+      margin: 0 0 12px;
+      font-size: clamp(26px, 4.2vw, 36px);
+      font-weight: 700;
+      line-height: 1.25;
+      color: var(--text-strong);
+      letter-spacing: -0.01em;
+    }
+
+    .doc-lead {
+      margin: 0 0 24px;
+      font-size: 17px;
+      font-weight: 300;
+      color: var(--text-muted);
+      line-height: 1.65;
+    }
+
+    /* 章节目录导航 */
+    .toc-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .toc-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      background-color: var(--bg-card);
+      color: var(--text-main);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 400;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .toc-pill:hover {
+      background-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .toc-pill .toc-num {
+      font-weight: 500;
+      color: var(--accent);
+    }
+
+    .toc-pill:hover .toc-num {
+      color: var(--accent-ink);
+    }
+
+    /* 章节外部画布标题与分割线 */
+    .chapter {
+      margin-top: 52px;
+    }
+
+    .chapter-head {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      padding-bottom: 12px;
+      margin-bottom: 24px;
+      border-bottom: 1px solid var(--border-strong);
+    }
+
+    .chapter-num {
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--accent);
+      letter-spacing: 0.04em;
+      flex-shrink: 0;
+    }
+
+    .chapter-title {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 600;
+      color: var(--text-strong);
+      line-height: 1.35;
+    }
+
+    /* 组块卡片与间距 */
+    .chunk {
+      margin-bottom: 20px;
+    }
+
+    .chunk-intro {
+      margin: 0 0 20px;
+      font-size: 16px;
+      font-weight: 400;
+      color: var(--text-main);
+    }
+
+    .surface-card {
+      background-color: var(--bg-card);
+      border-radius: 14px;
+      padding: 22px 24px;
+    }
+
+    .figure-block {
+      margin: 0 0 22px;
+      width: 100%;
+    }
+
+    .figure-panel {
+      background-color: var(--bg-card);
+      border-radius: 14px;
+      padding: 20px 22px;
+      width: 100%;
+    }
+
+    figcaption {
+      margin-top: 10px;
+      font-size: 13px;
+      font-weight: 300;
+      color: var(--text-muted);
+      line-height: 1.55;
+      padding-left: 2px;
+    }
+
+    /* 交互控制条 */
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    button.btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border: none;
+      border-radius: 8px;
+      background-color: var(--bg-subtle);
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    button.btn:hover:not(:disabled) {
+      background-color: var(--border-strong);
+    }
+
+    button.btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    button.btn.btn-primary {
+      background-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    button.btn.btn-primary:hover:not(:disabled) {
+      background-color: var(--accent-hover);
+    }
+
+    button.btn.btn-amber {
+      background-color: var(--amber);
+      color: var(--amber-ink);
+    }
+
+    button.btn.is-active {
+      background-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 500;
+      background-color: var(--bg-subtle);
+      color: var(--text-main);
+    }
+
+    .status-pill.is-ok {
+      background-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .status-pill.is-warn {
+      background-color: var(--amber);
+      color: var(--amber-ink);
+    }
+
+    .status-pill.is-bad {
+      background-color: var(--danger);
+      color: var(--danger-ink);
+    }
+
+    /* 01 棋盘试摆实验室 */
+    .lab-grid-01 {
+      display: grid;
+      grid-template-columns: minmax(220px, 280px) 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+
+    .chessboard {
+      display: grid;
+      gap: 4px;
+      background-color: var(--bg-subtle);
+      padding: 6px;
+      border-radius: 12px;
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      user-select: none;
+    }
+
+    .chess-cell {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      border: none;
+      border-radius: 7px;
+      padding: 0;
+      font-family: inherit;
+      cursor: pointer;
+      background-color: var(--cell-light);
+      color: var(--text-muted);
+      transition: background-color 0.14s ease, transform 0.1s ease;
+    }
+
+    .chess-cell.is-dark-sq {
+      background-color: var(--cell-dark);
+    }
+
+    .chess-cell.is-attacked {
+      background-color: var(--cell-attack);
+    }
+
+    .chess-cell.is-dark-sq.is-attacked {
+      background-color: var(--cell-attack-dark);
+    }
+
+    .chess-cell.has-queen {
+      background-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .chess-cell.has-queen.is-conflict {
+      background-color: var(--danger);
+      color: var(--danger-ink);
+    }
+
+    .chess-cell .cell-coord {
+      font-size: 11px;
+      font-weight: 300;
+      opacity: 0.65;
+    }
+
+    .chess-cell.has-queen .cell-coord {
+      opacity: 0.9;
+      font-weight: 400;
+    }
+
+    .side-metrics {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .metric-row {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .metric-box {
+      background-color: var(--bg-subtle);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+
+    .metric-box.is-solid-accent {
+      background-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .metric-box.is-solid-danger {
+      background-color: var(--danger);
+      color: var(--danger-ink);
+    }
+
+    .metric-label {
+      font-size: 12px;
+      font-weight: 300;
+      opacity: 0.82;
+      margin-bottom: 2px;
+    }
+
+    .metric-val {
+      font-size: 20px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+
+    .feedback-note {
+      background-color: var(--bg-subtle);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 14px;
+      line-height: 1.55;
+      color: var(--text-main);
+    }
+
+    .feedback-note.is-danger {
+      background-color: var(--danger-soft);
+      color: var(--danger-soft-ink);
+    }
+
+    .feedback-note.is-ok {
+      background-color: var(--accent-soft);
+      color: var(--accent-soft-ink);
+    }
+
+    /* 02 矩阵与一维数组双视图 */
+    .lab-grid-02 {
+      display: grid;
+      grid-template-columns: minmax(190px, 240px) 1fr;
+      gap: 24px;
+      align-items: center;
+    }
+
+    .matrix-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      background-color: var(--bg-subtle);
+      padding: 6px;
+      border-radius: 10px;
+      aspect-ratio: 1 / 1;
+    }
+
+    .m-cell {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+      background-color: var(--bg-card);
+      color: var(--text-muted);
+      font-size: 14px;
+      font-weight: 400;
+    }
+
+    .m-cell.is-one {
+      background-color: var(--accent);
+      color: var(--accent-ink);
+      font-weight: 700;
+    }
+
+    .m-cell.is-one.is-conflict {
+      background-color: var(--danger);
+      color: var(--danger-ink);
+    }
+
+    .array-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .array-slots {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .arr-slot {
+      background-color: var(--bg-subtle);
+      border-radius: 10px;
+      padding: 10px 8px;
+      text-align: center;
+    }
+
+    .arr-idx {
+      font-size: 12px;
+      font-weight: 300;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .arr-val-btn {
+      width: 100%;
+      padding: 8px 4px;
+      border: none;
+      border-radius: 7px;
+      background-color: var(--accent);
+      color: var(--accent-ink);
+      font-family: inherit;
+      font-size: 18px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .arr-val-btn.is-conflict {
+      background-color: var(--danger);
+      color: var(--danger-ink);
+    }
+
+    .compare-bars {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .compare-card {
+      background-color: var(--bg-card);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+
+    .compare-tag {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      margin-bottom: 10px;
+      background-color: var(--bg-subtle);
+      color: var(--text-muted);
+    }
+
+    .compare-tag.is-accent {
+      background-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .bar-track {
+      height: 10px;
+      border-radius: 999px;
+      background-color: var(--bg-subtle);
+      overflow: hidden;
+      margin: 10px 0 6px;
+    }
+
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background-color: var(--text-muted);
+    }
+
+    .bar-fill.is-accent {
+      background-color: var(--accent);
+    }
+
+    /* 03 排列树 DFS 同步推演 */
+    .dfs-layout {
+      display: grid;
+      grid-template-columns: 200px 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    .dfs-board-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .dfs-svg-wrap {
+      width: 100%;
+      overflow: hidden;
+    }
+
+    .dfs-svg-wrap svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    .dfs-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 10px;
+      font-size: 13px;
+      font-weight: 300;
+      color: var(--text-muted);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .legend-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 999px;
+      display: inline-block;
+    }
+
+    .dfs-step-bar {
+      margin-top: 14px;
+      padding: 12px 16px;
+      border-radius: 10px;
+      background-color: var(--bg-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 14px;
+    }
+
+    .dfs-step-bar.is-prune {
+      background-color: var(--danger-soft);
+      color: var(--danger-soft-ink);
+    }
+
+    .dfs-step-bar.is-back {
+      background-color: var(--amber-soft);
+      color: var(--amber-soft-ink);
+    }
+
+    .dfs-step-bar.is-goal {
+      background-color: var(--accent-soft);
+      color: var(--accent-soft-ink);
+    }
+
+    /* 04 对角线数学验证器 */
+    .lab-grid-04 {
+      display: grid;
+      grid-template-columns: minmax(220px, 270px) 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+
+    .formula-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .formula-card {
+      border-radius: 10px;
+      padding: 12px 14px;
+      background-color: var(--bg-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 14px;
+    }
+
+    .formula-card.is-hit-danger {
+      background-color: var(--danger);
+      color: var(--danger-ink);
+    }
+
+    .formula-card.is-hit-ok {
+      background-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .math-mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+    }
+
+    /* 05 三要素与代码填空 */
+    .triad-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .triad-card {
+      background-color: var(--bg-card);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+
+    .triad-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      margin-bottom: 8px;
+      background-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .triad-card:nth-child(2) .triad-badge {
+      background-color: var(--danger);
+      color: var(--danger-ink);
+    }
+
+    .triad-card:nth-child(3) .triad-badge {
+      background-color: var(--amber);
+      color: var(--amber-ink);
+    }
+
+    .triad-card h3 {
+      margin: 0 0 4px;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text-strong);
+    }
+
+    .triad-card p {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 300;
+      color: var(--text-muted);
+      line-height: 1.5;
+    }
+
+    /* 代码块与 Highlight.js 浅/深色配色 */
+    pre.code-box {
+      margin: 0;
+      padding: 18px 20px;
+      border-radius: 12px;
+      background-color: var(--bg-code);
+      overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 14px;
+      line-height: 1.85;
+      color: var(--text-main);
+    }
+
+    pre.code-box code {
+      font-family: inherit;
+      background: transparent;
+      padding: 0;
+    }
+
+    select.code-blank {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      font-weight: 500;
+      padding: 3px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background-color: var(--bg-card);
+      color: var(--text-strong);
+      cursor: pointer;
+      vertical-align: baseline;
+      max-width: 100%;
+    }
+
+    select.code-blank.is-correct {
+      background-color: var(--accent);
+      color: var(--accent-ink);
+      border-color: var(--accent);
+    }
+
+    select.code-blank.is-wrong {
+      background-color: var(--danger);
+      color: var(--danger-ink);
+      border-color: var(--danger);
+    }
+
+    /* HLJS Light */
+    .hljs { color: #2b3038; background: transparent; }
+    .hljs-keyword, .hljs-selector-tag, .hljs-title.function_ { color: #0f766e; font-weight: 600; }
+    .hljs-built_in, .hljs-literal { color: #b45309; }
+    .hljs-number { color: #be123c; }
+    .hljs-string, .hljs-attr { color: #15803d; }
+    .hljs-comment { color: #68707c; font-style: italic; }
+    .hljs-params { color: #3b4252; }
+
+    @media (prefers-color-scheme: dark) {
+      .hljs { color: #d8dde6; }
+      .hljs-keyword, .hljs-selector-tag, .hljs-title.function_ { color: #2dd4bf; }
+      .hljs-built_in, .hljs-literal { color: #fbbf24; }
+      .hljs-number { color: #fb7185; }
+      .hljs-string, .hljs-attr { color: #4ade80; }
+      .hljs-comment { color: #939ba8; }
+      .hljs-params { color: #cbd5e1; }
+    }
+
+    /* 渐进式披露 details */
+    details.fold {
+      background-color: var(--bg-card);
+      border-radius: 12px;
+      margin-bottom: 12px;
+      overflow: hidden;
+    }
+
+    details.fold summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 14px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-strong);
+      user-select: none;
+    }
+
+    details.fold summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .summary-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .summary-tag {
+      font-size: 12px;
+      font-weight: 300;
+      color: var(--text-muted);
+    }
+
+    .fold-chevron {
+      transition: transform 0.2s ease;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    details.fold[open] .fold-chevron {
+      transform: rotate(180deg);
+    }
+
+    .fold-body {
+      padding: 0 18px 18px;
+      font-size: 14px;
+      color: var(--text-main);
+      line-height: 1.65;
+    }
+
+    /* 聊天气泡（用于课堂对话） */
+    .chat-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-top: 6px;
+    }
+
+    .chat-row {
+      display: flex;
+      flex-direction: column;
+      max-width: 86%;
+    }
+
+    .chat-row.is-teacher {
+      align-self: flex-start;
+    }
+
+    .chat-row.is-student {
+      align-self: flex-end;
+      align-items: flex-end;
+    }
+
+    .chat-speaker {
+      font-size: 12px;
+      font-weight: 300;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+      padding: 0 4px;
+    }
+
+    .chat-bubble {
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 14px;
+      line-height: 1.55;
+      background-color: var(--bg-subtle);
+      color: var(--text-main);
+    }
+
+    .chat-row.is-student .chat-bubble {
+      background-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    /* 图标尺寸 */
+    .lucide {
+      width: 16px;
+      height: 16px;
+      stroke-width: 2;
+      flex-shrink: 0;
+    }
+
+    .chess-cell .lucide {
+      width: 22px;
+      height: 22px;
+    }
+
+    /* 响应式折叠 */
+    @media (max-width: 780px) {
+      .page-wrap {
+        padding: 30px 14px 64px;
+      }
+
+      .lab-grid-01,
+      .lab-grid-02,
+      .lab-grid-04,
+      .dfs-layout {
+        grid-template-columns: 1fr;
+      }
+
+      .compare-bars,
+      .triad-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .lab-grid-01 .chessboard,
+      .lab-grid-04 .chessboard,
+      .dfs-board-wrap .chessboard,
+      .matrix-grid {
+        max-width: 280px;
+        margin: 0 auto;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="page-wrap">
+
+    <!-- 页头 -->
+    <header class="doc-header">
+      <div class="doc-kicker">
+        <i data-lucide="crown"></i>
+        <span>算法课堂笔记 · 搜索与回溯</span>
+      </div>
+      <h1 class="doc-title">N 皇后问题中的穷举与剪枝回溯</h1>
+      <p class="doc-lead">把二维棋盘压成一维排列，在搜索树上遇到冲突就及时止损、退回重选。</p>
+      <nav class="toc-strip" aria-label="章节导航">
+        <a class="toc-pill" href="#sec-01"><span class="toc-num">01</span> 棋盘冲突约束</a>
+        <a class="toc-pill" href="#sec-02"><span class="toc-num">02</span> 压成一维排列</a>
+        <a class="toc-pill" href="#sec-03"><span class="toc-num">03</span> 排列树剪枝回溯</a>
+        <a class="toc-pill" href="#sec-04"><span class="toc-num">04</span> 对角线判定算式</a>
+        <a class="toc-pill" href="#sec-05"><span class="toc-num">05</span> 递归填空与三要素</a>
+      </nav>
+    </header>
+
+    <!-- 01 -->
+    <section class="chapter" id="sec-01">
+      <div class="chapter-head">
+        <span class="chapter-num">01</span>
+        <h2 class="chapter-title">棋盘上的冲突约束</h2>
+      </div>
+
+      <p class="chunk-intro">
+        在国际象棋里，皇后可以沿横、竖、左斜、右斜四个方向吃子。N 皇后问题只输入一个整数 N，要求在 N×N 的格子里摆下 N 个皇后，让任意两个皇后互不攻击。
+      </p>
+
+      <figure class="figure-block">
+        <div class="figure-panel">
+          <div class="toolbar">
+            <div class="btn-group">
+              <button class="btn btn-primary" type="button" id="btn-01-sol">放入可行解</button>
+              <button class="btn" type="button" id="btn-01-trap">只放 3 个的死局</button>
+              <button class="btn" type="button" id="btn-01-clear">清空棋盘</button>
+            </div>
+            <span class="status-pill" id="pill-01">点击格子试摆皇后</span>
+          </div>
+
+          <div class="lab-grid-01">
+            <div class="chessboard" id="board-01" style="grid-template-columns: repeat(4, 1fr);" aria-label="4×4 皇后试摆棋盘"></div>
+            <div class="side-metrics">
+              <div class="metric-row">
+                <div class="metric-box is-solid-accent" id="metric-01-count-box">
+                  <div class="metric-label">当前放置数量</div>
+                  <div class="metric-val" id="metric-01-count">0 / 4</div>
+                </div>
+                <div class="metric-box" id="metric-01-safe-box">
+                  <div class="metric-label">剩余安全空位</div>
+                  <div class="metric-val" id="metric-01-safe">16 格</div>
+                </div>
+              </div>
+              <div class="feedback-note" id="feedback-01">
+                先在棋盘上点选格子放下第 1 个皇后，观察淡红色封锁线如何同时挡住同行、同列与两条斜线。
+              </div>
+            </div>
+          </div>
+        </div>
+        <figcaption>试着在 4×4 棋盘上点击摆满 4 个皇后；淡红色格子处于攻击范围内，实心砖红代表两个皇后发生冲突。</figcaption>
+      </figure>
+
+      <details class="fold">
+        <summary>
+          <span class="summary-left"><i data-lucide="message-square"></i> 课堂对话：象棋规则与“王不见王”</span>
+          <span class="summary-tag">展开问答</span>
+          <i data-lucide="chevron-down" class="fold-chevron"></i>
+        </summary>
+        <div class="fold-body">
+          <div class="chat-list">
+            <div class="chat-row is-teacher">
+              <span class="chat-speaker">老师</span>
+              <div class="chat-bubble">国际象棋和中国象棋很像，谁能说说规则上最大的区别？另外，两边战力最强的棋子分别是什么？</div>
+            </div>
+            <div class="chat-row is-student">
+              <span class="chat-speaker">同学</span>
+              <div class="chat-bubble">中国象棋可以用“困毙”分胜负，国际象棋被困住无子可走只能算和棋，必须“将死”国王才行。</div>
+            </div>
+            <div class="chat-row is-teacher">
+              <span class="chat-speaker">老师</span>
+              <div class="chat-bubble">对，中国象棋战力最强的是“车”，横冲直撞；国际象棋里的皇后更自由，横、竖、斜四个方向都能走。借用成语“王不见王”的意思，两个强力棋子不能碰在同一条线上。</div>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <details class="fold">
+        <summary>
+          <span class="summary-left"><i data-lucide="book-open"></i> 历史背景：1848 年的报纸谜题</span>
+          <span class="summary-tag">补充背景</span>
+          <i data-lucide="chevron-down" class="fold-chevron"></i>
+        </summary>
+        <div class="fold-body">
+          八皇后谜题最早由国际象棋手马克斯·贝泽尔（Max Bezzel）在 1848 年提出，首个完整解答于 1850 年发表，数学家高斯也曾研究过这个问题。4×4 棋盘靠手画就能找到摆法，但到了 8×8 或更大棋盘，靠肉眼试错很快就会算不过来。
+        </div>
+      </details>
+    </section>
+
+    <!-- 02 -->
+    <section class="chapter" id="sec-02">
+      <div class="chapter-head">
+        <span class="chapter-num">02</span>
+        <h2 class="chapter-title">把二维棋盘压成一维排列</h2>
+      </div>
+
+      <p class="chunk-intro">
+        直接用 N×N 矩阵存储结果会浪费大量空间。因为每行和每列最多只能放一个皇后，把数组下标当作行号、元素值当作列号，就能把解空间直接压缩成 1 到 N 的全排列。
+      </p>
+
+      <figure class="figure-block">
+        <div class="figure-panel">
+          <div class="toolbar">
+            <div class="btn-group">
+              <button class="btn is-active" type="button" data-perm="2,4,1,3">可行解 [2, 4, 1, 3]</button>
+              <button class="btn" type="button" data-perm="1,2,3,4">斜线全撞 [1, 2, 3, 4]</button>
+              <button class="btn" type="button" data-perm="3,1,2,4">局部冲突 [3, 1, 2, 4]</button>
+            </div>
+            <span class="status-pill is-ok" id="pill-02">无冲突排列</span>
+          </div>
+
+          <div class="lab-grid-02">
+            <div>
+              <div class="matrix-grid" id="matrix-02" aria-label="4×4 二维矩阵表示"></div>
+            </div>
+            <div class="array-panel">
+              <div class="array-slots" id="slots-02"></div>
+              <div class="feedback-note" id="feedback-02">
+                点按上方任意列号数字可循环切换该行的列位置；左边矩阵的 16 个格子里始终只有 4 个实心 1，其余 12 个 0 全部冗余。
+              </div>
+            </div>
+          </div>
+        </div>
+        <figcaption>点击数组里的列号可直接改动摆法，观察二维矩阵中的实心 1 如何随一维数组同步移动。</figcaption>
+      </figure>
+
+      <div class="compare-bars chunk">
+        <div class="compare-card">
+          <span class="compare-tag">二维矩阵存法</span>
+          <div>空间占用 <strong class="math-mono">O(N²)</strong>，8×8 要存 64 格，其中 56 格都是 0。</div>
+          <div class="bar-track"><div class="bar-fill" style="width: 100%;"></div></div>
+          <div style="font-size: 13px; font-weight: 300; color: var(--text-muted);">若直接按格子穷举，候选组合多达 Nᴺ</div>
+        </div>
+        <div class="compare-card">
+          <span class="compare-tag is-accent">一维排列编码</span>
+          <div>空间占用 <strong class="math-mono">O(N)</strong>，只需长度为 8 的数组记录每行选哪一列。</div>
+          <div class="bar-track"><div class="bar-fill is-accent" style="width: 22%;"></div></div>
+          <div style="font-size: 13px; font-weight: 300; color: var(--text-muted);">列号不重复、不遗漏，候选缩小为 N! 种全排列</div>
+        </div>
+      </div>
+
+      <details class="fold">
+        <summary>
+          <span class="summary-left"><i data-lucide="git-fork"></i> 复习旁白：图论里的邻接矩阵与邻接表对比</span>
+          <span class="summary-tag">高频考点</span>
+          <i data-lucide="chevron-down" class="fold-chevron"></i>
+        </summary>
+        <div class="fold-body">
+          <p style="margin-top: 0;">矩阵虽然空间开销大（有很多代表“无连接”的 0），但通过下标直接取第 i 行第 j 列，可以在 <strong>O(1)</strong> 时间内判断两个节点是否相连；而链表形式的邻接表只存实际存在的边，空间更省，但最坏情况下沿着链找边需要 <strong>O(V)</strong> 时间。</p>
+          <svg viewBox="0 0 700 205" style="width: 100%; height: auto; display: block;" role="img" aria-label="邻接矩阵与邻接表对比示意图">
+            <!-- 左：3节点图 -->
+            <text x="20" y="24" font-size="13" font-weight="500" fill="currentColor" opacity="0.7">有向图示例 (A→B, A→C, B→C, C→A)</text>
+            <line x1="74" y1="74" x2="152" y2="74" stroke="var(--accent)" stroke-width="2.5"/>
+            <polygon points="156,74 146,69 146,79" fill="var(--accent)"/>
+            <line x1="65" y1="90" x2="108" y2="146" stroke="var(--accent)" stroke-width="2.5"/>
+            <polygon points="111,150 101,144 109,138" fill="var(--accent)"/>
+            <line x1="168" y1="90" x2="130" y2="146" stroke="var(--text-muted)" stroke-width="2"/>
+            <polygon points="127,150 128,139 136,144" fill="var(--text-muted)"/>
+            <path d="M 102,158 Q 36,140 50,92" fill="none" stroke="var(--text-muted)" stroke-width="2"/>
+            <polygon points="52,88 45,96 54,99" fill="var(--text-muted)"/>
+
+            <circle cx="58" cy="74" r="18" fill="var(--accent)"/>
+            <text x="58" y="79" text-anchor="middle" font-size="14" font-weight="700" fill="#ffffff">A</text>
+            <circle cx="176" cy="74" r="18" fill="var(--bg-subtle)" stroke="var(--border-strong)" stroke-width="1.5"/>
+            <text x="176" y="79" text-anchor="middle" font-size="14" font-weight="700" fill="currentColor">B</text>
+            <circle cx="118" cy="164" r="18" fill="var(--bg-subtle)" stroke="var(--border-strong)" stroke-width="1.5"/>
+            <text x="118" y="169" text-anchor="middle" font-size="14" font-weight="700" fill="currentColor">C</text>
+
+            <!-- 中：邻接矩阵 -->
+            <text x="275" y="24" font-size="13" font-weight="500" fill="currentColor" opacity="0.7">矩阵：查边 O(1) / 空间 O(V²)</text>
+            <text x="318" y="54" text-anchor="middle" font-size="13" fill="var(--text-muted)">A</text>
+            <text x="358" y="54" text-anchor="middle" font-size="13" fill="var(--text-muted)">B</text>
+            <text x="398" y="54" text-anchor="middle" font-size="13" fill="var(--text-muted)">C</text>
+            <text x="284" y="84" text-anchor="middle" font-size="13" fill="var(--text-muted)">A</text>
+            <text x="284" y="122" text-anchor="middle" font-size="13" fill="var(--text-muted)">B</text>
+            <text x="284" y="160" text-anchor="middle" font-size="13" fill="var(--text-muted)">C</text>
+
+            <rect x="300" y="62" width="36" height="34" rx="6" fill="var(--bg-subtle)"/>
+            <text x="318" y="84" text-anchor="middle" font-size="14" fill="var(--text-muted)">0</text>
+            <rect x="340" y="62" width="36" height="34" rx="6" fill="var(--accent)"/>
+            <text x="358" y="84" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">1</text>
+            <rect x="380" y="62" width="36" height="34" rx="6" fill="var(--accent)"/>
+            <text x="398" y="84" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">1</text>
+
+            <rect x="300" y="100" width="36" height="34" rx="6" fill="var(--bg-subtle)"/>
+            <text x="318" y="122" text-anchor="middle" font-size="14" fill="var(--text-muted)">0</text>
+            <rect x="340" y="100" width="36" height="34" rx="6" fill="var(--bg-subtle)"/>
+            <text x="358" y="122" text-anchor="middle" font-size="14" fill="var(--text-muted)">0</text>
+            <rect x="380" y="100" width="36" height="34" rx="6" fill="var(--accent)"/>
+            <text x="398" y="122" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">1</text>
+
+            <rect x="300" y="138" width="36" height="34" rx="6" fill="var(--accent)"/>
+            <text x="318" y="160" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">1</text>
+            <rect x="340" y="138" width="36" height="34" rx="6" fill="var(--bg-subtle)"/>
+            <text x="358" y="160" text-anchor="middle" font-size="14" fill="var(--text-muted)">0</text>
+            <rect x="380" y="138" width="36" height="34" rx="6" fill="var(--bg-subtle)"/>
+            <text x="398" y="160" text-anchor="middle" font-size="14" fill="var(--text-muted)">0</text>
+
+            <!-- 右：邻接表 -->
+            <text x="470" y="24" font-size="13" font-weight="500" fill="currentColor" opacity="0.7">链表：查边最坏 O(V) / 只存有边</text>
+            <rect x="470" y="62" width="38" height="34" rx="6" fill="var(--accent)"/>
+            <text x="489" y="84" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">A</text>
+            <line x1="508" y1="79" x2="536" y2="79" stroke="var(--accent)" stroke-width="2"/>
+            <rect x="536" y="62" width="38" height="34" rx="6" fill="var(--bg-subtle)"/>
+            <text x="555" y="84" text-anchor="middle" font-size="14" font-weight="600" fill="currentColor">B</text>
+            <line x1="574" y1="79" x2="602" y2="79" stroke="var(--accent)" stroke-width="2"/>
+            <rect x="602" y="62" width="38" height="34" rx="6" fill="var(--bg-subtle)"/>
+            <text x="621" y="84" text-anchor="middle" font-size="14" font-weight="600" fill="currentColor">C</text>
+
+            <rect x="470" y="100" width="38" height="34" rx="6" fill="var(--bg-subtle)"/>
+            <text x="489" y="122" text-anchor="middle" font-size="14" font-weight="600" fill="currentColor">B</text>
+            <line x1="508" y1="117" x2="536" y2="117" stroke="var(--text-muted)" stroke-width="2"/>
+            <rect x="536" y="100" width="38" height="34" rx="6" fill="var(--bg-subtle)"/>
+            <text x="555" y="122" text-anchor="middle" font-size="14" font-weight="600" fill="currentColor">C</text>
+
+            <rect x="470" y="138" width="38" height="34" rx="6" fill="var(--bg-subtle)"/>
+            <text x="489" y="160" text-anchor="middle" font-size="14" font-weight="600" fill="currentColor">C</text>
+            <line x1="508" y1="155" x2="536" y2="155" stroke="var(--text-muted)" stroke-width="2"/>
+            <rect x="536" y="138" width="38" height="34" rx="6" fill="var(--bg-subtle)"/>
+            <text x="555" y="160" text-anchor="middle" font-size="14" font-weight="600" fill="currentColor">A</text>
+          </svg>
+        </div>
+      </details>
+
+      <details class="fold">
+        <summary>
+          <span class="summary-left"><i data-lucide="layers"></i> 递归基础：全排列为什么天生适合递归？</span>
+          <span class="summary-tag">思路拆解</span>
+          <i data-lucide="chevron-down" class="fold-chevron"></i>
+        </summary>
+        <div class="fold-body">
+          以 3 个字母 ABC 的全排列为例：先把 A 固定在开头，拼上 BC 的全排列；再把 B 放开头，拼上 AC 的全排列；最后把 C 放开头，拼上 AB 的全排列。规模为 N 的全排列可以自然拆成 N 份规模为 N−1 的子问题，这也正是后面在排列树上逐行递归选列的基础。
+        </div>
+      </details>
+    </section>
+
+    <!-- 03 -->
+    <section class="chapter" id="sec-03">
+      <div class="chapter-head">
+        <span class="chapter-num">03</span>
+        <h2 class="chapter-title">在排列树上剪枝与回溯</h2>
+      </div>
+
+      <p class="chunk-intro">
+        不需要等 N 个位置全填完再验算。只要当前放下的皇后和前面几行撞在同一条斜线上，就把这一支整棵砍掉（剪枝）；某一行所有候选都走不通，就撤销选择退回上一行换一条路（回溯）。
+      </p>
+
+      <figure class="figure-block">
+        <div class="figure-panel">
+          <div class="toolbar">
+            <div class="btn-group">
+              <button class="btn" type="button" id="dfs-prev">上一步</button>
+              <button class="btn btn-primary" type="button" id="dfs-next">下一步</button>
+              <button class="btn" type="button" id="dfs-play">自动演示</button>
+              <button class="btn" type="button" id="dfs-reset">重置起点</button>
+            </div>
+            <span class="status-pill" id="dfs-step-pill">步骤 1 / 18</span>
+          </div>
+
+          <div class="dfs-layout">
+            <div class="dfs-board-wrap">
+              <div class="chessboard" id="board-03" style="grid-template-columns: repeat(4, 1fr);" aria-label="排列树同步棋盘"></div>
+              <div class="feedback-note" id="dfs-path-text" style="text-align: center; font-weight: 500;">当前路径：[ ]</div>
+            </div>
+            <div class="dfs-svg-wrap">
+              <svg id="tree-03" viewBox="0 0 760 395" role="img" aria-label="4 皇后排列树 DFS 剪枝回溯过程"></svg>
+              <div class="dfs-legend">
+                <span class="legend-item"><span class="legend-dot" style="background: var(--accent);"></span>合法前行 / 找到解</span>
+                <span class="legend-item"><span class="legend-dot" style="background: var(--danger);"></span>斜线冲突剪枝</span>
+                <span class="legend-item"><span class="legend-dot" style="background: var(--amber);"></span>无路可走回溯</span>
+                <span class="legend-item"><span class="legend-dot" style="background: var(--bg-subtle); border: 1px solid var(--border-strong);"></span>待探或已退回</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="dfs-step-bar" id="dfs-msg-bar">
+            <span id="dfs-msg">准备从空棋盘出发，按深度优先顺序逐行挑选列号。</span>
+            <div class="btn-group" style="flex-shrink: 0;">
+              <button class="btn" type="button" data-jump="2">看 1→2 剪枝</button>
+              <button class="btn" type="button" data-jump="11">看退回第 1 行</button>
+              <button class="btn" type="button" data-jump="17">看找到解 2413</button>
+            </div>
+          </div>
+        </div>
+        <figcaption>在排列树上按深度优先展开：遇到斜线冲突当场剪枝，死胡同里撤销当前皇后回到上一层。</figcaption>
+      </figure>
+
+      <details class="fold">
+        <summary>
+          <span class="summary-left"><i data-lucide="scissors"></i> 算一笔账：剪枝到底省掉了多少工作？</span>
+          <span class="summary-tag">对比数据</span>
+          <i data-lucide="chevron-down" class="fold-chevron"></i>
+        </summary>
+        <div class="fold-body">
+          <p style="margin-top: 0;">以 8 皇后为例，完整全排列共有 <strong>8! = 40,320</strong> 种组合。第一行选了列 1、第二行试放列 2 时立刻发现斜线冲突，这一剪就把后面剩下的 6 个数字（<strong>6! = 720</strong> 种排列）全部跳过。而在整个 8 皇后求解全部 92 个解的过程中，回溯树实际走到的合法节点只有约 2,000 多个，比暴力穷举少了一个数量级。</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 04 -->
+    <section class="chapter" id="sec-04">
+      <div class="chapter-head">
+        <span class="chapter-num">04</span>
+        <h2 class="chapter-title">用算式代替肉眼检查冲突</h2>
+      </div>
+
+      <p class="chunk-intro">
+        写程序不能靠眼睛看斜线。已知一个皇后摆在第 i 行第 Xᵢ 列，判断新候选第 j 行第 Xⱼ 列是否合法，只需要核对“不同列”和“两条对角线算式不相等”。
+      </p>
+
+      <figure class="figure-block">
+        <div class="figure-panel">
+          <div class="toolbar">
+            <div class="btn-group">
+              <button class="btn is-active" type="button" data-mode="all">完整冲突线</button>
+              <button class="btn" type="button" data-mode="diff">主对角线 (行 − 列)</button>
+              <button class="btn" type="button" data-mode="sum">副对角线 (行 + 列)</button>
+            </div>
+            <span class="status-pill is-ok" id="pill-04">基准皇后 (2, 2)</span>
+          </div>
+
+          <div class="lab-grid-04">
+            <div class="chessboard" id="board-04" style="grid-template-columns: repeat(4, 1fr);" aria-label="对角线算式验证棋盘"></div>
+            <div class="formula-list">
+              <div class="formula-card" id="f04-col">
+                <div>
+                  <strong>不同列约束</strong>
+                  <div class="math-mono">Xᵢ ≠ Xⱼ</div>
+                </div>
+                <span class="math-mono" id="f04-col-val">点击右侧格子检验</span>
+              </div>
+              <div class="formula-card" id="f04-diff">
+                <div>
+                  <strong>主对角线（左上到右下）</strong>
+                  <div class="math-mono">i − Xᵢ ≠ j − Xⱼ</div>
+                </div>
+                <span class="math-mono" id="f04-diff-val">差值相等即同斜线</span>
+              </div>
+              <div class="formula-card" id="f04-sum">
+                <div>
+                  <strong>副对角线（右上到左下）</strong>
+                  <div class="math-mono">i + Xᵢ ≠ j + Xⱼ</div>
+                </div>
+                <span class="math-mono" id="f04-sum-val">和值相等即同斜线</span>
+              </div>
+              <div class="feedback-note" id="feedback-04">
+                悬停或点击任意空白格，把该格作为新候选 (j, Xⱼ) 与实心翠绿的基准皇后比较；双击当前基准皇后可换格。
+              </div>
+            </div>
+          </div>
+        </div>
+        <figcaption>切到“主对角线”或“副对角线”视图，可以看到整条斜线上的格子算出来的差值或和值完全一样。</figcaption>
+      </figure>
+
+      <details class="fold">
+        <summary>
+          <span class="summary-left"><i data-lucide="gauge"></i> 复杂度估算：安全检查 isSafe 要花多少时间？</span>
+          <span class="summary-tag">展开计算</span>
+          <i data-lucide="chevron-down" class="fold-chevron"></i>
+        </summary>
+        <div class="fold-body">
+          两条对角线合起来也可以简写成绝对值形式 <code>|i - j| == |Xᵢ - Xⱼ|</code>。和前面某一个已摆放的皇后核对这几个算式，只做几次加减比较，耗时是常数 <strong>O(1)</strong>；因为最多需要和前面已填好的 N−1 个皇后逐一对比，单次调用 <code>isSafe(row, col)</code> 的最坏时间复杂度是 <strong>O(N)</strong>。
+        </div>
+      </details>
+    </section>
+
+    <!-- 05 -->
+    <section class="chapter" id="sec-05">
+      <div class="chapter-head">
+        <span class="chapter-num">05</span>
+        <h2 class="chapter-title">递归填空模板与三要素</h2>
+      </div>
+
+      <p class="chunk-intro">
+        整个回溯函数只需十行左右，把“备选项、约束条件、终止目标”三件事写进递归循环：能往下填就继续递归下一行，下面返回失败就把当前皇后撤走，换下一列再试。
+      </p>
+
+      <div class="triad-grid chunk">
+        <div class="triad-card">
+          <span class="triad-badge"><i data-lucide="list-checks"></i> Choice 备选项</span>
+          <h3>当前行试哪些列</h3>
+          <p>按从 1 到 N 的顺序遍历每一列，试着放在 (row, col)。</p>
+        </div>
+        <div class="triad-card">
+          <span class="triad-badge"><i data-lucide="shield-alert"></i> Constraint 约束</span>
+          <h3>冲突就直接跳过</h3>
+          <p>用 isSafe(row, col) 核对同行、同列与两条斜线算式。</p>
+        </div>
+        <div class="triad-card">
+          <span class="triad-badge"><i data-lucide="flag"></i> Goal 终止目标</span>
+          <h3>行号越界即成功</h3>
+          <p>当 row 大于 N，说明前面 N 行已全部合法摆满。</p>
+        </div>
+      </div>
+
+      <figure class="figure-block">
+        <div class="figure-panel">
+          <div class="toolbar">
+            <div class="btn-group">
+              <button class="btn btn-primary" type="button" id="quiz-check">检验填空</button>
+              <button class="btn" type="button" id="quiz-fill">填入标准答案</button>
+              <button class="btn" type="button" id="quiz-reset">清空重做</button>
+            </div>
+            <span class="status-pill" id="quiz-pill">期中考试高频程序填空</span>
+          </div>
+
+          <pre class="code-box"><code class="language-python" id="quiz-code"></code></pre>
+          <div class="feedback-note" id="quiz-feedback" style="margin-top: 14px;">
+            请先在代码里的 4 处下拉框选出正确语句，再点击“检验填空”。
+          </div>
+        </div>
+        <figcaption>递归函数返回布尔值：向下递归拿到 True 一路向上放行；循环全试完仍没成功，则返回 False 触发上层回溯。</figcaption>
+      </figure>
+
+      <details class="fold">
+        <summary>
+          <span class="summary-left"><i data-lucide="sparkles"></i> 课堂建议：用 AI 写回溯时怎样提约束才不跑偏？</span>
+          <span class="summary-tag">4 条提示词约束</span>
+          <i data-lucide="chevron-down" class="fold-chevron"></i>
+        </summary>
+        <div class="fold-body">
+          <ol style="margin: 0; padding-left: 20px;">
+            <li>明确写出问题是“八皇后 / N 皇后问题”；</li>
+            <li>指定函数入参只传当前行号 <code>row</code>（否则容易生成五花八门的非递归写法）；</li>
+            <li>约定函数返回值为布尔值 <code>True / False</code>；</li>
+            <li>要求用递归实现回溯，把冲突判断抽离成独立的 <code>isSafe</code> 辅助函数，主逻辑保持清晰。</li>
+          </ol>
+        </div>
+      </details>
+
+      <details class="fold">
+        <summary>
+          <span class="summary-left"><i data-lucide="code-2"></i> 完整可运行参考实现（含 isSafe 与棋盘输出）</span>
+          <span class="summary-tag">Python 完整代码</span>
+          <i data-lucide="chevron-down" class="fold-chevron"></i>
+        </summary>
+        <div class="fold-body">
+          <pre class="code-box"><code class="language-python" id="full-code">N = 4
+pos = [0] * (N + 1)  # pos[row] 记录第 row 行皇后放在哪一列
+
+def is_safe(row, col):
+    for prev_row in range(1, row):
+        prev_col = pos[prev_row]
+        if prev_col == col:
+            return False
+        if prev_row - prev_col == row - col:
+            return False
+        if prev_row + prev_col == row + col:
+            return False
+    return True
+
+def solve(row):
+    if row &gt; N:
+        return True
+    for col in range(1, N + 1):
+        if is_safe(row, col):
+            pos[row] = col          # 放下皇后
+            if solve(row + 1):
+                return True
+            pos[row] = 0            # 撤销选择，发生回溯
+    return False
+
+if solve(1):
+    print("找到一组解：", pos[1:])  # 输出 [2, 4, 1, 3]</code></pre>
+        </div>
+      </details>
+    </section>
+
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      function refreshIcons(root) {
+        if (typeof lucide !== 'undefined' && lucide.createIcons) {
+          lucide.createIcons(root ? { nodes: [root] } : undefined);
+        }
+      }
+
+      /* ========== 01 棋盘试摆实验室 ========== */
+      const board01El = document.getElementById('board-01');
+      const pill01 = document.getElementById('pill-01');
+      const countBox01 = document.getElementById('metric-01-count-box');
+      const countVal01 = document.getElementById('metric-01-count');
+      const safeVal01 = document.getElementById('metric-01-safe');
+      const feedback01 = document.getElementById('feedback-01');
+
+      let queens01 = []; // [{r, c}] 1-based
+
+      function isAttacking(q1, q2) {
+        return q1.r === q2.r || q1.c === q2.c || (q1.r - q1.c === q2.r - q2.c) || (q1.r + q1.c === q2.r + q2.c);
+      }
+
+      function render01() {
+        board01El.innerHTML = '';
+        const conflictFlags = queens01.map((q, idx) =>
+          queens01.some((other, j) => idx !== j && isAttacking(q, other))
+        );
+        const hasAnyConflict = conflictFlags.some(Boolean);
+        let safeEmpty = 0;
+
+        for (let r = 1; r <= 4; r++) {
+          for (let c = 1; c <= 4; c++) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'chess-cell' + ((r + c) % 2 === 1 ? ' is-dark-sq' : '');
+            const qIdx = queens01.findIndex(q => q.r === r && q.c === c);
+            const attacked = queens01.some(q => isAttacking(q, { r, c }));
+
+            if (qIdx !== -1) {
+              btn.classList.add('has-queen');
+              if (conflictFlags[qIdx]) btn.classList.add('is-conflict');
+              btn.innerHTML = '<i data-lucide="crown"></i><span class="cell-coord">' + r + ',' + c + '</span>';
+            } else {
+              if (attacked) {
+                btn.classList.add('is-attacked');
+              } else {
+                safeEmpty++;
+              }
+              btn.innerHTML = '<span class="cell-coord">' + r + ',' + c + '</span>';
+            }
+
+            btn.addEventListener('click', function () {
+              if (qIdx !== -1) {
+                queens01.splice(qIdx, 1);
+              } else {
+                queens01.push({ r, c });
+              }
+              render01();
+            });
+            board01El.appendChild(btn);
+          }
+        }
+
+        countVal01.textContent = queens01.length + ' / 4';
+        safeVal01.textContent = safeEmpty + ' 格';
+
+        countBox01.classList.toggle('is-solid-danger', hasAnyConflict);
+        countBox01.classList.toggle('is-solid-accent', !hasAnyConflict);
+
+        pill01.className = 'status-pill';
+        feedback01.className = 'feedback-note';
+
+        if (hasAnyConflict) {
+          pill01.classList.add('is-bad');
+          pill01.textContent = '发现皇后冲突';
+          feedback01.classList.add('is-danger');
+          feedback01.textContent = '实心砖红标记的两个皇后落在同一行、同一列或同一斜线上，点击其中一个即可撤下。';
+        } else if (queens01.length === 4) {
+          pill01.classList.add('is-ok');
+          pill01.textContent = '成功摆满 4 个皇后';
+          feedback01.classList.add('is-ok');
+          feedback01.textContent = '四个皇后彼此避开了横、竖与两条斜线，这是一个合法的 4 皇后解。';
+        } else if (queens01.length === 3 && safeEmpty === 0) {
+          pill01.classList.add('is-warn');
+          pill01.textContent = '只放 3 个就满格封锁';
+          feedback01.textContent = '虽然前 3 个互不冲突，但整个棋盘已没有安全空位。这就是前面必须退回重选的原因。';
+        } else {
+          pill01.textContent = '继续放置（还差 ' + (4 - queens01.length) + ' 个）';
+          feedback01.textContent = queens01.length === 0
+            ? '先在棋盘上点选格子放下第 1 个皇后，观察淡红色封锁线如何同时挡住同行、同列与两条斜线。'
+            : '淡红色格子已被现有皇后封锁，请尽量点选剩下 ' + safeEmpty + ' 个安全空位。';
+        }
+
+        refreshIcons(board01El);
+      }
+
+      document.getElementById('btn-01-sol').addEventListener('click', function () {
+        queens01 = [{ r: 1, c: 2 }, { r: 2, c: 4 }, { r: 3, c: 1 }, { r: 4, c: 3 }];
+        render01();
+      });
+
+      document.getElementById('btn-01-trap').addEventListener('click', function () {
+        queens01 = [{ r: 1, c: 1 }, { r: 2, c: 3 }, { r: 4, c: 2 }];
+        render01();
+      });
+
+      document.getElementById('btn-01-clear').addEventListener('click', function () {
+        queens01 = [];
+        render01();
+      });
+
+      render01();
+
+      /* ========== 02 矩阵与一维数组双视图 ========== */
+      const matrix02El = document.getElementById('matrix-02');
+      const slots02El = document.getElementById('slots-02');
+      const pill02 = document.getElementById('pill-02');
+      const feedback02 = document.getElementById('feedback-02');
+      const permBtns = document.querySelectorAll('[data-perm]');
+
+      let cols02 = [2, 4, 1, 3];
+
+      function render02() {
+        const conflictRows = new Set();
+        for (let i = 0; i < 4; i++) {
+          for (let j = i + 1; j < 4; j++) {
+            const c1 = cols02[i], c2 = cols02[j];
+            if (c1 === c2 || Math.abs(i - j) === Math.abs(c1 - c2)) {
+              conflictRows.add(i);
+              conflictRows.add(j);
+            }
+          }
+        }
+
+        matrix02El.innerHTML = '';
+        for (let r = 0; r < 4; r++) {
+          for (let c = 1; c <= 4; c++) {
+            const cell = document.createElement('div');
+            cell.className = 'm-cell';
+            if (cols02[r] === c) {
+              cell.classList.add('is-one');
+              if (conflictRows.has(r)) cell.classList.add('is-conflict');
+              cell.textContent = '1';
+            } else {
+              cell.textContent = '0';
+            }
+            matrix02El.appendChild(cell);
+          }
+        }
+
+        slots02El.innerHTML = '';
+        for (let r = 0; r < 4; r++) {
+          const slot = document.createElement('div');
+          slot.className = 'arr-slot';
+          const idx = document.createElement('div');
+          idx.className = 'arr-idx';
+          idx.textContent = '第 ' + (r + 1) + ' 行';
+
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'arr-val-btn' + (conflictRows.has(r) ? ' is-conflict' : '');
+          btn.textContent = cols02[r];
+          btn.title = '点击切换第 ' + (r + 1) + ' 行的列号';
+          btn.addEventListener('click', function () {
+            cols02[r] = (cols02[r] % 4) + 1;
+            permBtns.forEach(b => b.classList.remove('is-active'));
+            render02();
+          });
+
+          slot.appendChild(idx);
+          slot.appendChild(btn);
+          slots02El.appendChild(slot);
+        }
+
+        pill02.className = 'status-pill';
+        feedback02.className = 'feedback-note';
+        if (conflictRows.size === 0) {
+          pill02.classList.add('is-ok');
+          pill02.textContent = '无冲突排列';
+          feedback02.classList.add('is-ok');
+          feedback02.textContent = '排列 [' + cols02.join(', ') + '] 既没有重复列，也没有斜线碰撞，对应矩阵里 4 个 1 彼此安全。';
+        } else {
+          pill02.classList.add('is-bad');
+          pill02.textContent = '排列存在冲突';
+          feedback02.classList.add('is-danger');
+          feedback02.textContent = '排列 [' + cols02.join(', ') + '] 中标红的位置存在同列或斜线冲突；点按下方数字可手动调开。';
+        }
+      }
+
+      permBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          permBtns.forEach(b => b.classList.remove('is-active'));
+          btn.classList.add('is-active');
+          cols02 = btn.getAttribute('data-perm').split(',').map(Number);
+          render02();
+        });
+      });
+
+      render02();
+
+      /* ========== 03 排列树 DFS 同步推演 ========== */
+      const dfsNodes = [
+        { id: 'R',   label: '起',  x: 380, y: 34,  parent: null },
+        { id: '1',   label: '1',  x: 225, y: 110, parent: 'R' },
+        { id: '2',   label: '2',  x: 565, y: 110, parent: 'R' },
+        { id: '12',  label: '2',  x: 92,  y: 192, parent: '1' },
+        { id: '13',  label: '3',  x: 215, y: 192, parent: '1' },
+        { id: '14',  label: '4',  x: 355, y: 192, parent: '1' },
+        { id: '21',  label: '1',  x: 472, y: 192, parent: '2' },
+        { id: '23',  label: '3',  x: 565, y: 192, parent: '2' },
+        { id: '24',  label: '4',  x: 662, y: 192, parent: '2' },
+        { id: '132', label: '2',  x: 170, y: 274, parent: '13' },
+        { id: '134', label: '4',  x: 255, y: 274, parent: '13' },
+        { id: '142', label: '2',  x: 332, y: 274, parent: '14' },
+        { id: '143', label: '3',  x: 418, y: 274, parent: '14' },
+        { id: '241', label: '1',  x: 662, y: 274, parent: '24' },
+        { id: '1423',label: '3',  x: 332, y: 354, parent: '142' },
+        { id: '2413',label: '3',  x: 662, y: 354, parent: '241' }
+      ];
+
+      // 精确步进轨迹（17 步）
+      const dfsSteps = [
+        {
+          path: [], active: 'R', kind: 'info',
+          pruned: [], backed: [], goal: null,
+          msg: '起点：第 1 行还没落子，准备按顺序尝试列 1, 2, 3, 4。'
+        },
+        {
+          path: [1], active: '1', kind: 'ok',
+          pruned: [], backed: [], goal: null,
+          msg: '第 1 行放在第 1 列，目前安全，向下探索第 2 行。'
+        },
+        {
+          path: [1, 2], active: '12', kind: 'prune', conflictRows: [0, 1],
+          pruned: ['12'], backed: [], goal: null,
+          msg: '第 2 行试放列 2：与 (1, 1) 斜线冲突！整支 [1, 2, ...] 当场剪枝。'
+        },
+        {
+          path: [1, 3], active: '13', kind: 'ok',
+          pruned: ['12'], backed: [], goal: null,
+          msg: '第 2 行改试列 3：不冲突，继续向第 3 行推进。'
+        },
+        {
+          path: [1, 3, 2], active: '132', kind: 'prune', conflictRows: [1, 2],
+          pruned: ['12', '132'], backed: [], goal: null,
+          msg: '第 3 行试放列 2：与 (2, 3) 副对角线冲突，剪枝！'
+        },
+        {
+          path: [1, 3, 4], active: '134', kind: 'prune', conflictRows: [1, 2],
+          pruned: ['12', '132', '134'], backed: [], goal: null,
+          msg: '第 3 行改试列 4：与 (2, 3) 主对角线冲突，剪枝！'
+        },
+        {
+          path: [1], active: '1', kind: 'back',
+          pruned: ['12', '132', '134'], backed: ['13'], goal: null,
+          msg: '第 3 行全军覆没，撤销列 3，回溯回到第 1 行的节点 [1]。'
+        },
+        {
+          path: [1, 4], active: '14', kind: 'ok',
+          pruned: ['12', '132', '134'], backed: ['13'], goal: null,
+          msg: '第 2 行改试列 4：目前合法，向第 3 行推进。'
+        },
+        {
+          path: [1, 4, 2], active: '142', kind: 'ok',
+          pruned: ['12', '132', '134'], backed: ['13'], goal: null,
+          msg: '第 3 行试放列 2：安全！准备进入最后一行（第 4 行）。'
+        },
+        {
+          path: [1, 4, 2, 3], active: '1423', kind: 'prune', conflictRows: [2, 3],
+          pruned: ['12', '132', '134', '1423'], backed: ['13'], goal: null,
+          msg: '第 4 行只剩列 3：却与 (3, 2) 斜线冲突，剪枝！'
+        },
+        {
+          path: [1, 4, 3], active: '143', kind: 'prune', conflictRows: [0, 2],
+          pruned: ['12', '132', '134', '1423', '143'], backed: ['13', '142'], goal: null,
+          msg: '回溯到 [1, 4] 后第 3 行改试列 3：与 (1, 1) 及 (2, 4) 双重冲突，剪枝！'
+        },
+        {
+          path: [], active: 'R', kind: 'back',
+          pruned: ['12', '132', '134', '1423', '143'], backed: ['13', '142', '14', '1'], goal: null,
+          msg: '[1] 下面所有分支已全部证伪，彻底撤销第 1 行的列 1，回溯到根节点！'
+        },
+        {
+          path: [2], active: '2', kind: 'ok',
+          pruned: ['12', '132', '134', '1423', '143'], backed: ['13', '142', '14', '1'], goal: null,
+          msg: '第 1 行换试第 2 列：重新出发，向下检查第 2 行。'
+        },
+        {
+          path: [2, 1], active: '21', kind: 'prune', conflictRows: [0, 1],
+          pruned: ['12', '132', '134', '1423', '143', '21'], backed: ['13', '142', '14', '1'], goal: null,
+          msg: '第 2 行试放列 1：与 (1, 2) 斜线冲突，剪枝！'
+        },
+        {
+          path: [2, 3], active: '23', kind: 'prune', conflictRows: [0, 1],
+          pruned: ['12', '132', '134', '1423', '143', '21', '23'], backed: ['13', '142', '14', '1'], goal: null,
+          msg: '第 2 行试放列 3：与 (1, 2) 斜线冲突，剪枝！'
+        },
+        {
+          path: [2, 4], active: '24', kind: 'ok',
+          pruned: ['12', '132', '134', '1423', '143', '21', '23'], backed: ['13', '142', '14', '1'], goal: null,
+          msg: '第 2 行试放列 4：安全通过！继续深入第 3 行。'
+        },
+        {
+          path: [2, 4, 1], active: '241', kind: 'ok',
+          pruned: ['12', '132', '134', '1423', '143', '21', '23'], backed: ['13', '142', '14', '1'], goal: null,
+          msg: '第 3 行试放列 1：安全通过！最后检查第 4 行。'
+        },
+        {
+          path: [2, 4, 1, 3], active: '2413', kind: 'goal',
+          pruned: ['12', '132', '134', '1423', '143', '21', '23'], backed: ['13', '142', '14', '1'], goal: '2413',
+          msg: '第 4 行放下列 3：全部安全！成功找到 4 皇后的第一组解 [2, 4, 1, 3]。'
+        }
+      ];
+
+      let dfsIdx = 0;
+      let playTimer = null;
+
+      const board03El = document.getElementById('board-03');
+      const tree03El = document.getElementById('tree-03');
+      const dfsStepPill = document.getElementById('dfs-step-pill');
+      const dfsPathText = document.getElementById('dfs-path-text');
+      const dfsMsgBar = document.getElementById('dfs-msg-bar');
+      const dfsMsg = document.getElementById('dfs-msg');
+      const btnPrev = document.getElementById('dfs-prev');
+      const btnNext = document.getElementById('dfs-next');
+      const btnPlay = document.getElementById('dfs-play');
+
+      function activeIdsFromPath(path) {
+        const set = new Set(['R']);
+        let acc = '';
+        for (let i = 0; i < path.length; i++) {
+          acc += String(path[i]);
+          set.add(acc);
+        }
+        return set;
+      }
+
+      function renderDFS() {
+        const step = dfsSteps[dfsIdx];
+        const onPath = activeIdsFromPath(step.path);
+        const prunedSet = new Set(step.pruned);
+        const backedSet = new Set(step.backed);
+        const conflictSet = new Set(step.conflictRows || []);
+
+        dfsStepPill.textContent = '步骤 ' + (dfsIdx + 1) + ' / ' + dfsSteps.length;
+        dfsStepPill.className = 'status-pill';
+        if (step.kind === 'prune') dfsStepPill.classList.add('is-bad');
+        else if (step.kind === 'back') dfsStepPill.classList.add('is-warn');
+        else if (step.kind === 'goal') dfsStepPill.classList.add('is-ok');
+
+        dfsPathText.textContent = '当前路径：[' + (step.path.length ? step.path.join(', ') : '空') + ']';
+        dfsMsg.textContent = step.msg;
+        dfsMsgBar.className = 'dfs-step-bar';
+        if (step.kind === 'prune') dfsMsgBar.classList.add('is-prune');
+        else if (step.kind === 'back') dfsMsgBar.classList.add('is-back');
+        else if (step.kind === 'goal') dfsMsgBar.classList.add('is-goal');
+
+        btnPrev.disabled = dfsIdx === 0;
+        btnNext.disabled = dfsIdx === dfsSteps.length - 1;
+
+        // 渲染同步小棋盘
+        board03El.innerHTML = '';
+        for (let r = 1; r <= 4; r++) {
+          for (let c = 1; c <= 4; c++) {
+            const cell = document.createElement('div');
+            cell.className = 'chess-cell' + ((r + c) % 2 === 1 ? ' is-dark-sq' : '');
+            const hasQ = step.path[r - 1] === c;
+            if (hasQ) {
+              cell.classList.add('has-queen');
+              if (conflictSet.has(r - 1)) cell.classList.add('is-conflict');
+              cell.innerHTML = '<i data-lucide="crown"></i>';
+            } else {
+              cell.innerHTML = '<span class="cell-coord">' + r + ',' + c + '</span>';
+            }
+            board03El.appendChild(cell);
+          }
+        }
+        refreshIcons(board03El);
+
+        // 渲染 SVG 排列树
+        const ns = 'http://www.w3.org/2000/svg';
+        tree03El.innerHTML = '';
+
+        // 左侧行标
+        const rowYs = [34, 110, 192, 274, 354];
+        const rowNames = ['起点', '第1行', '第2行', '第3行', '第4行'];
+        rowYs.forEach((y, i) => {
+          const t = document.createElementNS(ns, 'text');
+          t.setAttribute('x', '8');
+          t.setAttribute('y', String(y + 5));
+          t.setAttribute('font-size', '13');
+          t.setAttribute('font-weight', '400');
+          t.setAttribute('fill', 'var(--text-muted)');
+          t.textContent = rowNames[i];
+          tree03El.appendChild(t);
+        });
+
+        const nodeMap = {};
+        dfsNodes.forEach(n => { nodeMap[n.id] = n; });
+
+        // 先画边
+        dfsNodes.forEach(n => {
+          if (!n.parent) return;
+          const p = nodeMap[n.parent];
+          const line = document.createElementNS(ns, 'line');
+          line.setAttribute('x1', String(p.x));
+          line.setAttribute('y1', String(p.y));
+          line.setAttribute('x2', String(n.x));
+          line.setAttribute('y2', String(n.y));
+
+          let stroke = 'var(--edge-idle)';
+          let width = '2';
+          if (prunedSet.has(n.id) && onPath.has(n.id)) {
+            stroke = 'var(--danger)';
+            width = '3.5';
+          } else if (onPath.has(n.id) && onPath.has(p.id)) {
+            stroke = step.kind === 'back' ? 'var(--amber)' : 'var(--accent)';
+            width = '3.5';
+          } else if (prunedSet.has(n.id)) {
+            stroke = 'var(--danger-soft-ink)';
+            width = '1.8';
+            line.setAttribute('stroke-dasharray', '4,4');
+          }
+          line.setAttribute('stroke', stroke);
+          line.setAttribute('stroke-width', width);
+          tree03El.appendChild(line);
+        });
+
+        // 再画节点（重点实心饱和填充）
+        dfsNodes.forEach(n => {
+          const g = document.createElementNS(ns, 'g');
+          const isCurrent = step.active === n.id;
+          const isOnPath = onPath.has(n.id);
+          const isPruned = prunedSet.has(n.id);
+          const isBacked = backedSet.has(n.id);
+          const isGoal = step.goal === n.id;
+
+          let fill = 'var(--bg-subtle)';
+          let textFill = 'var(--text-muted)';
+          let stroke = 'var(--border-strong)';
+          let strokeW = '1.5';
+
+          if (isGoal) {
+            fill = 'var(--accent)';
+            textFill = '#ffffff';
+            stroke = 'var(--accent)';
+          } else if (isPruned) {
+            fill = 'var(--danger)';
+            textFill = '#ffffff';
+            stroke = 'var(--danger)';
+          } else if (isOnPath) {
+            fill = (isCurrent && step.kind === 'back') ? 'var(--amber)' : 'var(--accent)';
+            textFill = '#ffffff';
+            stroke = fill;
+          } else if (isBacked) {
+            fill = 'var(--amber-soft)';
+            textFill = 'var(--amber-soft-ink)';
+            stroke = 'var(--amber)';
+          }
+
+          if (isCurrent) {
+            const halo = document.createElementNS(ns, 'circle');
+            halo.setAttribute('cx', String(n.x));
+            halo.setAttribute('cy', String(n.y));
+            halo.setAttribute('r', '26');
+            halo.setAttribute('fill', 'none');
+            halo.setAttribute('stroke', fill === 'var(--bg-subtle)' ? 'var(--accent)' : fill);
+            halo.setAttribute('stroke-width', '2.5');
+            g.appendChild(halo);
+          }
+
+          const c = document.createElementNS(ns, 'circle');
+          c.setAttribute('cx', String(n.x));
+          c.setAttribute('cy', String(n.y));
+          c.setAttribute('r', '20');
+          c.setAttribute('fill', fill);
+          c.setAttribute('stroke', stroke);
+          c.setAttribute('stroke-width', strokeW);
+          g.appendChild(c);
+
+          const txt = document.createElementNS(ns, 'text');
+          txt.setAttribute('x', String(n.x));
+          txt.setAttribute('y', String(n.y + 5));
+          txt.setAttribute('text-anchor', 'middle');
+          txt.setAttribute('font-size', '15');
+          txt.setAttribute('font-weight', '700');
+          txt.setAttribute('fill', textFill);
+          txt.textContent = n.label;
+          g.appendChild(txt);
+
+          if (isPruned) {
+            const pTag = document.createElementNS(ns, 'text');
+            pTag.setAttribute('x', String(n.x));
+            pTag.setAttribute('y', String(n.y + 34));
+            pTag.setAttribute('text-anchor', 'middle');
+            pTag.setAttribute('font-size', '13');
+            pTag.setAttribute('font-weight', '600');
+            pTag.setAttribute('fill', 'var(--danger)');
+            pTag.textContent = '剪枝';
+            g.appendChild(pTag);
+          } else if (isGoal) {
+            const gTag = document.createElementNS(ns, 'text');
+            gTag.setAttribute('x', String(n.x));
+            gTag.setAttribute('y', String(n.y + 34));
+            gTag.setAttribute('text-anchor', 'middle');
+            gTag.setAttribute('font-size', '13');
+            gTag.setAttribute('font-weight', '700');
+            gTag.setAttribute('fill', 'var(--accent)');
+            gTag.textContent = '解 2413';
+            g.appendChild(gTag);
+          }
+
+          tree03El.appendChild(g);
+        });
+      }
+
+      function stopAutoPlay() {
+        if (playTimer) {
+          clearInterval(playTimer);
+          playTimer = null;
+          btnPlay.textContent = '自动演示';
+          btnPlay.classList.remove('btn-amber');
+        }
+      }
+
+      btnPrev.addEventListener('click', function () {
+        stopAutoPlay();
+        if (dfsIdx > 0) { dfsIdx--; renderDFS(); }
+      });
+
+      btnNext.addEventListener('click', function () {
+        stopAutoPlay();
+        if (dfsIdx < dfsSteps.length - 1) { dfsIdx++; renderDFS(); }
+      });
+
+      document.getElementById('dfs-reset').addEventListener('click', function () {
+        stopAutoPlay();
+        dfsIdx = 0;
+        renderDFS();
+      });
+
+      btnPlay.addEventListener('click', function () {
+        if (playTimer) {
+          stopAutoPlay();
+          return;
+        }
+        if (dfsIdx === dfsSteps.length - 1) dfsIdx = 0;
+        renderDFS();
+        btnPlay.textContent = '暂停演示';
+        btnPlay.classList.add('btn-amber');
+        playTimer = setInterval(function () {
+          if (dfsIdx < dfsSteps.length - 1) {
+            dfsIdx++;
+            renderDFS();
+          } else {
+            stopAutoPlay();
+          }
+        }, 1250);
+      });
+
+      document.querySelectorAll('[data-jump]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          stopAutoPlay();
+          dfsIdx = Number(btn.getAttribute('data-jump'));
+          renderDFS();
+        });
+      });
+
+      renderDFS();
+
+      /* ========== 04 对角线算式验证器 ========== */
+      const board04El = document.getElementById('board-04');
+      const pill04 = document.getElementById('pill-04');
+      const f04Col = document.getElementById('f04-col');
+      const f04Diff = document.getElementById('f04-diff');
+      const f04Sum = document.getElementById('f04-sum');
+      const f04ColVal = document.getElementById('f04-col-val');
+      const f04DiffVal = document.getElementById('f04-diff-val');
+      const f04SumVal = document.getElementById('f04-sum-val');
+      const feedback04 = document.getElementById('feedback-04');
+      const modeBtns04 = document.querySelectorAll('[data-mode]');
+
+      let refQ = { r: 2, c: 2 };
+      let probeQ = { r: 3, c: 3 };
+      let mode04 = 'all';
+
+      function render04() {
+        pill04.textContent = '基准皇后 (' + refQ.r + ', ' + refQ.c + ')';
+        board04El.innerHTML = '';
+
+        for (let r = 1; r <= 4; r++) {
+          for (let c = 1; c <= 4; c++) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'chess-cell' + ((r + c) % 2 === 1 ? ' is-dark-sq' : '');
+            const isRef = r === refQ.r && c === refQ.c;
+            const isProbe = r === probeQ.r && c === probeQ.c;
+
+            const sameCol = c === refQ.c;
+            const sameRow = r === refQ.r;
+            const sameDiff = (r - c) === (refQ.r - refQ.c);
+            const sameSum = (r + c) === (refQ.r + refQ.c);
+
+            let hit = false;
+            if (!isRef) {
+              if (mode04 === 'all') hit = sameCol || sameRow || sameDiff || sameSum;
+              else if (mode04 === 'diff') hit = sameDiff;
+              else if (mode04 === 'sum') hit = sameSum;
+            }
+
+            if (isRef) {
+              btn.classList.add('has-queen');
+              const sub = mode04 === 'diff' ? ('差 ' + (r - c)) : (mode04 === 'sum' ? ('和 ' + (r + c)) : (r + ',' + c));
+              btn.innerHTML = '<i data-lucide="crown"></i><span class="cell-coord">' + sub + '</span>';
+            } else {
+              if (hit) btn.classList.add('is-attacked');
+              if (isProbe) {
+                btn.style.outline = '2.5px solid var(--text-strong)';
+                btn.style.outlineOffset = '-2px';
+              }
+              const txt = mode04 === 'diff' ? ('差 ' + (r - c)) : (mode04 === 'sum' ? ('和 ' + (r + c)) : (r + ',' + c));
+              btn.innerHTML = '<span class="cell-coord" style="font-size:12px; opacity:0.88;">' + txt + '</span>';
+            }
+
+            btn.addEventListener('click', function () {
+              if (isRef) return;
+              if (isProbe) {
+                refQ = { r, c };
+                probeQ = { r: r === 1 ? 2 : 1, c: c === 4 ? 1 : c + 1 };
+              } else {
+                probeQ = { r, c };
+              }
+              render04();
+            });
+            board04El.appendChild(btn);
+          }
+        }
+        refreshIcons(board04El);
+
+        // 更新右侧三条算式检查
+        const colHit = probeQ.c === refQ.c;
+        const diff1 = refQ.r - refQ.c, diff2 = probeQ.r - probeQ.c;
+        const diffHit = diff1 === diff2;
+        const sum1 = refQ.r + refQ.c, sum2 = probeQ.r + probeQ.c;
+        const sumHit = sum1 === sum2;
+
+        f04Col.className = 'formula-card ' + (colHit ? 'is-hit-danger' : 'is-hit-ok');
+        f04ColVal.textContent = refQ.c + (colHit ? ' == ' : ' ≠ ') + probeQ.c;
+
+        f04Diff.className = 'formula-card ' + (diffHit ? 'is-hit-danger' : 'is-hit-ok');
+        f04DiffVal.textContent = diff1 + (diffHit ? ' == ' : ' ≠ ') + diff2;
+
+        f04Sum.className = 'formula-card ' + (sumHit ? 'is-hit-danger' : 'is-hit-ok');
+        f04SumVal.textContent = sum1 + (sumHit ? ' == ' : ' ≠ ') + sum2;
+
+        const rowHit = probeQ.r === refQ.r;
+        const anyHit = colHit || diffHit || sumHit || rowHit;
+        feedback04.className = 'feedback-note ' + (anyHit ? 'is-danger' : 'is-ok');
+        feedback04.textContent = anyHit
+          ? '候选 (' + probeQ.r + ', ' + probeQ.c + ') 与基准皇后存在冲突（再次点击它可把基准皇后移过去）。'
+          : '候选 (' + probeQ.r + ', ' + probeQ.c + ') 三项算式均不相等，安全通过！再次点击它可切换基准位置。';
+      }
+
+      modeBtns04.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          modeBtns04.forEach(b => b.classList.remove('is-active'));
+          btn.classList.add('is-active');
+          mode04 = btn.getAttribute('data-mode');
+          render04();
+        });
+      });
+
+      render04();
+
+      /* ========== 05 代码高亮与内嵌 select 填空（先占位高亮再还原） ========== */
+      const quizTemplate = [
+        'def solve(row):',
+        '    if __BLANK_1__:',
+        '        return True',
+        '',
+        '    for col in range(1, N + 1):',
+        '        if isSafe(row, col):',
+        '            placeQueen(row, col)',
+        '            if __BLANK_2__:',
+        '                return True',
+        '            __BLANK_3__',
+        '',
+        '    return __BLANK_4__'
+      ].join('\n');
+
+      const blankSpec = {
+        1: {
+          label: '第 1 空：递归终止条件',
+          answer: 'row > N',
+          options: ['row > N', 'row == 1', 'col > N'],
+          hint: '第 1 空：row 大于 N 表示前 N 行已全部放好，达到终止条件。'
+        },
+        2: {
+          label: '第 2 空：递归填下一行',
+          answer: 'solve(row + 1)',
+          options: ['solve(row + 1)', 'solve(row)', 'isSafe(row + 1, col)'],
+          hint: '第 2 空：当前行放好后，递归调用 solve(row + 1) 去试下一行。'
+        },
+        3: {
+          label: '第 3 空：走不通时回溯撤子',
+          answer: 'removeQueen(row, col)',
+          options: ['removeQueen(row, col)', 'return True', 'break'],
+          hint: '第 3 空：下一行返回 False 时必须撤销当前皇后 removeQueen(row, col)，才能继续试下一列。'
+        },
+        4: {
+          label: '第 4 空：循环外兜底返回值',
+          answer: 'False',
+          options: ['False', 'True', 'None'],
+          hint: '第 4 空：这一行所有列都试遍仍无解，返回 False 通知上一行回溯。'
+        }
+      };
+
+      const quizCodeEl = document.getElementById('quiz-code');
+      const fullCodeEl = document.getElementById('full-code');
+      const quizPill = document.getElementById('quiz-pill');
+      const quizFeedback = document.getElementById('quiz-feedback');
+
+      function initCodeQuiz() {
+        quizCodeEl.textContent = quizTemplate;
+        if (typeof hljs !== 'undefined' && hljs.highlightElement) {
+          hljs.highlightElement(quizCodeEl);
+        }
+        quizCodeEl.innerHTML = quizCodeEl.innerHTML.replace(/__BLANK_(\d+)__/g, function (_, num) {
+          const spec = blankSpec[num];
+          const opts = ['<option value="">请选择第 ' + num + ' 空</option>']
+            .concat(spec.options.map(o => '<option value="' + o + '">' + o + '</option>'))
+            .join('');
+          return '<select class="code-blank" data-blank="' + num + '" aria-label="' + spec.label + '">' + opts + '</select>';
+        });
+
+        if (typeof hljs !== 'undefined' && hljs.highlightElement && fullCodeEl) {
+          hljs.highlightElement(fullCodeEl);
+        }
+      }
+
+      initCodeQuiz();
+
+      function getBlankSelects() {
+        return Array.from(quizCodeEl.querySelectorAll('select.code-blank'));
+      }
+
+      document.getElementById('quiz-check').addEventListener('click', function () {
+        const selects = getBlankSelects();
+        let correctCount = 0;
+        const wrongHints = [];
+
+        selects.forEach(function (sel) {
+          const num = sel.getAttribute('data-blank');
+          const spec = blankSpec[num];
+          sel.classList.remove('is-correct', 'is-wrong');
+          if (sel.value === spec.answer) {
+            sel.classList.add('is-correct');
+            correctCount++;
+          } else {
+            sel.classList.add('is-wrong');
+            wrongHints.push(spec.hint);
+          }
+        });
+
+        quizPill.className = 'status-pill';
+        quizFeedback.className = 'feedback-note';
+        if (correctCount === 4) {
+          quizPill.classList.add('is-ok');
+          quizPill.textContent = '全部 4 空答对';
+          quizFeedback.classList.add('is-ok');
+          quizFeedback.textContent = '完全掌握：终止越界放行、递归下一行、失败就撤子回溯、循环外兜底返回 False。';
+        } else {
+          quizPill.classList.add('is-bad');
+          quizPill.textContent = '答对 ' + correctCount + ' / 4 空';
+          quizFeedback.classList.add('is-danger');
+          quizFeedback.textContent = wrongHints[0];
+        }
+      });
+
+      document.getElementById('quiz-fill').addEventListener('click', function () {
+        getBlankSelects().forEach(function (sel) {
+          const num = sel.getAttribute('data-blank');
+          sel.value = blankSpec[num].answer;
+          sel.classList.remove('is-wrong');
+          sel.classList.add('is-correct');
+        });
+        quizPill.className = 'status-pill is-ok';
+        quizPill.textContent = '已填入参考答案';
+        quizFeedback.className = 'feedback-note is-ok';
+        quizFeedback.textContent = '标准答案已填入，注意体会第 3 空 removeQueen(row, col) 恰好对应排列树上的“退回父节点”。';
+      });
+
+      document.getElementById('quiz-reset').addEventListener('click', function () {
+        getBlankSelects().forEach(function (sel) {
+          sel.value = '';
+          sel.classList.remove('is-correct', 'is-wrong');
+        });
+        quizPill.className = 'status-pill';
+        quizPill.textContent = '期中考试高频程序填空';
+        quizFeedback.className = 'feedback-note';
+        quizFeedback.textContent = '请先在代码里的 4 处下拉框选出正确语句，再点击“检验填空”。';
+      });
+
+      refreshIcons();
+    })();
+  </script>
+</body>
+</html>

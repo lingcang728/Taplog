@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>一次误删之后，我想明白了为什么要开源</title>
+<!-- PLAN
+核心：材料被误删、时间很紧，这件事让我意识到备份和版本管理的必要；更大的一层是，把东西拿出来给别人看，才会发现自己看不见的问题，开源是这个道理的延伸。
+颜色线索：深夜酒店、代码终端的绿色字、误删的警示感 → 主题色墨绿（取自终端绿字）；配合色：砖红＝误删和风险，日落橙＝备份和回退，薰衣草紫＝别人的视角和审阅。
+结构：
+PART 01 凌晨赶改材料，误删了一半 —— 讲事故经过和时间压力
+PART 02 应该用 Git 备份 —— 讲事后反思，备份能做什么
+PART 03 Linus 的例子，以及“如果是我呢” —— 从别人的成就转到自己
+PART 04 我一直不愿意分享 —— 从小到大的表达欲与保留心态的变化
+PART 05 面试与师傅的两段对话 —— 被认可，以及学不完的行业
+PART 06 游戏引擎被同学看出问题 —— 别人的视角带来的第一次震动
+PART 07 开源之后 —— 行业的广阔，以及“视若珍宝”的想法其实可笑
+PART 08 还没想清楚的问题：怎样保护数据 —— 原文在这里停下，只写到这里
+图：
+- [PART 01] 误删前后的页数对比 → 两根条形并排，删掉的一段用斜纹警示带（一眼看出删了一半）
+- [PART 01] 凌晨到汇报前的时间线 → 四站横向时间线，图标：plane、bed、file-x、clock
+- [PART 02] 备份能做的三件事 → 三格小卡：提交、记录、回退（git-commit、history、undo-2）
+- [PART 03] Git 与 Linux 的关系 → 两个标签并排，中间一条线
+- [PART 04] 从小到大的分享态度 → 四段横向时间线，每段一个图标（megaphone、ear-off、lock、share-2）
+- [PART 05] 面试对话 → 聊天气泡，面试官与我分色
+- [PART 05] 师傅的两问 → 聊天气泡
+- [PART 06] 同学的审阅 → 一个代码片段小窗，三个编号标记指向三个问题；数字卡：一晚、3 天
+- [PART 07] 开源后的一条路 → 四步小路线（eye、users、search、refresh-cw）
+- [PART 08] 未解的问题 → 一把锁加一个虚线框，表示还没有答案
+图标：
+- 备份三件事：git-commit、history、undo-2
+- 分享态度四阶段：megaphone、ear-off、lock、share-2
+- 开源路线：eye、users、search、refresh-cw
+亮点：PART 06 用“一晚 / 3 天”两个大数字对比，直接说明审阅的速度和深度差别
+标题装饰：要。右上角画一个下拉窗口的外形（取自原文的汇报材料窗口），只用主题色，透明度 0.15，放在标题区空白处，窄屏隐藏
+-->
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+<style>
+:root {
+  --bg: #f3f5f2;
+  --card: #ffffff;
+  --ink: #1c2320;
+  --muted: #6c7770;
+  --line: #d8dfd9;
+  --main: #2e5b44;
+  --main-soft: #e2ede6;
+  --warn: #b4553d;
+  --warn-soft: #f5e4dd;
+  --amber: #c27d2e;
+  --amber-soft: #f6ebd6;
+  --violet: #6b58a0;
+  --violet-soft: #ebe6f5;
+  --r: 12px;
+  --u: 8px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111714;
+    --card: #19211d;
+    --ink: #e5ece7;
+    --muted: #98a59e;
+    --line: #2a342f;
+    --main: #8fcaa6;
+    --main-soft: #1d3428;
+    --warn: #e28b73;
+    --warn-soft: #3a2420;
+    --amber: #e3b266;
+    --amber-soft: #3a2f1b;
+    --violet: #b7a6e3;
+    --violet-soft: #2a2441;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111714;
+  --card: #19211d;
+  --ink: #e5ece7;
+  --muted: #98a59e;
+  --line: #2a342f;
+  --main: #8fcaa6;
+  --main-soft: #1d3428;
+  --warn: #e28b73;
+  --warn-soft: #3a2420;
+  --amber: #e3b266;
+  --amber-soft: #3a2f1b;
+  --violet: #b7a6e3;
+  --violet-soft: #2a2441;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Google Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  font-size: 15px;
+  line-height: 1.7;
+  overflow-x: hidden;
+}
+.wrap { max-width: 640px; margin: 0 auto; padding: 56px 24px 112px; position: relative; }
+.deco {
+  position: absolute; right: -30px; top: 24px; width: 260px; height: 190px;
+  color: var(--main); opacity: 0.15; pointer-events: none;
+}
+.deco svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.kicker { font-size: 12px; color: var(--main); letter-spacing: 0.08em; font-weight: 500; }
+h1 { font-size: 28px; line-height: 1.35; margin: 10px 0 14px; font-weight: 700; max-width: 420px; }
+.lead { color: var(--muted); font-weight: 300; margin: 0; max-width: 440px; }
+.part { margin-top: 80px; }
+.part-head {
+  display: flex; align-items: baseline; gap: 14px;
+  border-bottom: 1px solid var(--line); padding-bottom: 12px; margin-bottom: 22px;
+}
+.num { font-size: 13px; color: var(--main); font-weight: 600; font-variant-numeric: tabular-nums; }
+h2 { font-size: 19px; margin: 0; font-weight: 600; }
+p { margin: 14px 0; }
+.dim { color: var(--muted); font-weight: 300; }
+figure.fig {
+  margin: 28px 0;
+  padding: 22px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  min-width: 0;
+}
+figure.fig figcaption { font-size: 12px; color: var(--muted); font-weight: 300; margin-top: 14px; }
+.fs { font-size: 13px; line-height: 1.5; }
+.lucide { width: 16px; height: 16px; stroke-width: 1.75; flex: none; }
+.tag { font-size: 13px; font-weight: 500; }
+
+/* PART 01: window + bars */
+.win { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--bg); }
+.win-bar { display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.win-bar span.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--line); }
+.win-bar .title { margin-left: 8px; font-size: 12px; color: var(--muted); }
+.win-body { padding: 18px 16px 20px; display: grid; gap: 18px; }
+.bar-row { display: grid; grid-template-columns: 64px 1fr; gap: 12px; align-items: center; }
+.bar-label { font-size: 12px; color: var(--muted); }
+.bar {
+  height: 26px; border-radius: 6px; display: flex; overflow: hidden;
+  background: var(--main-soft);
+}
+.bar .kept { background: var(--main); }
+.bar .lost {
+  background: repeating-linear-gradient(-45deg, var(--warn-soft) 0 6px, transparent 6px 12px);
+  border: 1px dashed var(--warn);
+}
+.bar-num { font-size: 12px; color: var(--ink); margin-top: 4px; font-variant-numeric: tabular-nums; }
+
+/* PART 01 timeline */
+.steps { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.step {
+  display: flex; gap: 10px; align-items: flex-start;
+  padding: 14px; border-radius: var(--u); background: var(--bg);
+}
+.step .ico {
+  width: 30px; height: 30px; border-radius: 50%;
+  display: grid; place-items: center; flex: none;
+  background: var(--main-soft); color: var(--main);
+}
+.step.bad .ico { background: var(--warn-soft); color: var(--warn); }
+.step .when { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.step .what { font-size: 14px; margin-top: 2px; }
+
+/* PART 02: three cards */
+.trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.trio .c {
+  padding: 16px 14px; border-radius: var(--u); background: var(--amber-soft);
+}
+.trio .c .ico { color: var(--amber); }
+.trio .c .name { font-size: 14px; font-weight: 600; margin: 12px 0 4px; }
+.trio .c .desc { font-size: 12px; color: var(--muted); font-weight: 300; line-height: 1.6; }
+
+/* PART 03: chips */
+.pair { display: flex; align-items: center; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.chip {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 10px 16px; border-radius: 999px; font-size: 14px; font-weight: 500;
+}
+.chip.solid { background: var(--main); color: var(--card); }
+.chip.soft { background: var(--main-soft); color: var(--main); }
+.link-line { width: 48px; height: 1px; background: var(--line); }
+
+/* PART 04: sharing stages */
+.stages { position: relative; display: grid; gap: 14px; padding-left: 4px; }
+.stage { display: grid; grid-template-columns: 40px 1fr; gap: 14px; align-items: center; }
+.stage .node {
+  width: 40px; height: 40px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--violet-soft); color: var(--violet);
+}
+.stage.hide .node { background: var(--warn-soft); color: var(--warn); }
+.stage.open .node { background: var(--main); color: var(--card); }
+.stage .label { font-size: 12px; color: var(--muted); }
+.stage .text { font-size: 14px; }
+
+/* PART 05: chat */
+.chat { display: grid; gap: 12px; }
+.bub { display: flex; gap: 10px; align-items: flex-end; }
+.bub.r { flex-direction: row-reverse; }
+.avatar {
+  width: 30px; height: 30px; border-radius: 50%; flex: none;
+  display: grid; place-items: center; font-size: 12px; font-weight: 600;
+}
+.bub .text {
+  max-width: 78%; padding: 10px 14px; border-radius: 14px; font-size: 14px; line-height: 1.6;
+}
+.bub.l .text { background: var(--violet-soft); border-bottom-left-radius: 4px; }
+.bub.r .text { background: var(--main-soft); border-bottom-right-radius: 4px; }
+.who { font-size: 12px; color: var(--muted); margin: 0 0 4px; }
+
+/* PART 06: code window + big numbers */
+.code {
+  background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+  padding: 16px 0; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 13px; line-height: 1.9;
+  overflow-x: auto;
+}
+.code .row { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; padding: 0 14px 0 0; }
+.code .ln { text-align: right; padding-right: 12px; color: var(--muted); }
+.code .src { white-space: nowrap; }
+.code .src .k { color: var(--violet); }
+.code .src .m { color: var(--main); }
+.code .src .c { color: var(--muted); }
+.mark {
+  width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--amber); color: var(--card); font-size: 12px; font-weight: 600;
+}
+.bignums { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+.bignum { padding: 16px; border-radius: var(--u); background: var(--violet-soft); }
+.bignum .n { font-size: 30px; font-weight: 700; color: var(--violet); line-height: 1.2; font-variant-numeric: tabular-nums; }
+.bignum .t { font-size: 12px; color: var(--muted); font-weight: 300; }
+
+/* PART 07: path */
+.path { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; align-items: start; }
+.path .st { text-align: left; }
+.path .st .ico {
+  width: 36px; height: 36px; border-radius: var(--u); display: grid; place-items: center;
+  background: var(--main-soft); color: var(--main);
+}
+.path .st .name { font-size: 13px; font-weight: 600; margin-top: 10px; }
+.path .st .desc { font-size: 12px; color: var(--muted); font-weight: 300; line-height: 1.5; margin-top: 2px; }
+.path .st:last-child .ico { background: var(--main); color: var(--card); }
+
+/* PART 08: open question */
+.open-q {
+  border: 1px dashed var(--muted); border-radius: var(--r); padding: 24px 20px;
+  display: grid; grid-template-columns: 44px 1fr; gap: 16px; align-items: center;
+}
+.open-q .ico {
+  width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--main-soft); color: var(--main);
+}
+.open-q .q { font-size: 15px; font-weight: 500; }
+.open-q .sub { font-size: 13px; color: var(--muted); font-weight: 300; margin-top: 2px; }
+
+/* pull quote */
+.quote { margin: 36px 0; font-size: 19px; font-weight: 400; line-height: 1.6; color: var(--main); }
+
+/* responsive */
+@media (max-width: 560px) {
+  .deco { display: none; }
+  .wrap { padding: 40px 18px 96px; }
+  h1 { font-size: 24px; }
+  .steps { grid-template-columns: 1fr; }
+  .trio { grid-template-columns: 1fr; }
+  .path { grid-template-columns: 1fr 1fr; }
+  .bignums { grid-template-columns: 1fr; }
+  .bub .text { max-width: 84%; }
+  .part { margin-top: 64px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="deco" aria-hidden="true">
+    <svg viewBox="0 0 260 190">
+      <rect x="20" y="14" width="220" height="160" rx="10"></rect>
+      <line x1="20" y1="44" x2="240" y2="44"></line>
+      <line x1="40" y1="70" x2="170" y2="70"></line>
+      <line x1="40" y1="92" x2="200" y2="92"></line>
+      <line x1="40" y1="114" x2="150" y2="114"></line>
+      <line x1="40" y1="136" x2="190" y2="136"></line>
+      <path d="M190 58 L200 68 L214 52"></path>
+    </svg>
+  </div>
+
+  <header>
+    <div class="kicker">软件工程 · 版本管理与开源</div>
+    <h1>一次误删之后，我想明白了为什么要开源</h1>
+    <p class="lead">一个深夜改材料的小事故，让我回头看备份，也看到自己一直不愿意分享的那一面。</p>
+  </header>
+
+  <!-- PART 01 -->
+  <section class="part">
+    <div class="part-head"><span class="num">01</span><h2>凌晨赶改材料，误删了一半</h2></div>
+    <p>上个月去深圳做工作汇报，飞机晚点，凌晨四点多才到酒店，躺下以后又想起还有一处要改。我打开文件，让同事帮忙改，结果他不小心把我 80 多页的材料删到了 40 多页。离汇报只剩一个多小时，只能赶紧临时补救，效果自然打了折扣。</p>
+
+    <figure class="fig"
+      data-visual-type="条形对比"
+      data-visual-relation="改前改后的页数差异：删掉的一半用斜纹标出，一眼看出损失的量"
+      data-visual-source="我 80 多页的材料呢不小心给删了一下，删到呃 40 多页">
+      <div class="win">
+        <div class="win-bar">
+          <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+          <span class="title">汇报材料</span>
+        </div>
+        <div class="win-body">
+          <div class="bar-row">
+            <div class="bar-label">改之前</div>
+            <div>
+              <div class="bar"><div class="kept" style="width:100%"></div></div>
+              <div class="bar-num">80 多页</div>
+            </div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-label">误删后</div>
+            <div>
+              <div class="bar"><div class="kept" style="width:50%"></div><div class="lost" style="width:50%"></div></div>
+              <div class="bar-num">剩 40 多页，斜纹部分已经找不回来</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <figcaption>图：误删前后的页数对比。</figcaption>
+    </figure>
+
+    <p>整件事是在时间压力下发生的，所以下面这条线很短，却很紧。</p>
+
+    <figure class="fig"
+      data-visual-type="时间线"
+      data-visual-relation="从落地到汇报的几个节点：每一步都在压缩留给补救的时间"
+      data-visual-source="早上8点钟的汇报，我是4点多的时候才到深圳，到酒店了以后5点多了">
+      <div class="steps">
+        <div class="step">
+          <div class="ico"><i data-lucide="plane"></i></div>
+          <div>
+            <div class="when">凌晨 4 点多</div>
+            <div class="what">飞机晚点，终于到深圳</div>
+          </div>
+        </div>
+        <div class="step">
+          <div class="ico"><i data-lucide="bed"></i></div>
+          <div>
+            <div class="when">5 点多</div>
+            <div class="what">到酒店，本来打算睡</div>
+          </div>
+        </div>
+        <div class="step bad">
+          <div class="ico"><i data-lucide="file-x"></i></div>
+          <div>
+            <div class="when">改稿途中</div>
+            <div class="what">材料被删掉近一半</div>
+          </div>
+        </div>
+        <div class="step">
+          <div class="ico"><i data-lucide="clock"></i></div>
+          <div>
+            <div class="when">汇报前一小时</div>
+            <div class="what">只能临时糊弄补救</div>
+          </div>
+        </div>
+      </div>
+      <figcaption>图：从落地到汇报的时间线。</figcaption>
+    </figure>
+  </section>
+
+  <!-- PART 02 -->
+  <section class="part">
+    <div class="part-head"><span class="num">02</span><h2>当时应该用 Git 把文件备份好</h2></div>
+    <p>事后我一直在想，为什么没有用 Git 把这个文件管理起来。Git 能做的事情其实很简单：每改到一个稳定的状态就提交一次，历史都留着，误删或改坏了随时可以回到之前的版本。</p>
+
+    <figure class="fig"
+      data-visual-type="三格小卡"
+      data-visual-relation="版本管理的三步：提交保存、记录历史、需要时回退"
+      data-visual-source="为什么不用git把我的这个文件也备份好管理好呢">
+      <div class="trio">
+        <div class="c">
+          <div class="ico"><i data-lucide="git-commit"></i></div>
+          <div class="name">提交</div>
+          <div class="desc">改到一个稳定状态，就存一个版本</div>
+        </div>
+        <div class="c">
+          <div class="ico"><i data-lucide="history"></i></div>
+          <div class="name">记录</div>
+          <div class="desc">每一版改了什么，都能查到</div>
+        </div>
+        <div class="c">
+          <div class="ico"><i data-lucide="undo-2"></i></div>
+          <div class="name">回退</div>
+          <div class="desc">误删或改坏了，回到之前的版本</div>
+        </div>
+      </div>
+      <figcaption>图：Git 备份的三件事。</figcaption>
+    </figure>
+  </section>
+
+  <!-- PART 03 -->
+  <section class="part">
+    <div class="part-head"><span class="num">03</span><h2>Linus 的例子，再换成我自己</h2></div>
+    <p>我很佩服 Linus：他做出了 Git 和 Linux，而且最关键的是把它们公开了出来。如果换成我，有 Linux 或者这样的工具，我未必能走到这一步。</p>
+
+    <figure class="fig"
+      data-visual-type="并列标签"
+      data-visual-relation="Linus 做出的两样东西：Git 与 Linux，都公开了"
+      data-visual-source="他呢做了这么重要的事情，而且最关键的是他把这个东西呢他原绘出来，而且还有Linux">
+      <div class="pair">
+        <span class="chip solid"><i data-lucide="git-branch"></i>Git</span>
+        <span class="link-line"></span>
+        <span class="chip soft"><i data-lucide="terminal"></i>Linux</span>
+      </div>
+      <figcaption>图：Linus 做出并公开的两样东西。</figcaption>
+    </figure>
+
+    <p>于是我换一个问题：如果我是 DeepSeek 的创始人梁文锋，我会不会把 DeepSeek 开源？想到这里，我开始认真反思自己。</p>
+  </section>
+
+  <!-- PART 04 -->
+  <section class="part">
+    <div class="part-head"><span class="num">04</span><h2>我一直不太愿意分享</h2></div>
+    <p>回头看，我其实一直不是那种无私的人。好东西总想藏起来，或者只想告诉身边一两个人。</p>
+
+    <figure class="fig"
+      data-visual-type="阶段时间线"
+      data-visual-relation="从小到大：先想告诉别人，后来藏起来，直到大三才开始公开"
+      data-visual-source="从小学的时候……后来在大学的时候……在大三的时候……">
+      <div class="stages">
+        <div class="stage">
+          <div class="node"><i data-lucide="megaphone"></i></div>
+          <div>
+            <div class="label">小学</div>
+            <div class="text">发现好东西，恨不得马上告诉别人</div>
+          </div>
+        </div>
+        <div class="stage hide">
+          <div class="node"><i data-lucide="ear-off"></i></div>
+          <div>
+            <div class="label">高中</div>
+            <div class="text">找到好听的歌，自己偷偷听</div>
+          </div>
+        </div>
+        <div class="stage hide">
+          <div class="node"><i data-lucide="lock"></i></div>
+          <div>
+            <div class="label">大学</div>
+            <div class="text">找到好用的学习网站，也不愿意分享</div>
+          </div>
+        </div>
+        <div class="stage open">
+          <div class="node"><i data-lucide="share-2"></i></div>
+          <div>
+            <div class="label">大三</div>
+            <div class="text">课上第一次接触开源，开始在 GitHub 上写项目</div>
+          </div>
+        </div>
+      </div>
+      <figcaption>图：我对分享的态度，从小到大的变化。</figcaption>
+    </figure>
+
+    <p>大三那次开始，我才第一次真正接触开源。后来去面试，面试官让我看 GitHub，我把账号给他看，项目并不大，他却说：你还会做开源啊。</p>
+
+    <figure class="fig"
+      data-visual-type="聊天气泡"
+      data-visual-relation="面试时的一问一答：GitHub 上的开源项目成了被录用的理由"
+      data-visual-source="你这个有没有去做过……那你的GitHub给我看看……你还竟然会做这个开源啊">
+      <div class="chat">
+        <div>
+          <div class="who">面试官</div>
+          <div class="bub l"><div class="avatar" style="background:var(--violet-soft);color:var(--violet)">面</div><div class="text">你的 GitHub 给我看看。</div></div>
+        </div>
+        <div>
+          <div class="who" style="text-align:right">我</div>
+          <div class="bub r"><div class="avatar" style="background:var(--main-soft);color:var(--main)">我</div><div class="text">项目不大，就几个小的。</div></div>
+        </div>
+        <div>
+          <div class="who">面试官</div>
+          <div class="bub l"><div class="avatar" style="background:var(--violet-soft);color:var(--violet)">面</div><div class="text">你还会做开源啊。那你就来吧。</div></div>
+        </div>
+      </div>
+      <figcaption>图：面试时的一段对话。</figcaption>
+    </figure>
+  </section>
+
+  <!-- PART 05 -->
+  <section class="part">
+    <div class="part-head"><span class="num">05</span><h2>师傅的两个问题</h2></div>
+    <p>入职后，带我的师傅是工作五年的工程师，一点一点手把手地教我。我问他，教会了我，不怕我替代你吗？他笑了，问我学了一年多，觉得学到东西了吗，又问我觉得行业知识学完了没有。我说没有，学得越多越觉得要学的还很多。他说，行业的知识确实学不完。</p>
+
+    <figure class="fig"
+      data-visual-type="聊天气泡"
+      data-visual-relation="师傅用两个问题，把我从“快要学完了”拉回到“学不完”"
+      data-visual-source="你觉得你把我们这个行业的知识学完了吗……那你也知道，就是这个行业的知识是太多了，学不完">
+      <div class="chat">
+        <div>
+          <div class="who" style="text-align:right">我</div>
+          <div class="bub r"><div class="avatar" style="background:var(--main-soft);color:var(--main)">我</div><div class="text">教会了我，不怕我替代你吗？</div></div>
+        </div>
+        <div>
+          <div class="who">师傅</div>
+          <div class="bub l"><div class="avatar" style="background:var(--violet-soft);color:var(--violet)">师</div><div class="text">学了一年多，你觉得学到东西了吗？行业的知识，你学完了吗？</div></div>
+        </div>
+        <div>
+          <div class="who" style="text-align:right">我</div>
+          <div class="bub r"><div class="avatar" style="background:var(--main-soft);color:var(--main)">我</div><div class="text">没有，学得越多，越觉得要学的还很多。</div></div>
+        </div>
+        <div>
+          <div class="who">师傅</div>
+          <div class="bub l"><div class="avatar" style="background:var(--violet-soft);color:var(--violet)">师</div><div class="text">是啊，行业的知识学不完。</div></div>
+        </div>
+      </div>
+      <figcaption>图：我和师傅的两段对话。</figcaption>
+    </figure>
+
+    <p>可我当时不服气。我想当一个全栈工程师，前端、后端、数据库、Linux 运维都要懂，于是给自己定了一个很大的目标。</p>
+  </section>
+
+  <!-- PART 06 -->
+  <section class="part">
+    <div class="part-head"><span class="num">06</span><h2>游戏引擎被同学看出了问题</h2></div>
+    <p>业余时间我写了一个 3D 游戏引擎，写完很自信，就拿给一位同班同学看。他很快就指出了问题，比如状态怎么保存，用的是短连接还是长连接。</p>
+
+    <figure class="fig"
+      data-visual-type="代码小窗加数字卡"
+      data-visual-relation="同学的审阅带来了具体问题：三个编号的标记对应三处要改的地方，而且他找得很快"
+      data-visual-source="他就很快就发现問題一晚上时间……他就看了3天以后，他也就呢就提出来了很多个問題">
+      <div class="code">
+        <div class="row"><span class="ln">12</span><span class="src"><span class="k">function</span> saveState() {</span><span></span></div>
+        <div class="row"><span class="ln">13</span><span class="src">&nbsp;&nbsp;<span class="c">// 每次都新建连接，用完就断</span></span><span class="mark">1</span></div>
+        <div class="row"><span class="ln">14</span><span class="src">&nbsp;&nbsp;<span class="k">send</span>(<span class="m">state</span>);</span><span></span></div>
+        <div class="row"><span class="ln">15</span><span class="src">&nbsp;&nbsp;<span class="c">// 状态存在内存里，没有落盘</span></span><span class="mark">2</span></div>
+        <div class="row"><span class="ln">16</span><span class="src">}</span><span></span></div>
+        <div class="row"><span class="ln">17</span><span class="src"><span class="c">// 更多问题……</span></span><span class="mark">3</span></div>
+      </div>
+      <div class="bignums">
+        <div class="bignum"><div class="n">一晚</div><div class="t">同学第一次看完，就找出第一个问题</div></div>
+        <div class="bignum"><div class="n">3 天</div><div class="t">同学看完，提出了很多个问题</div></div>
+      </div>
+      <figcaption>图：同学审阅时指出的问题（代码为示意）。</figcaption>
+    </figure>
+
+    <p>那一刻我才意识到，两个人学的东西差不多，但对软件的思考深度完全不同。如果我不把东西拿给别人看，我永远不知道自己写的东西有问题。</p>
+  </section>
+
+  <!-- PART 07 -->
+  <section class="part">
+    <div class="part-head"><span class="num">07</span><h2>开源之后，我看到了行业的广阔</h2></div>
+    <p>我把引擎开源了，在网上和大家聊天交流，行业里的人看了，大多只是笑一笑。我这才明白，我以为视若珍宝的核心技术和小巧思，别人早就想到了，原先想的什么专利、拿去一下就发财，其实很可笑。</p>
+
+    <figure class="fig"
+      data-visual-type="四步路线"
+      data-visual-relation="开源之后的路径：公开、被看见、被指出问题、再改进"
+      data-visual-source="开源了以后呢……大佬看了一下……不进入到开源世界呢，我们是不知道这个软件的行业的多呃一个广阔的">
+      <div class="path">
+        <div class="st">
+          <div class="ico"><i data-lucide="eye"></i></div>
+          <div class="name">公开</div>
+          <div class="desc">把代码放到网上</div>
+        </div>
+        <div class="st">
+          <div class="ico"><i data-lucide="users"></i></div>
+          <div class="name">被看见</div>
+          <div class="desc">行业里的人来看</div>
+        </div>
+        <div class="st">
+          <div class="ico"><i data-lucide="search"></i></div>
+          <div class="name">被指出</div>
+          <div class="desc">看到自己的盲区</div>
+        </div>
+        <div class="st">
+          <div class="ico"><i data-lucide="refresh-cw"></i></div>
+          <div class="name">再改进</div>
+          <div class="desc">把问题修好，再公开</div>
+        </div>
+      </div>
+      <figcaption>图：开源之后的一条路。</figcaption>
+    </figure>
+  </section>
+
+  <!-- PART 08 -->
+  <section class="part">
+    <div class="part-head"><span class="num">08</span><h2>还没想清楚：怎样保护自己的数据</h2></div>
+    <p>开源以后，我也担心安全的问题。无论是公司的产品还是我自己的软件，我都想把数据加密保存，不让攻击者看到，也不想把写得特别好的部分暴露出去。这个问题，我当时想了很久。</p>
+
+    <figure class="fig"
+      data-visual-type="开放问题"
+      data-visual-relation="一个还没有答案的问题：开源与保护数据之间怎么取舍"
+      data-visual-source="那怎么么应该去保存它呢？……当时也是想了很久啊">
+      <div class="open-q">
+        <div class="ico"><i data-lucide="lock"></i></div>
+        <div>
+          <div class="q">开源了，数据和核心部分怎么保护？</div>
+          <div class="sub">这一段的思考，原文在这里还没有写完</div>
+        </div>
+      </div>
+      <figcaption>图：仍然开放的问题。</figcaption>
+    </figure>
+  </section>
+
+</div>
+<script>
+  if (window.lucide && typeof lucide.createIcons === 'function') {
+    lucide.createIcons();
+  }
+</script>
+</body>
+</html>

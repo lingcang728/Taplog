@@ -1,0 +1,1933 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>N 皇后与剪枝回溯</title>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js"></script>
+  <style>
+    :root {
+      --bg-page: #f6f7f9;
+      --bg-surface: #ffffff;
+      --bg-subtle: #edf0f4;
+      --bg-hover: #e4e8ef;
+      --bg-code: #f1f3f6;
+
+      --text-main: #2b3038;
+      --text-strong: #181b20;
+      --text-muted: #68707c;
+      --text-faint: #8c95a3;
+
+      --accent-teal: #0f9d8a;
+      --accent-teal-soft: rgba(15, 157, 138, 0.12);
+      --accent-indigo: #5b63d3;
+      --accent-indigo-soft: rgba(91, 99, 211, 0.12);
+      --accent-amber: #d07a16;
+      --accent-amber-soft: rgba(208, 122, 22, 0.12);
+      --accent-red: #d9383a;
+      --accent-red-soft: rgba(217, 56, 58, 0.13);
+
+      --board-light: #f3f5f8;
+      --board-dark: #e6eaf0;
+      --line-subtle: rgba(43, 48, 56, 0.08);
+      --line-grid: rgba(43, 48, 56, 0.14);
+
+      --hljs-kw: #6b46c1;
+      --hljs-fn: #0f766e;
+      --hljs-num: #b45309;
+      --hljs-str: #047857;
+      --hljs-com: #8c95a3;
+      --hljs-built: #2563eb;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg-page: #111317;
+        --bg-surface: #181b21;
+        --bg-subtle: #20242c;
+        --bg-hover: #282d37;
+        --bg-code: #14171c;
+
+        --text-main: #d8dde6;
+        --text-strong: #f0f3f7;
+        --text-muted: #8f98a6;
+        --text-faint: #68707d;
+
+        --accent-teal: #2dd4bf;
+        --accent-teal-soft: rgba(45, 212, 191, 0.14);
+        --accent-indigo: #818cf8;
+        --accent-indigo-soft: rgba(129, 140, 248, 0.15);
+        --accent-amber: #f59e0b;
+        --accent-amber-soft: rgba(245, 158, 11, 0.14);
+        --accent-red: #f87171;
+        --accent-red-soft: rgba(248, 113, 113, 0.16);
+
+        --board-light: #22262f;
+        --board-dark: #1a1e25;
+        --line-subtle: rgba(216, 221, 230, 0.08);
+        --line-grid: rgba(216, 221, 230, 0.15);
+
+        --hljs-kw: #c084fc;
+        --hljs-fn: #2dd4bf;
+        --hljs-num: #fbbf24;
+        --hljs-str: #34d399;
+        --hljs-com: #68707d;
+        --hljs-built: #60a5fa;
+      }
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      box-shadow: none !important;
+    }
+
+    html {
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-page);
+      color: var(--text-main);
+      font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      font-weight: 400;
+      font-size: 16px;
+      line-height: 1.75;
+      overflow-x: hidden;
+    }
+
+    .page-wrap {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 52px 24px 88px;
+    }
+
+    header.doc-header {
+      margin-bottom: 44px;
+    }
+
+    .doc-kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 300;
+      color: var(--text-muted);
+      letter-spacing: 0.04em;
+      margin-bottom: 10px;
+    }
+
+    .doc-kicker i {
+      width: 14px;
+      height: 14px;
+      color: var(--accent-teal);
+    }
+
+    h1 {
+      margin: 0 0 14px;
+      font-size: clamp(28px, 4.5vw, 38px);
+      font-weight: 700;
+      color: var(--text-strong);
+      line-height: 1.24;
+      letter-spacing: -0.015em;
+    }
+
+    .lead {
+      margin: 0;
+      font-size: 16.5px;
+      font-weight: 300;
+      color: var(--text-muted);
+      line-height: 1.72;
+      max-width: 680px;
+    }
+
+    section.chapter {
+      margin-top: 52px;
+    }
+
+    h2 {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin: 0 0 12px;
+      font-size: 21px;
+      font-weight: 600;
+      color: var(--text-strong);
+      line-height: 1.35;
+    }
+
+    h2 .sec-icon {
+      width: 19px;
+      height: 19px;
+      color: var(--accent-teal);
+      flex-shrink: 0;
+    }
+
+    p.bridge {
+      margin: 0 0 18px;
+      font-size: 15.5px;
+      font-weight: 400;
+      color: var(--text-main);
+    }
+
+    figure.visual-block {
+      margin: 0;
+      width: 100%;
+    }
+
+    .canvas-stage {
+      background-color: var(--bg-surface);
+      border-radius: 14px;
+      padding: 18px 18px 14px;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    button.pill-btn {
+      appearance: none;
+      border: none;
+      background-color: var(--bg-subtle);
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 400;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background-color 0.16s ease, color 0.16s ease;
+    }
+
+    button.pill-btn i {
+      width: 14px;
+      height: 14px;
+    }
+
+    button.pill-btn:hover {
+      background-color: var(--bg-hover);
+    }
+
+    button.pill-btn.active {
+      background-color: var(--accent-teal-soft);
+      color: var(--accent-teal);
+    }
+
+    button.pill-btn.danger.active {
+      background-color: var(--accent-red-soft);
+      color: var(--accent-red);
+    }
+
+    button.pill-btn:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+
+    .stage-status {
+      font-size: 13px;
+      font-weight: 300;
+      color: var(--text-muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    svg.diagram {
+      display: block;
+      width: 100%;
+      height: auto;
+      user-select: none;
+      -webkit-user-select: none;
+      overflow: visible;
+    }
+
+    .svg-label-light {
+      font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      font-weight: 300;
+      fill: var(--text-muted);
+    }
+
+    .svg-label-reg {
+      font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      font-weight: 400;
+      fill: var(--text-main);
+    }
+
+    .svg-label-bold {
+      font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      font-weight: 600;
+      fill: var(--text-strong);
+    }
+
+    .detail-readout {
+      margin-top: 12px;
+      padding: 10px 14px;
+      background-color: var(--bg-subtle);
+      border-radius: 10px;
+      font-size: 13.5px;
+      font-weight: 300;
+      color: var(--text-main);
+      line-height: 1.6;
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .detail-readout i {
+      width: 16px;
+      height: 16px;
+      margin-top: 3px;
+      flex-shrink: 0;
+      color: var(--accent-teal);
+    }
+
+    .detail-readout.warn i {
+      color: var(--accent-red);
+    }
+
+    .detail-readout strong {
+      font-weight: 600;
+      color: var(--text-strong);
+    }
+
+    figcaption {
+      margin-top: 9px;
+      font-size: 13.5px;
+      font-weight: 300;
+      color: var(--text-muted);
+      line-height: 1.55;
+      padding: 0 4px;
+    }
+
+    /* Progressive Disclosure */
+    details.note-fold {
+      margin-top: 16px;
+      background-color: var(--bg-surface);
+      border-radius: 12px;
+      padding: 2px 16px;
+    }
+
+    details.note-fold summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 12px 0;
+      font-size: 14px;
+      font-weight: 400;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    details.note-fold summary::-webkit-details-marker {
+      display: none;
+    }
+
+    details.note-fold summary .sum-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    details.note-fold summary i {
+      width: 15px;
+      height: 15px;
+      color: var(--accent-indigo);
+      transition: transform 0.2s ease;
+    }
+
+    details.note-fold[open] summary .chev {
+      transform: rotate(180deg);
+    }
+
+    .fold-body {
+      padding: 0 0 14px;
+      font-size: 14px;
+      font-weight: 300;
+      color: var(--text-muted);
+      line-height: 1.7;
+    }
+
+    .fold-body p {
+      margin: 0 0 8px;
+    }
+
+    .fold-body p:last-child {
+      margin-bottom: 0;
+    }
+
+    .triad-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 8px;
+    }
+
+    .triad-item {
+      background-color: var(--bg-subtle);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+
+    .triad-item .t-key {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-strong);
+      margin-bottom: 3px;
+    }
+
+    .triad-item .t-val {
+      font-size: 13px;
+      font-weight: 300;
+      color: var(--text-muted);
+      line-height: 1.5;
+    }
+
+    @media (max-width: 620px) {
+      .triad-row {
+        grid-template-columns: 1fr;
+      }
+      .page-wrap {
+        padding: 36px 16px 72px;
+      }
+      .canvas-stage {
+        padding: 14px 12px 12px;
+      }
+    }
+
+    /* Code block & Highlight.js */
+    .code-card {
+      background-color: var(--bg-surface);
+      border-radius: 14px;
+      padding: 16px 18px;
+    }
+
+    pre.code-pre {
+      margin: 0;
+      padding: 14px 16px;
+      background-color: var(--bg-code);
+      border-radius: 10px;
+      overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13.5px;
+      line-height: 1.9;
+      color: var(--text-main);
+    }
+
+    .hljs {
+      background: transparent;
+      color: var(--text-main);
+    }
+    .hljs-keyword { color: var(--hljs-kw); font-weight: 600; }
+    .hljs-title, .hljs-title.function_ { color: var(--hljs-fn); font-weight: 600; }
+    .hljs-number { color: var(--hljs-num); }
+    .hljs-string { color: var(--hljs-str); }
+    .hljs-comment { color: var(--hljs-com); font-weight: 300; }
+    .hljs-built_in { color: var(--hljs-built); }
+
+    select.code-blank {
+      appearance: none;
+      -webkit-appearance: none;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 1px 22px 1px 8px;
+      margin: 0 2px;
+      border-radius: 6px;
+      border: none;
+      background-color: var(--accent-indigo-soft);
+      color: var(--accent-indigo);
+      cursor: pointer;
+      vertical-align: baseline;
+      background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+                        linear-gradient(135deg, currentColor 50%, transparent 50%);
+      background-position: calc(100% - 11px) 52%, calc(100% - 7px) 52%;
+      background-size: 4px 4px, 4px 4px;
+      background-repeat: no-repeat;
+    }
+
+    select.code-blank.is-right {
+      background-color: var(--accent-teal-soft);
+      color: var(--accent-teal);
+    }
+
+    select.code-blank.is-wrong {
+      background-color: var(--accent-red-soft);
+      color: var(--accent-red);
+    }
+
+    .quiz-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .quiz-feedback {
+      font-size: 13.5px;
+      font-weight: 300;
+      color: var(--text-muted);
+    }
+
+    /* SVG interactive states & leaf pruning animation */
+    .board-cell {
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+    }
+    .board-cell:hover {
+      opacity: 0.82;
+    }
+    .clickable-el {
+      cursor: pointer;
+    }
+
+    @keyframes pulseBeam {
+      0%, 100% { opacity: 0.92; }
+      50% { opacity: 0.45; }
+    }
+    .conflict-beam {
+      animation: pulseBeam 1.2s ease-in-out infinite;
+    }
+
+    @keyframes leafFall {
+      0% {
+        opacity: 0.95;
+        transform: translate(0px, 0px) rotate(0deg);
+      }
+      50% {
+        opacity: 0.7;
+        transform: translate(-8px, 16px) rotate(-28deg);
+      }
+      100% {
+        opacity: 0;
+        transform: translate(5px, 34px) rotate(22deg);
+      }
+    }
+    .falling-leaf {
+      animation: leafFall 1.35s ease-in forwards;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+  </style>
+</head>
+<body>
+  <main class="page-wrap">
+    <header class="doc-header">
+      <div class="doc-kicker">
+        <i data-lucide="crown"></i>
+        <span>算法笔记 · 穷举、排列树与回溯剪枝</span>
+      </div>
+      <h1>N 皇后与剪枝回溯</h1>
+      <p class="lead">从 4×4 棋盘上的“王不见王”出发，把稀疏二维表压缩成一维全排列，再借助排列树上的即时剪枝与回溯避开无效搜索。</p>
+    </header>
+
+    <!-- 第一节 -->
+    <section class="chapter">
+      <h2><i data-lucide="sparkles" class="sec-icon"></i>棋盘上的“王不见王”</h2>
+      <p class="bridge">皇后兼有国际象棋里“车”的横纵冲刺与斜线全向打击，两个皇后只要落入同一行、同一列或同一斜线就会互相吃掉。</p>
+
+      <figure class="visual-block">
+        <div class="canvas-stage">
+          <div class="toolbar">
+            <div class="btn-group">
+              <button class="pill-btn active" id="btn-board-deadlock"><i data-lucide="ban"></i>3 皇后死锁</button>
+              <button class="pill-btn" id="btn-board-solve"><i data-lucide="check"></i>4 皇后正解</button>
+              <button class="pill-btn" id="btn-board-clear"><i data-lucide="rotate-ccw"></i>清空棋盘</button>
+            </div>
+            <div class="stage-status" id="board-status">当前：3 枚皇后 · 棋盘已全覆盖</div>
+          </div>
+
+          <svg class="diagram" id="svg-board" viewBox="0 0 640 316" aria-label="4×4 棋盘皇后攻击光束交互图"></svg>
+
+          <div class="detail-readout" id="board-readout">
+            <i data-lucide="info"></i>
+            <span>点击棋盘任意格子放置或撤走皇后。当前第 3 行已无任何安全落点，随手摆子常在放满 4 个之前就陷入死局。</span>
+          </div>
+        </div>
+        <figcaption>图 1：4×4 棋盘上的八方向攻击光束；绿色表示彼此安全，红色光束标出相互冲突的皇后。</figcaption>
+      </figure>
+
+      <details class="note-fold">
+        <summary>
+          <span class="sum-left"><i data-lucide="book-open"></i>从“车”的规则到八皇后问题起源</span>
+          <i data-lucide="chevron-down" class="chev"></i>
+        </summary>
+        <div class="fold-body">
+          <p>中国象棋里战力最强的是横冲直撞的“车”，国际象棋里的皇后（Queen）在此基础上增加了两条斜线，覆盖半径更大；“王不见王”的限制让任意两个皇后都不能出现在彼此的攻击射线上。</p>
+          <p>1848 年德国棋手 Max Bezzel 提出 8×8 棋盘上的八皇后问题，1850 年 Franz Nauck 给出首个解（共有 92 组解），数学家高斯也曾研究过它。</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 第二节 -->
+    <section class="chapter">
+      <h2><i data-lucide="minimize-2" class="sec-icon"></i>把稀疏棋盘压缩成一维排列</h2>
+      <p class="bridge">二维矩阵里绝大部分格子都是 0；由于每行、每列恰有一枚皇后，只要用数组下标表示行，数组里就只剩 1 到 N 的全排列。</p>
+
+      <figure class="visual-block">
+        <div class="canvas-stage">
+          <div class="toolbar">
+            <div class="btn-group">
+              <button class="pill-btn active" id="btn-mode-compress"><i data-lucide="arrow-right-left"></i>稀疏矩阵投影</button>
+              <button class="pill-btn" id="btn-mode-graph"><i data-lucide="scale"></i>图论表示天平</button>
+            </div>
+            <div class="stage-status" id="compress-status">点击棋盘皇后或数组槽位查看对应关系</div>
+          </div>
+
+          <svg class="diagram" id="svg-compress" viewBox="0 0 720 300" aria-label="稀疏压缩与图论表示对比图"></svg>
+
+          <div class="detail-readout" id="compress-readout">
+            <i data-lucide="info"></i>
+            <span><strong>空间从 N² 降到 N：</strong>4×4 矩阵有 12 个冗余的 0；用一维数组 [2, 4, 1, 3] 存储列号后，解空间直接收敛为 4! = 24 种排列。</span>
+          </div>
+        </div>
+        <figcaption>图 2：利用“每行每列唯一皇后”把二维稀疏矩阵压缩为一维排列，并对比邻接矩阵与邻接表的时空权衡。</figcaption>
+      </figure>
+
+      <details class="note-fold">
+        <summary>
+          <span class="sum-left"><i data-lucide="layers"></i>为什么一维排列能方便穷举，代价又是什么</span>
+          <i data-lucide="chevron-down" class="chev"></i>
+        </summary>
+        <div class="fold-body">
+          <p>把每行的列号排成一串数字后，“不重复、不遗漏”地填入 1 到 N 就构成全排列（N!），天然消除了同行与同列冲突，只需要再验证对角线。</p>
+          <p>但全排列随 N 阶乘爆炸：N=4 有 24 种，N=8 有 40,320 种，到 N=16 或更大时逐个生成再检验就会算不动，所以必须在生成中途提前剪枝。</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 第三节 -->
+    <section class="chapter">
+      <h2><i data-lucide="compass" class="sec-icon"></i>让程序算出斜线冲突</h2>
+      <p class="bridge">肉眼一眼就能看出谁在同一条斜线上，写进程序则要靠第 i 行的列号 X[i] 与第 j 行的列号 X[j] 之间的差与和。</p>
+
+      <figure class="visual-block">
+        <div class="canvas-stage">
+          <div class="toolbar">
+            <div class="btn-group">
+              <button class="pill-btn active" id="btn-diag-both"><i data-lucide="crosshair"></i>双斜线光带</button>
+              <button class="pill-btn" id="btn-diag-main"><i data-lucide="move-down-right"></i>只看主对角线</button>
+              <button class="pill-btn" id="btn-diag-anti"><i data-lucide="move-down-left"></i>只看副对角线</button>
+            </div>
+            <div class="stage-status" id="diag-status">已选中：第 2 行 · 第 3 列</div>
+          </div>
+
+          <svg class="diagram" id="svg-diag" viewBox="0 0 720 310" aria-label="对角线几何光带与代数推导图"></svg>
+
+          <div class="detail-readout" id="diag-readout">
+            <i data-lucide="info"></i>
+            <span>点击左侧棋盘任意坐标 (i, X[i])：同一条主对角线上 <strong>i − X[i] 恒等</strong>（当前为 -1），同一条副对角线上 <strong>i + X[i] 恒等</strong>（当前为 5）。</span>
+          </div>
+        </div>
+        <figcaption>图 3：两条斜向光带揭示的对角线不变式；单次判定只需常数时间，与前 i−1 行逐一比对最坏 O(N)。</figcaption>
+      </figure>
+    </section>
+
+    <!-- 第四节 -->
+    <section class="chapter">
+      <h2><i data-lucide="git-branch" class="sec-icon"></i>在排列树上剪枝并回溯</h2>
+      <p class="bridge">把排列展开成一棵深度搜索树，只要某一步触犯行、列或斜线冲突，就整片砍掉它的后续分支；无路可走时，撤回刚放的皇后退回上一层。</p>
+
+      <figure class="visual-block">
+        <div class="canvas-stage">
+          <div class="toolbar">
+            <div class="btn-group">
+              <button class="pill-btn" id="btn-tree-play"><i data-lucide="play"></i>自动推演</button>
+              <button class="pill-btn" id="btn-tree-prev"><i data-lucide="step-back"></i>上一步</button>
+              <button class="pill-btn" id="btn-tree-next"><i data-lucide="step-forward"></i>下一步</button>
+              <button class="pill-btn" id="btn-tree-reset"><i data-lucide="rotate-ccw"></i>回到起点</button>
+            </div>
+            <div class="stage-status" id="tree-step-counter">步骤 1 / 14</div>
+          </div>
+
+          <svg class="diagram" id="svg-tree" viewBox="0 0 760 420" aria-label="N=4 排列树剪枝与回溯动画"></svg>
+
+          <div class="detail-readout" id="tree-readout">
+            <i data-lucide="info"></i>
+            <span>点击「下一步」或直接点按树上任意节点，观察 DFS 探针如何剪枝落叶并回溯找到解 [2, 4, 1, 3]。</span>
+          </div>
+        </div>
+        <figcaption>图 4：4 皇后排列树上的深度优先搜索；红色剪口与飘落叶片代表即时剪枝，折返虚线箭头代表回溯撤回。</figcaption>
+      </figure>
+    </section>
+
+    <!-- 第五节 -->
+    <section class="chapter">
+      <h2><i data-lucide="code-2" class="sec-icon"></i>七八行递归里的回溯骨架</h2>
+      <p class="bridge">把刚才的排列树收束成递归函数：只要能写清何时终止、何时往下试探以及失败后怎样撤回，核心代码不过十行左右。</p>
+
+      <div class="code-card">
+        <pre class="code-pre"><code class="language-python" id="backtrack-code">def solve_n_queens(row):
+    if row >= N:
+        return ___B1___
+
+    for col in range(N):
+        if is_safe(row, col):
+            place_queen(row, col)
+            if solve_n_queens(row + 1):
+                return ___B2___
+            ___B3___
+
+    return ___B4___</code></pre>
+
+        <div class="quiz-actions">
+          <div class="btn-group">
+            <button class="pill-btn active" id="btn-check-quiz"><i data-lucide="check"></i>核对填空</button>
+            <button class="pill-btn" id="btn-reset-quiz"><i data-lucide="rotate-ccw"></i>重置选项</button>
+          </div>
+          <span class="quiz-feedback" id="quiz-feedback">选出 4 个空缺，核对课程重点的回溯模板。</span>
+        </div>
+      </div>
+
+      <details class="note-fold">
+        <summary>
+          <span class="sum-left"><i data-lucide="compass"></i>回溯模板的三个核心要素</span>
+          <i data-lucide="chevron-down" class="chev"></i>
+        </summary>
+        <div class="fold-body">
+          <p>无论面对八皇后还是其他组合搜索游戏，编写递归前先对齐这三件事：</p>
+          <div class="triad-row">
+            <div class="triad-item">
+              <div class="t-key">Choice · 备选项</div>
+              <div class="t-val">当前行可以尝试的所有列号（如 1..N）。</div>
+            </div>
+            <div class="triad-item">
+              <div class="t-key">Constraint · 约束</div>
+              <div class="t-val">is_safe 检查不同列且主副对角线不重合，不合法立刻剪枝。</div>
+            </div>
+            <div class="triad-item">
+              <div class="t-key">Goal · 目标</div>
+              <div class="t-val">row 越过最后一行（row &gt;= N），意味着 N 枚皇后全部落定。</div>
+            </div>
+          </div>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const SVG_NS = "http://www.w3.org/2000/svg";
+      function el(tag, attrs = {}, text = null) {
+        const node = document.createElementNS(SVG_NS, tag);
+        for (const [k, v] of Object.entries(attrs)) {
+          node.setAttribute(k, String(v));
+        }
+        if (text !== null) node.textContent = text;
+        return node;
+      }
+
+      function crownPath(cx, cy, scale = 1) {
+        // Minimalist geometric 3-peak crown centered at (cx, cy)
+        const s = scale;
+        return [
+          `M ${cx - 11 * s} ${cy + 8 * s}`,
+          `L ${cx - 13 * s} ${cy - 5 * s}`,
+          `L ${cx - 5 * s} ${cy + 1 * s}`,
+          `L ${cx} ${cy - 10 * s}`,
+          `L ${cx + 5 * s} ${cy + 1 * s}`,
+          `L ${cx + 13 * s} ${cy - 5 * s}`,
+          `L ${cx + 11 * s} ${cy + 8 * s}`,
+          `Z`
+        ].join(" ");
+      }
+
+      /* =========================================================
+       * FIGURE 1: 4x4 Interactive Attack Beam Chessboard
+       * ========================================================= */
+      (function initBoardFigure() {
+        const svg = document.getElementById("svg-board");
+        const statusEl = document.getElementById("board-status");
+        const readoutEl = document.getElementById("board-readout");
+        const btnDeadlock = document.getElementById("btn-board-deadlock");
+        const btnSolve = document.getElementById("btn-board-solve");
+        const btnClear = document.getElementById("btn-board-clear");
+
+        // Preset 1: (0,0), (1,2), (3,1) -> 3 queens covering all 16 squares
+        let queens = [
+          { r: 0, c: 0 },
+          { r: 1, c: 2 },
+          { r: 3, c: 1 }
+        ];
+
+        const bx = 110, by = 24, cell = 64; // 256x256 board
+
+        function attacks(a, b) {
+          return a.r === b.r || a.c === b.c || Math.abs(a.r - b.r) === Math.abs(a.c - b.c);
+        }
+
+        function setPresetButtons(activeBtn) {
+          [btnDeadlock, btnSolve, btnClear].forEach(b => b.classList.remove("active"));
+          if (activeBtn) activeBtn.classList.add("active");
+        }
+
+        function renderBoard() {
+          svg.innerHTML = "";
+
+          // Clip path for beams inside board
+          const defs = el("defs");
+          const clip = el("clipPath", { id: "board-clip" });
+          clip.appendChild(el("rect", { x: bx, y: by, width: cell * 4, height: cell * 4, rx: 10 }));
+          defs.appendChild(clip);
+          svg.appendChild(defs);
+
+          // Row & Col coordinates (1..4)
+          for (let i = 0; i < 4; i++) {
+            svg.appendChild(el("text", {
+              x: bx - 18, y: by + i * cell + cell / 2 + 5,
+              "text-anchor": "middle", "font-size": 13, class: "svg-label-light"
+            }, `行${i + 1}`));
+
+            svg.appendChild(el("text", {
+              x: bx + i * cell + cell / 2, y: by + cell * 4 + 22,
+              "text-anchor": "middle", "font-size": 13, class: "svg-label-light"
+            }, `列${i + 1}`));
+          }
+
+          // Compute conflicts & attacked cells
+          const conflictSet = new Set();
+          const conflictPairs = [];
+          for (let i = 0; i < queens.length; i++) {
+            for (let j = i + 1; j < queens.length; j++) {
+              if (attacks(queens[i], queens[j])) {
+                conflictSet.add(i);
+                conflictSet.add(j);
+                conflictPairs.push([queens[i], queens[j]]);
+              }
+            }
+          }
+
+          const attackedCells = Array.from({ length: 4 }, () => Array(4).fill(false));
+          for (let r = 0; r < 4; r++) {
+            for (let c = 0; c < 4; c++) {
+              for (const q of queens) {
+                if (attacks({ r, c }, q)) attackedCells[r][c] = true;
+              }
+            }
+          }
+
+          // Board container
+          const boardG = el("g", { "clip-path": "url(#board-clip)" });
+          for (let r = 0; r < 4; r++) {
+            for (let c = 0; c < 4; c++) {
+              const isDark = (r + c) % 2 === 1;
+              const x = bx + c * cell;
+              const y = by + r * cell;
+              const qIdx = queens.findIndex(q => q.r === r && q.c === c);
+              const isAttacked = attackedCells[r][c];
+
+              const rect = el("rect", {
+                x, y, width: cell, height: cell,
+                fill: isDark ? "var(--board-dark)" : "var(--board-light)",
+                class: "board-cell"
+              });
+              rect.addEventListener("click", () => {
+                setPresetButtons(null);
+                if (qIdx >= 0) {
+                  queens.splice(qIdx, 1);
+                } else {
+                  queens.push({ r, c });
+                }
+                renderBoard();
+              });
+              boardG.appendChild(rect);
+
+              // Subtle attacked indicator on empty cells
+              if (qIdx < 0 && isAttacked) {
+                boardG.appendChild(el("circle", {
+                  cx: x + cell / 2, cy: y + cell / 2, r: 3.5,
+                  fill: "var(--text-faint)", opacity: 0.45,
+                  style: "pointer-events:none"
+                }));
+              } else if (qIdx < 0 && !isAttacked && queens.length > 0) {
+                // Safe candidate dot
+                boardG.appendChild(el("circle", {
+                  cx: x + cell / 2, cy: y + cell / 2, r: 5.5,
+                  fill: "none", stroke: "var(--accent-teal)", "stroke-width": 1.6, opacity: 0.85,
+                  style: "pointer-events:none"
+                }));
+              }
+            }
+          }
+
+          // Attack beams from each queen
+          queens.forEach((q, idx) => {
+            const cx = bx + q.c * cell + cell / 2;
+            const cy = by + q.r * cell + cell / 2;
+            const isConf = conflictSet.has(idx);
+            const color = isConf ? "var(--accent-red)" : "var(--accent-teal)";
+            const op = isConf ? 0.35 : 0.24;
+
+            const rays = [
+              [bx, cy, bx + 4 * cell, cy],
+              [cx, by, cx, by + 4 * cell],
+              [cx - 300, cy - 300, cx + 300, cy + 300],
+              [cx - 300, cy + 300, cx + 300, cy - 300]
+            ];
+            rays.forEach(([x1, y1, x2, y2]) => {
+              boardG.appendChild(el("line", {
+                x1, y1, x2, y2,
+                stroke: color, "stroke-width": 2, "stroke-dasharray": "5 4", opacity: op,
+                style: "pointer-events:none"
+              }));
+            });
+          });
+
+          // Highlight direct conflict lasers
+          conflictPairs.forEach(([a, b]) => {
+            boardG.appendChild(el("line", {
+              x1: bx + a.c * cell + cell / 2,
+              y1: by + a.r * cell + cell / 2,
+              x2: bx + b.c * cell + cell / 2,
+              y2: by + b.r * cell + cell / 2,
+              stroke: "var(--accent-red)",
+              "stroke-width": 3,
+              class: "conflict-beam",
+              style: "pointer-events:none"
+            }));
+          });
+
+          // Queens
+          queens.forEach((q, idx) => {
+            const cx = bx + q.c * cell + cell / 2;
+            const cy = by + q.r * cell + cell / 2;
+            const isConf = conflictSet.has(idx);
+            const color = isConf ? "var(--accent-red)" : "var(--accent-teal)";
+            const bgSoft = isConf ? "var(--accent-red-soft)" : "var(--accent-teal-soft)";
+
+            const g = el("g", { class: "clickable-el" });
+            g.appendChild(el("circle", { cx, cy, r: 21, fill: bgSoft, stroke: color, "stroke-width": 1.8 }));
+            g.appendChild(el("path", { d: crownPath(cx, cy, 0.92), fill: color }));
+            g.addEventListener("click", () => {
+              setPresetButtons(null);
+              queens.splice(idx, 1);
+              renderBoard();
+            });
+            boardG.appendChild(g);
+          });
+
+          svg.appendChild(boardG);
+
+          // Outer frame hairline
+          svg.appendChild(el("rect", {
+            x: bx, y: by, width: cell * 4, height: cell * 4, rx: 10,
+            fill: "none", stroke: "var(--line-grid)", "stroke-width": 1.2,
+            style: "pointer-events:none"
+          }));
+
+          // Right side: Visual Gauge (Coverage & Queen Slots, no wordy box)
+          const gx = 425, gy = 38;
+          let coveredCount = 0;
+          for (let r = 0; r < 4; r++) {
+            for (let c = 0; c < 4; c++) {
+              if (attackedCells[r][c]) coveredCount++;
+            }
+          }
+          const safeCount = 16 - coveredCount;
+
+          // 4 Queen slot medallions
+          svg.appendChild(el("text", { x: gx, y: gy + 12, "font-size": 13, class: "svg-label-light" }, "皇后落子进度"));
+          for (let i = 0; i < 4; i++) {
+            const mx = gx + 20 + i * 44;
+            const my = gy + 44;
+            const hasQ = i < queens.length;
+            const hasConf = hasQ && conflictSet.has(i);
+            const strokeC = hasConf ? "var(--accent-red)" : (hasQ ? "var(--accent-teal)" : "var(--line-grid)");
+            const fillC = hasConf ? "var(--accent-red-soft)" : (hasQ ? "var(--accent-teal-soft)" : "transparent");
+
+            svg.appendChild(el("circle", { cx: mx, cy: my, r: 16, fill: fillC, stroke: strokeC, "stroke-width": 1.6 }));
+            if (hasQ) {
+              svg.appendChild(el("path", { d: crownPath(mx, my, 0.65), fill: strokeC }));
+            } else {
+              svg.appendChild(el("text", { x: mx, y: my + 4, "text-anchor": "middle", "font-size": 13, class: "svg-label-light" }, String(i + 1)));
+            }
+          }
+
+          // Coverage bar meter
+          const barY = gy + 98;
+          svg.appendChild(el("text", { x: gx, y: barY, "font-size": 13, class: "svg-label-light" }, `火力覆盖  ${coveredCount} / 16 格`));
+          svg.appendChild(el("rect", { x: gx, y: barY + 12, width: 170, height: 10, rx: 5, fill: "var(--bg-subtle)" }));
+          const covW = (coveredCount / 16) * 170;
+          svg.appendChild(el("rect", {
+            x: gx, y: barY + 12, width: covW, height: 10, rx: 5,
+            fill: conflictPairs.length > 0 ? "var(--accent-red)" : (queens.length === 4 ? "var(--accent-teal)" : "var(--accent-amber)")
+          }));
+
+          // Safe cells remaining indicator
+          const safeY = barY + 56;
+          svg.appendChild(el("text", { x: gx, y: safeY, "font-size": 13, class: "svg-label-light" }, `剩余安全空位：${safeCount} 格`));
+
+          // Legend mini dots
+          const legY = safeY + 40;
+          svg.appendChild(el("circle", { cx: gx + 7, cy: legY, r: 5, fill: "none", stroke: "var(--accent-teal)", "stroke-width": 1.6 }));
+          svg.appendChild(el("text", { x: gx + 20, y: legY + 4, "font-size": 13, class: "svg-label-light" }, "安全空位"));
+
+          svg.appendChild(el("circle", { cx: gx + 96, cy: legY, r: 3.5, fill: "var(--text-faint)", opacity: 0.6 }));
+          svg.appendChild(el("text", { x: gx + 108, y: legY + 4, "font-size": 13, class: "svg-label-light" }, "火力覆盖"));
+
+          // Status & Readout text
+          if (conflictPairs.length > 0) {
+            statusEl.textContent = `当前：${queens.length} 枚皇后 · ${conflictPairs.length} 对冲突`;
+            readoutEl.className = "detail-readout warn";
+            readoutEl.innerHTML = `<i data-lucide="alert-circle"></i><span><strong>发生冲突：</strong>红线相连的皇后落在了同行、同列或同一斜线上，无法共存。</span>`;
+          } else if (queens.length === 4) {
+            statusEl.textContent = "当前：4 枚皇后 · 全部安全";
+            readoutEl.className = "detail-readout";
+            readoutEl.innerHTML = `<i data-lucide="check-circle-2"></i><span><strong>达成 4 皇后解：</strong>4 枚皇后的横、竖与两条斜线彼此完全错开。</span>`;
+          } else if (queens.length > 0 && safeCount === 0) {
+            statusEl.textContent = `当前：${queens.length} 枚皇后 · 棋盘已无安全空位`;
+            readoutEl.className = "detail-readout warn";
+            readoutEl.innerHTML = `<i data-lucide="info"></i><span><strong>提前死锁：</strong>第 3 行被彻底封死，只摆下 ${queens.length} 枚皇后就再无落脚处。</span>`;
+          } else {
+            statusEl.textContent = `当前：${queens.length} 枚皇后 · 还有 ${safeCount} 个安全空位`;
+            readoutEl.className = "detail-readout";
+            readoutEl.innerHTML = `<i data-lucide="info"></i><span>点击棋盘任意格子放置或移走皇后，带青色空心圈的格子表示当前安全落点。</span>`;
+          }
+          if (window.lucide) lucide.createIcons();
+        }
+
+        btnDeadlock.addEventListener("click", () => {
+          setPresetButtons(btnDeadlock);
+          queens = [{ r: 0, c: 0 }, { r: 1, c: 2 }, { r: 3, c: 1 }];
+          renderBoard();
+        });
+        btnSolve.addEventListener("click", () => {
+          setPresetButtons(btnSolve);
+          queens = [{ r: 0, c: 1 }, { r: 1, c: 3 }, { r: 2, c: 0 }, { r: 3, c: 2 }];
+          renderBoard();
+        });
+        btnClear.addEventListener("click", () => {
+          setPresetButtons(btnClear);
+          queens = [];
+          renderBoard();
+        });
+
+        renderBoard();
+      })();
+
+      /* =========================================================
+       * FIGURE 2: Sparse Compression & Graph Representation Scale
+       * ========================================================= */
+      (function initCompressFigure() {
+        const svg = document.getElementById("svg-compress");
+        const statusEl = document.getElementById("compress-status");
+        const readoutEl = document.getElementById("compress-readout");
+        const btnCompress = document.getElementById("btn-mode-compress");
+        const btnGraph = document.getElementById("btn-mode-graph");
+
+        let mode = "compress";
+        let activeRow = 1; // default highlight row index 1 (second row -> col 4)
+        let activeSide = "matrix"; // for graph mode
+
+        const solution = [2, 4, 1, 3]; // 1-based cols for rows 0..3
+        const rowColors = ["var(--accent-teal)", "var(--accent-indigo)", "var(--accent-amber)", "#0284c7"];
+
+        function renderCompressMode() {
+          svg.innerHTML = "";
+          const mx = 68, my = 46, gap = 46;
+
+          svg.appendChild(el("text", { x: mx + 69, y: 26, "text-anchor": "middle", "font-size": 13, class: "svg-label-light" }, "4×4 稀疏矩阵（12 个 0，4 个 1）"));
+
+          // 4x4 sparse dots
+          const qCoords = [];
+          for (let r = 0; r < 4; r++) {
+            svg.appendChild(el("text", {
+              x: mx - 24, y: my + r * gap + 5,
+              "text-anchor": "end", "font-size": 13, class: "svg-label-light"
+            }, `r=${r}`));
+
+            for (let c = 0; c < 4; c++) {
+              const cx = mx + c * gap;
+              const cy = my + r * gap;
+              const isQ = solution[r] === c + 1;
+              if (isQ) {
+                qCoords.push({ r, c, cx, cy });
+              } else {
+                svg.appendChild(el("circle", {
+                  cx, cy, r: 9,
+                  fill: "var(--bg-subtle)",
+                  stroke: "var(--line-grid)",
+                  "stroke-width": 1,
+                  "stroke-dasharray": "2 2"
+                }));
+                svg.appendChild(el("text", {
+                  x: cx, y: cy + 4, "text-anchor": "middle", "font-size": 12, class: "svg-label-light"
+                }, "0"));
+              }
+            }
+          }
+
+          // 1D Array target on right
+          const ax = 490, ay = 46, aw = 58, ah = 36;
+          svg.appendChild(el("text", { x: ax + 28, y: 26, "text-anchor": "middle", "font-size": 13, class: "svg-label-light" }, "一维排列 X[row] = col"));
+
+          // Flow curves from sparse matrix queens to 1D slots
+          qCoords.forEach(({ r, cx, cy }) => {
+            const tx = ax;
+            const ty = ay + r * gap;
+            const isActive = activeRow === r;
+            const color = rowColors[r];
+            const pathD = `M ${cx + 16} ${cy} C ${cx + 120} ${cy}, ${tx - 120} ${ty}, ${tx - 8} ${ty}`;
+
+            const flow = el("path", {
+              d: pathD,
+              fill: "none",
+              stroke: color,
+              "stroke-width": isActive ? 3 : 1.6,
+              opacity: isActive ? 0.95 : 0.35,
+              class: "clickable-el"
+            });
+            flow.addEventListener("click", () => { activeRow = r; renderCompressMode(); });
+            svg.appendChild(flow);
+
+            // Queen circle on matrix
+            const qG = el("g", { class: "clickable-el" });
+            qG.appendChild(el("circle", {
+              cx, cy, r: isActive ? 16 : 13.5,
+              fill: color, opacity: isActive ? 1 : 0.72
+            }));
+            qG.appendChild(el("text", {
+              x: cx, y: cy + 4, "text-anchor": "middle", "font-size": 13,
+              fill: "#ffffff", "font-weight": 600
+            }, "1"));
+            qG.addEventListener("click", () => { activeRow = r; renderCompressMode(); });
+            svg.appendChild(qG);
+          });
+
+          // Draw 1D array slots
+          for (let r = 0; r < 4; r++) {
+            const sx = ax;
+            const sy = ay + r * gap - ah / 2;
+            const isActive = activeRow === r;
+            const color = rowColors[r];
+
+            const slotG = el("g", { class: "clickable-el" });
+            slotG.appendChild(el("rect", {
+              x: sx, y: sy, width: aw, height: ah, rx: 9,
+              fill: isActive ? color : "var(--bg-subtle)",
+              opacity: isActive ? 0.18 : 1,
+              stroke: isActive ? color : "var(--line-grid)",
+              "stroke-width": isActive ? 1.8 : 1
+            }));
+            slotG.appendChild(el("text", {
+              x: sx + aw / 2, y: sy + 23,
+              "text-anchor": "middle", "font-size": 15,
+              class: isActive ? "svg-label-bold" : "svg-label-reg"
+            }, String(solution[r])));
+
+            slotG.appendChild(el("text", {
+              x: sx + aw + 14, y: sy + 23,
+              "font-size": 13, class: "svg-label-light"
+            }, `第 ${r + 1} 行 → 列 ${solution[r]}`));
+
+            slotG.addEventListener("click", () => { activeRow = r; renderCompressMode(); });
+            svg.appendChild(slotG);
+          }
+
+          // Bottom compression bar comparison
+          const compY = 248;
+          svg.appendChild(el("text", { x: mx - 14, y: compY + 12, "font-size": 13, class: "svg-label-light" }, "空间占用对比"));
+          svg.appendChild(el("rect", { x: mx + 82, y: compY, width: 224, height: 14, rx: 7, fill: "var(--bg-subtle)" }));
+          svg.appendChild(el("text", { x: mx + 314, y: compY + 12, "font-size": 13, class: "svg-label-light" }, "矩阵 16 格 (N²)"));
+
+          svg.appendChild(el("rect", { x: mx + 82, y: compY + 22, width: 56, height: 14, rx: 7, fill: "var(--accent-teal)" }));
+          svg.appendChild(el("text", { x: mx + 148, y: compY + 34, "font-size": 13, class: "svg-label-reg" }, "排列 4 格 (N) · 8 皇后从 64 缩至 8"));
+
+          statusEl.textContent = `高亮映射：X[${activeRow}] = ${solution[activeRow]}`;
+          readoutEl.innerHTML = `<i data-lucide="info"></i><span><strong>第 ${activeRow + 1} 行皇后落在第 ${solution[activeRow]} 列：</strong>下标隐含了行号，数组只需存列号；1 到 4 各出现一次且不重复，天然构成全排列。</span>`;
+          if (window.lucide) lucide.createIcons();
+        }
+
+        function renderGraphMode() {
+          svg.innerHTML = "";
+          // Left: 3-node directed graph (A->B, A->C, B->C)
+          const gx = 108, gy = 140;
+          svg.appendChild(el("text", { x: gx, y: 28, "text-anchor": "middle", "font-size": 13, class: "svg-label-light" }, "3 节点有向图（握手连接）"));
+
+          const nodes = {
+            A: { x: gx - 48, y: gy - 42 },
+            B: { x: gx + 48, y: gy - 42 },
+            C: { x: gx, y: gy + 44 }
+          };
+          const edges = [
+            ["A", "B"],
+            ["B", "C"],
+            ["A", "C"]
+          ];
+
+          const defs = el("defs");
+          const marker = el("marker", { id: "g-arrow", viewBox: "0 0 10 10", refX: 8, refY: 5, markerWidth: 6, markerHeight: 6, orient: "auto-start-reverse" });
+          marker.appendChild(el("path", { d: "M 0 1 L 10 5 L 0 9 z", fill: "var(--accent-indigo)" }));
+          defs.appendChild(marker);
+          svg.appendChild(defs);
+
+          edges.forEach(([u, v]) => {
+            const p1 = nodes[u], p2 = nodes[v];
+            const dx = p2.x - p1.x, dy = p2.y - p1.y;
+            const len = Math.hypot(dx, dy);
+            const sx = p1.x + (dx / len) * 20;
+            const sy = p1.y + (dy / len) * 20;
+            const ex = p2.x - (dx / len) * 22;
+            const ey = p2.y - (dy / len) * 22;
+            svg.appendChild(el("line", {
+              x1: sx, y1: sy, x2: ex, y2: ey,
+              stroke: "var(--accent-indigo)", "stroke-width": 1.8, "marker-end": "url(#g-arrow)"
+            }));
+          });
+
+          Object.entries(nodes).forEach(([name, p]) => {
+            svg.appendChild(el("circle", { cx: p.x, cy: p.y, r: 17, fill: "var(--accent-indigo-soft)", stroke: "var(--accent-indigo)", "stroke-width": 1.6 }));
+            svg.appendChild(el("text", { x: p.x, y: p.y + 5, "text-anchor": "middle", "font-size": 14, class: "svg-label-bold" }, name));
+          });
+
+          // Right: Physical balance scale comparing Matrix vs Adjacency List
+          const pivotX = 465, pivotY = 175;
+          const tilt = activeSide === "matrix" ? -7 : 7;
+
+          // Fulcrum stand
+          svg.appendChild(el("line", { x1: pivotX, y1: pivotY, x2: pivotX, y2: 266, stroke: "var(--line-grid)", "stroke-width": 2.4 }));
+          svg.appendChild(el("line", { x1: pivotX - 42, y1: 266, x2: pivotX + 42, y2: 266, stroke: "var(--line-grid)", "stroke-width": 2.4, "stroke-linecap": "round" }));
+
+          // Tilting beam
+          const beamG = el("g", { transform: `rotate(${tilt} ${pivotX} ${pivotY})` });
+          beamG.appendChild(el("line", {
+            x1: pivotX - 150, y1: pivotY, x2: pivotX + 150, y2: pivotY,
+            stroke: "var(--text-muted)", "stroke-width": 2.5, "stroke-linecap": "round"
+          }));
+          beamG.appendChild(el("circle", { cx: pivotX, cy: pivotY, r: 5, fill: "var(--text-strong)" }));
+
+          // Left Pan: Adjacency Matrix 3x3
+          const lPan = el("g", { class: "clickable-el" });
+          const lx = pivotX - 150, ly = pivotY - 88;
+          lPan.appendChild(el("line", { x1: lx, y1: pivotY, x2: lx, y2: ly + 66, stroke: "var(--line-grid)", "stroke-width": 1.4 }));
+          const mData = [[0,1,1],[0,0,1],[0,0,0]];
+          for (let r = 0; r < 3; r++) {
+            for (let c = 0; c < 3; c++) {
+              const val = mData[r][c];
+              lPan.appendChild(el("rect", {
+                x: lx - 33 + c * 22, y: ly + r * 22, width: 20, height: 20, rx: 4,
+                fill: val ? "var(--accent-amber-soft)" : "var(--bg-subtle)",
+                stroke: activeSide === "matrix" ? "var(--accent-amber)" : "var(--line-grid)",
+                "stroke-width": activeSide === "matrix" ? 1.4 : 1
+              }));
+              lPan.appendChild(el("text", {
+                x: lx - 23 + c * 22, y: ly + r * 22 + 14,
+                "text-anchor": "middle", "font-size": 12,
+                class: val ? "svg-label-bold" : "svg-label-light"
+              }, String(val)));
+            }
+          }
+          lPan.appendChild(el("text", { x: lx, y: ly - 12, "text-anchor": "middle", "font-size": 13, class: "svg-label-bold" }, "邻接矩阵"));
+          lPan.appendChild(el("text", { x: lx, y: pivotY + 24, "text-anchor": "middle", "font-size": 13, class: "svg-label-light" }, "查边 O(1) · 空间 O(V²)"));
+          lPan.addEventListener("click", () => { activeSide = "matrix"; renderGraphMode(); });
+          beamG.appendChild(lPan);
+
+          // Right Pan: Adjacency List
+          const rPan = el("g", { class: "clickable-el" });
+          const rx = pivotX + 150, ry = pivotY - 88;
+          rPan.appendChild(el("line", { x1: rx, y1: pivotY, x2: rx, y2: ry + 66, stroke: "var(--line-grid)", "stroke-width": 1.4 }));
+          const chains = [
+            ["A", "B", "C"],
+            ["B", "C"],
+            ["C"]
+          ];
+          chains.forEach((row, rIdx) => {
+            const cy = ry + rIdx * 23 + 10;
+            row.forEach((lbl, cIdx) => {
+              const cx = rx - 40 + cIdx * 34;
+              if (cIdx > 0) {
+                rPan.appendChild(el("line", { x1: cx - 16, y1: cy, x2: cx - 10, y2: cy, stroke: "var(--accent-teal)", "stroke-width": 1.5 }));
+              }
+              rPan.appendChild(el("rect", {
+                x: cx - 10, y: cy - 9, width: 20, height: 18, rx: 4,
+                fill: cIdx === 0 ? "var(--bg-subtle)" : "var(--accent-teal-soft)",
+                stroke: activeSide === "list" ? "var(--accent-teal)" : "var(--line-grid)",
+                "stroke-width": activeSide === "list" ? 1.4 : 1
+              }));
+              rPan.appendChild(el("text", {
+                x: cx, y: cy + 4, "text-anchor": "middle", "font-size": 12, class: "svg-label-reg"
+              }, lbl));
+            });
+          });
+          rPan.appendChild(el("text", { x: rx, y: ry - 12, "text-anchor": "middle", "font-size": 13, class: "svg-label-bold" }, "邻接链表"));
+          rPan.appendChild(el("text", { x: rx, y: pivotY + 24, "text-anchor": "middle", "font-size": 13, class: "svg-label-light" }, "查边 O(V) · 只存握手边"));
+          rPan.addEventListener("click", () => { activeSide = "list"; renderGraphMode(); });
+          beamG.appendChild(rPan);
+
+          svg.appendChild(beamG);
+
+          statusEl.textContent = activeSide === "matrix" ? "已选：邻接矩阵（查询极快但占平方空间）" : "已选：邻接链表（省去未连接的 0）";
+          readoutEl.innerHTML = activeSide === "matrix"
+            ? `<i data-lucide="scale"></i><span><strong>邻接矩阵：</strong>直接用下标取 [A][C]，判断两点是否相连只需 O(1)；代价是为所有“没握过手”的 0 也付出了 O(V²) 空间。</span>`
+            : `<i data-lucide="scale"></i><span><strong>邻接链表：</strong>只记录实际发生的连接，空间效率更高；但要确认 A 是否连着 C，最坏需要遍历整条链，耗时 O(V)。</span>`;
+          if (window.lucide) lucide.createIcons();
+        }
+
+        function render() {
+          if (mode === "compress") renderCompressMode();
+          else renderGraphMode();
+        }
+
+        btnCompress.addEventListener("click", () => {
+          mode = "compress";
+          btnCompress.classList.add("active");
+          btnGraph.classList.remove("active");
+          render();
+        });
+        btnGraph.addEventListener("click", () => {
+          mode = "graph";
+          btnGraph.classList.add("active");
+          btnCompress.classList.remove("active");
+          render();
+        });
+
+        render();
+      })();
+
+      /* =========================================================
+       * FIGURE 3: Diagonal Geometry & Algebraic Invariants
+       * ========================================================= */
+      (function initDiagonalFigure() {
+        const svg = document.getElementById("svg-diag");
+        const statusEl = document.getElementById("diag-status");
+        const readoutEl = document.getElementById("diag-readout");
+        const btnBoth = document.getElementById("btn-diag-both");
+        const btnMain = document.getElementById("btn-diag-main");
+        const btnAnti = document.getElementById("btn-diag-anti");
+
+        let selR = 2, selC = 3; // 1-based (row 2, col 3)
+        let diagFilter = "both"; // 'both' | 'main' | 'anti'
+
+        const bx = 98, by = 48, cell = 58;
+
+        function setFilterBtn(btn) {
+          [btnBoth, btnMain, btnAnti].forEach(b => b.classList.remove("active"));
+          btn.classList.add("active");
+        }
+
+        function renderDiag() {
+          svg.innerHTML = "";
+          const diff = selR - selC;
+          const sum = selR + selC;
+
+          // Axis headers (1-based i and X[i])
+          svg.appendChild(el("text", { x: bx + cell * 2, y: 18, "text-anchor": "middle", "font-size": 13, class: "svg-label-light" }, "列 X[i]"));
+          svg.appendChild(el("text", { x: 34, y: by + cell * 2 + 4, "text-anchor": "middle", "font-size": 13, class: "svg-label-light" }, "行 i"));
+          for (let k = 1; k <= 4; k++) {
+            svg.appendChild(el("text", {
+              x: bx + (k - 1) * cell + cell / 2, y: by - 10,
+              "text-anchor": "middle", "font-size": 13, class: "svg-label-light"
+            }, String(k)));
+            svg.appendChild(el("text", {
+              x: bx - 18, y: by + (k - 1) * cell + cell / 2 + 5,
+              "text-anchor": "middle", "font-size": 13, class: "svg-label-light"
+            }, String(k)));
+          }
+
+          // Background grid
+          for (let r = 1; r <= 4; r++) {
+            for (let c = 1; c <= 4; c++) {
+              const x = bx + (c - 1) * cell;
+              const y = by + (r - 1) * cell;
+              const onMain = (r - c) === diff && (diagFilter === "both" || diagFilter === "main");
+              const onAnti = (r + c) === sum && (diagFilter === "both" || diagFilter === "anti");
+              const isSel = r === selR && c === selC;
+
+              let fill = ((r + c) % 2 === 1) ? "var(--board-dark)" : "var(--board-light)";
+              if (onMain && !onAnti) fill = "var(--accent-indigo-soft)";
+              if (onAnti && !onMain) fill = "var(--accent-amber-soft)";
+              if (isSel) fill = "var(--accent-teal-soft)";
+
+              const cellG = el("g", { class: "board-cell" });
+              cellG.appendChild(el("rect", {
+                x, y, width: cell, height: cell,
+                fill, stroke: "var(--line-grid)", "stroke-width": 0.9
+              }));
+
+              // Coordinate or invariant tag inside cell
+              if (isSel) {
+                cellG.appendChild(el("circle", { cx: x + cell / 2, cy: y + cell / 2, r: 17, fill: "var(--accent-teal)" }));
+                cellG.appendChild(el("text", {
+                  x: x + cell / 2, y: y + cell / 2 + 4,
+                  "text-anchor": "middle", "font-size": 13, fill: "#ffffff", "font-weight": 600
+                }, `${r},${c}`));
+              } else if (onMain) {
+                cellG.appendChild(el("text", {
+                  x: x + cell / 2, y: y + cell / 2 + 4,
+                  "text-anchor": "middle", "font-size": 13,
+                  fill: "var(--accent-indigo)", "font-weight": 600
+                }, `差=${diff}`));
+              } else if (onAnti) {
+                cellG.appendChild(el("text", {
+                  x: x + cell / 2, y: y + cell / 2 + 4,
+                  "text-anchor": "middle", "font-size": 13,
+                  fill: "var(--accent-amber)", "font-weight": 600
+                }, `和=${sum}`));
+              } else {
+                cellG.appendChild(el("text", {
+                  x: x + cell / 2, y: y + cell / 2 + 4,
+                  "text-anchor": "middle", "font-size": 12, class: "svg-label-light"
+                }, `${r},${c}`));
+              }
+
+              cellG.addEventListener("click", () => {
+                selR = r; selC = c;
+                renderDiag();
+              });
+              svg.appendChild(cellG);
+            }
+          }
+
+          // Diagonal light beams across cells
+          const cxSel = bx + (selC - 0.5) * cell;
+          const cySel = by + (selR - 0.5) * cell;
+
+          if (diagFilter === "both" || diagFilter === "main") {
+            const mainPts = [];
+            for (let r = 1; r <= 4; r++) {
+              const c = r - diff;
+              if (c >= 1 && c <= 4) mainPts.push([bx + (c - 0.5) * cell, by + (r - 0.5) * cell]);
+            }
+            if (mainPts.length >= 2) {
+              const pA = mainPts[0], pB = mainPts[mainPts.length - 1];
+              svg.appendChild(el("line", {
+                x1: pA[0] - 18, y1: pA[1] - 18, x2: pB[0] + 18, y2: pB[1] + 18,
+                stroke: "var(--accent-indigo)", "stroke-width": 10, "stroke-linecap": "round", opacity: 0.16,
+                style: "pointer-events:none"
+              }));
+            }
+          }
+
+          if (diagFilter === "both" || diagFilter === "anti") {
+            const antiPts = [];
+            for (let r = 1; r <= 4; r++) {
+              const c = sum - r;
+              if (c >= 1 && c <= 4) antiPts.push([bx + (c - 0.5) * cell, by + (r - 0.5) * cell]);
+            }
+            if (antiPts.length >= 2) {
+              const pA = antiPts[0], pB = antiPts[antiPts.length - 1];
+              svg.appendChild(el("line", {
+                x1: pA[0] + 18, y1: pA[1] - 18, x2: pB[0] - 18, y2: pB[1] + 18,
+                stroke: "var(--accent-amber)", "stroke-width": 10, "stroke-linecap": "round", opacity: 0.18,
+                style: "pointer-events:none"
+              }));
+            }
+          }
+
+          // Right side: Three geometric condition pills (Col, Main Diag, Anti Diag)
+          const rx = 380;
+          svg.appendChild(el("text", { x: rx, y: 48, "font-size": 13, class: "svg-label-light" }, `当前选中坐标 (i=${selR}, X[i]=${selC})`));
+
+          // Pill 1: Same Column
+          svg.appendChild(el("rect", { x: rx, y: 66, width: 290, height: 52, rx: 10, fill: "var(--bg-subtle)" }));
+          svg.appendChild(el("circle", { cx: rx + 22, cy: 92, r: 6, fill: "var(--accent-teal)" }));
+          svg.appendChild(el("text", { x: rx + 40, y: 88, "font-size": 14, class: "svg-label-bold" }, `同列判定：X[j] == ${selC}`));
+          svg.appendChild(el("text", { x: rx + 40, y: 108, "font-size": 13, class: "svg-label-light" }, `列号相等即落在同一竖线`));
+
+          // Pill 2: Main Diagonal
+          svg.appendChild(el("rect", { x: rx, y: 132, width: 290, height: 60, rx: 10, fill: "var(--accent-indigo-soft)" }));
+          svg.appendChild(el("line", { x1: rx + 15, y1: 154, x2: rx + 29, y2: 168, stroke: "var(--accent-indigo)", "stroke-width": 2.4, "stroke-linecap": "round" }));
+          svg.appendChild(el("text", { x: rx + 40, y: 156, "font-size": 14, fill: "var(--accent-indigo)", "font-weight": 600 }, `主对角线：i − X[i] == j − X[j]`));
+          svg.appendChild(el("text", { x: rx + 40, y: 177, "font-size": 13, class: "svg-label-reg" }, `行差 = 列差  →  ${selR} − ${selC} = ${diff}`));
+
+          // Pill 3: Anti Diagonal
+          svg.appendChild(el("rect", { x: rx, y: 206, width: 290, height: 60, rx: 10, fill: "var(--accent-amber-soft)" }));
+          svg.appendChild(el("line", { x1: rx + 29, y1: 228, x2: rx + 15, y2: 242, stroke: "var(--accent-amber)", "stroke-width": 2.4, "stroke-linecap": "round" }));
+          svg.appendChild(el("text", { x: rx + 40, y: 230, "font-size": 14, fill: "var(--accent-amber)", "font-weight": 600 }, `副对角线：i + X[i] == j + X[j]`));
+          svg.appendChild(el("text", { x: rx + 40, y: 251, "font-size": 13, class: "svg-label-reg" }, `行列之和恒等  →  ${selR} + ${selC} = ${sum}`));
+
+          statusEl.textContent = `已选中：第 ${selR} 行 · 第 ${selC} 列`;
+          readoutEl.innerHTML = `<i data-lucide="info"></i><span>以 (${selR}, ${selC}) 为例：凡满足 <strong>i − X[i] = ${diff}</strong> 的格子全在紫色斜带上，满足 <strong>i + X[i] = ${sum}</strong> 的全在琥珀色斜带上。</span>`;
+          if (window.lucide) lucide.createIcons();
+        }
+
+        btnBoth.addEventListener("click", () => { diagFilter = "both"; setFilterBtn(btnBoth); renderDiag(); });
+        btnMain.addEventListener("click", () => { diagFilter = "main"; setFilterBtn(btnMain); renderDiag(); });
+        btnAnti.addEventListener("click", () => { diagFilter = "anti"; setFilterBtn(btnAnti); renderDiag(); });
+
+        renderDiag();
+      })();
+
+      /* =========================================================
+       * FIGURE 4: Permutation Tree Pruning & Backtracking Animation
+       * ========================================================= */
+      (function initTreeFigure() {
+        const svg = document.getElementById("svg-tree");
+        const stepCounter = document.getElementById("tree-step-counter");
+        const readoutEl = document.getElementById("tree-readout");
+        const btnPlay = document.getElementById("btn-tree-play");
+        const btnPrev = document.getElementById("btn-tree-prev");
+        const btnNext = document.getElementById("btn-tree-next");
+        const btnReset = document.getElementById("btn-tree-reset");
+
+        // Tree nodes mapped faithfully to lecture trace for N=4
+        const nodes = {
+          root: { id: "root", x: 300, y: 34, label: "起点", parent: null, state: [], status: "root" },
+          // Level 1 (Row 1)
+          n1:   { id: "n1",   x: 165, y: 112, label: "1", parent: "root", state: [1], status: "branch" },
+          n2:   { id: "n2",   x: 410, y: 112, label: "2", parent: "root", state: [2], status: "branch" },
+          // Level 2 under 1
+          n12:  { id: "n12",  x: 68,  y: 196, label: "2", parent: "n1", state: [1, 2], status: "pruned" },
+          n13:  { id: "n13",  x: 165, y: 196, label: "3", parent: "n1", state: [1, 3], status: "branch" },
+          n14:  { id: "n14",  x: 262, y: 196, label: "4", parent: "n1", state: [1, 4], status: "branch" },
+          // Level 3 under 1,3
+          n132: { id: "n132", x: 122, y: 284, label: "2", parent: "n13", state: [1, 3, 2], status: "pruned" },
+          n134: { id: "n134", x: 196, y: 284, label: "4", parent: "n13", state: [1, 3, 4], status: "pruned" },
+          // Level 3 under 1,4
+          n142: { id: "n142", x: 262, y: 284, label: "2", parent: "n14", state: [1, 4, 2], status: "branch" },
+          // Level 4 under 1,4,2
+          n1423:{ id: "n1423",x: 262, y: 366, label: "3", parent: "n142", state: [1, 4, 2, 3], status: "pruned" },
+          // Level 2 under 2
+          n21:  { id: "n21",  x: 342, y: 196, label: "1", parent: "n2", state: [2, 1], status: "pruned" },
+          n23:  { id: "n23",  x: 410, y: 196, label: "3", parent: "n2", state: [2, 3], status: "pruned" },
+          n24:  { id: "n24",  x: 486, y: 196, label: "4", parent: "n2", state: [2, 4], status: "branch" },
+          // Level 3 under 2,4
+          n241: { id: "n241", x: 486, y: 284, label: "1", parent: "n24", state: [2, 4, 1], status: "branch" },
+          // Level 4 under 2,4,1
+          n2413:{ id: "n2413",x: 486, y: 366, label: "3", parent: "n241", state: [2, 4, 1, 3], status: "goal" }
+        };
+
+        // Step-by-step DFS + Pruning + Backtrack trace
+        const steps = [
+          { cur: "root",  visited: ["root"], pruned: [], backtrack: null, msg: "<strong>起点：</strong>准备在 4×4 棋盘按行深度搜索，第 1 行可选列为 {1, 2, 3, 4}。" },
+          { cur: "n1",    visited: ["root","n1"], pruned: [], backtrack: null, msg: "<strong>第 1 行试列 1：</strong>放置第 1 枚皇后在 (1, 1)，合法，继续向下进入第 2 行。" },
+          { cur: "n12",   visited: ["root","n1","n12"], pruned: ["n12"], backtrack: null, msg: "<strong>剪枝落叶 [1, 2]：</strong>(2, 2) 与 (1, 1) 主对角线冲突！后续 [1, 2, 3, 4] 等排列整片剪掉。" },
+          { cur: "n13",   visited: ["root","n1","n12","n13"], pruned: ["n12"], backtrack: null, msg: "<strong>第 2 行试列 3：</strong>(2, 3) 与 (1, 1) 不冲突，继续进入第 3 行。" },
+          { cur: "n132",  visited: ["root","n1","n12","n13","n132"], pruned: ["n12","n132"], backtrack: null, msg: "<strong>剪枝 [1, 3, 2]：</strong>第 3 行放列 2，在副对角线撞上 (2, 3)，剪枝。" },
+          { cur: "n134",  visited: ["root","n1","n12","n13","n132","n134"], pruned: ["n12","n132","n134"], backtrack: null, msg: "<strong>剪枝 [1, 3, 4]：</strong>第 3 行放列 4，在主对角线撞上 (2, 3)，也行不通。" },
+          { cur: "n1",    visited: ["root","n1","n12","n13","n132","n134"], pruned: ["n12","n132","n134"], backtrack: ["n13","n1"], msg: "<strong>首次回溯：</strong>[1, 3] 下已无路可走，撤回第 2 行的列 3，退回节点 [1] 改试列 4。" },
+          { cur: "n14",   visited: ["root","n1","n12","n13","n132","n134","n14"], pruned: ["n12","n132","n134"], backtrack: null, msg: "<strong>第 2 行试列 4：</strong>(2, 4) 与 (1, 1) 合法，向下试探第 3 行。" },
+          { cur: "n142",  visited: ["root","n1","n12","n13","n132","n134","n14","n142"], pruned: ["n12","n132","n134"], backtrack: null, msg: "<strong>第 3 行试列 2：</strong>(3, 2) 与前两枚均安全，只剩第 4 行列 3 待验。" },
+          { cur: "n1423", visited: ["root","n1","n12","n13","n132","n134","n14","n142","n1423"], pruned: ["n12","n132","n134","n1423"], backtrack: null, msg: "<strong>剪枝 [1, 4, 2, 3]：</strong>(4, 3) 与 (3, 2) 对角线冲突！节点 1 下全军覆没。" },
+          { cur: "root",  visited: ["root","n1","n12","n13","n132","n134","n14","n142","n1423"], pruned: ["n12","n132","n134","n1423"], backtrack: ["n1","root"], msg: "<strong>向上回溯到根节点：</strong>以列 1 开头的子树彻底无解，撤回 (1, 1)，第 1 行改试列 2。" },
+          { cur: "n2",    visited: ["root","n1","n12","n13","n132","n134","n14","n142","n1423","n2"], pruned: ["n12","n132","n134","n1423"], backtrack: null, msg: "<strong>第 1 行试列 2：</strong>(1, 2) 落子；随后第 2 行的列 1、列 3 均与 (1, 2) 斜线冲突被剪枝。" },
+          { cur: "n24",   visited: ["root","n1","n12","n13","n132","n134","n14","n142","n1423","n2","n21","n23","n24"], pruned: ["n12","n132","n134","n1423","n21","n23"], backtrack: null, msg: "<strong>第 2 行试列 4：</strong>[2, 4] 安全！第 3 行放列 1（唯一不冲突列）也安全。" },
+          { cur: "n2413", visited: ["root","n1","n12","n13","n132","n134","n14","n142","n1423","n2","n21","n23","n24","n241","n2413"], pruned: ["n12","n132","n134","n1423","n21","n23"], backtrack: null, msg: "<strong>命中正解 [2, 4, 1, 3]：</strong>4 枚皇后互不冲突！相比穷举 24 个全排列，剪枝省去了大量无效叶节点。" }
+        ];
+
+        let curIdx = 0;
+        let timer = null;
+
+        function getAncestors(nodeId) {
+          const set = new Set();
+          let p = nodeId;
+          while (p) {
+            set.add(p);
+            p = nodes[p].parent;
+          }
+          return set;
+        }
+
+        function drawMiniBoard(state, isConflict, isGoal) {
+          const mx = 576, my = 56, cs = 34;
+          const g = el("g");
+          g.appendChild(el("text", { x: mx + cs * 2, y: my - 14, "text-anchor": "middle", "font-size": 13, class: "svg-label-light" }, "实时棋盘状态"));
+
+          for (let r = 0; r < 4; r++) {
+            for (let c = 0; c < 4; c++) {
+              const x = mx + c * cs, y = my + r * cs;
+              g.appendChild(el("rect", {
+                x, y, width: cs, height: cs,
+                fill: (r + c) % 2 === 1 ? "var(--board-dark)" : "var(--board-light)",
+                stroke: "var(--line-grid)", "stroke-width": 0.8
+              }));
+            }
+          }
+
+          // Place queens according to state (1-based col)
+          state.forEach((col1, r) => {
+            const c = col1 - 1;
+            const cx = mx + c * cs + cs / 2;
+            const cy = my + r * cs + cs / 2;
+            const last = r === state.length - 1;
+            const color = (last && isConflict) ? "var(--accent-red)" : (isGoal ? "var(--accent-teal)" : "var(--accent-indigo)");
+
+            g.appendChild(el("circle", { cx, cy, r: 12, fill: color, opacity: 0.2 }));
+            g.appendChild(el("path", { d: crownPath(cx, cy, 0.55), fill: color }));
+          });
+
+          // If conflict at last placed queen, draw red clash line with conflicting earlier queen
+          if (isConflict && state.length >= 2) {
+            const r2 = state.length - 1, c2 = state[r2] - 1;
+            for (let r1 = 0; r1 < r2; r1++) {
+              const c1 = state[r1] - 1;
+              if (c1 === c2 || Math.abs(r1 - r2) === Math.abs(c1 - c2)) {
+                g.appendChild(el("line", {
+                  x1: mx + c1 * cs + cs / 2, y1: my + r1 * cs + cs / 2,
+                  x2: mx + c2 * cs + cs / 2, y2: my + r2 * cs + cs / 2,
+                  stroke: "var(--accent-red)", "stroke-width": 2.2, class: "conflict-beam"
+                }));
+              }
+            }
+          }
+
+          g.appendChild(el("rect", {
+            x: mx, y: my, width: cs * 4, height: cs * 4, rx: 6,
+            fill: "none", stroke: "var(--line-grid)", "stroke-width": 1.2
+          }));
+
+          // State array readout under mini board
+          const labelStr = state.length ? `[ ${state.join(", ")} ]` : "[ 空 ]";
+          g.appendChild(el("text", {
+            x: mx + cs * 2, y: my + cs * 4 + 24,
+            "text-anchor": "middle", "font-size": 14,
+            fill: isConflict ? "var(--accent-red)" : (isGoal ? "var(--accent-teal)" : "var(--text-strong)"),
+            "font-weight": 600
+          }, labelStr));
+
+          return g;
+        }
+
+        function renderTree() {
+          svg.innerHTML = "";
+          const st = steps[curIdx];
+          const visitedSet = new Set(st.visited);
+          const prunedSet = new Set(st.pruned);
+          const activePath = getAncestors(st.cur);
+          const curNode = nodes[st.cur];
+          const isCurConflict = curNode.status === "pruned";
+          const isCurGoal = curNode.status === "goal";
+
+          // Level labels on left margin
+          const lvlY = [34, 112, 196, 284, 366];
+          const lvlNames = ["根", "行1", "行2", "行3", "行4"];
+          lvlY.forEach((y, i) => {
+            svg.appendChild(el("text", { x: 24, y: y + 4, "font-size": 12, class: "svg-label-light" }, lvlNames[i]));
+          });
+
+          // Draw pruned sub-fan hints (faded ghost branches below pruned nodes)
+          Object.values(nodes).forEach(n => {
+            if (prunedSet.has(n.id) && n.state.length < 4) {
+              const fan = el("path", {
+                d: `M ${n.x} ${n.y + 14} L ${n.x - 18} ${n.y + 42} L ${n.x + 18} ${n.y + 42} Z`,
+                fill: "var(--accent-red)", opacity: 0.08
+              });
+              svg.appendChild(fan);
+              svg.appendChild(el("line", {
+                x1: n.x - 12, y1: n.y + 24, x2: n.x + 12, y2: n.y + 24,
+                stroke: "var(--accent-red)", "stroke-width": 1.6, "stroke-dasharray": "3 2", opacity: 0.65
+              }));
+            }
+          });
+
+          // Edges
+          Object.values(nodes).forEach(n => {
+            if (!n.parent) return;
+            const p = nodes[n.parent];
+            const isVis = visitedSet.has(n.id);
+            const onActive = activePath.has(n.id);
+            const isPruned = prunedSet.has(n.id);
+
+            let stroke = "var(--line-grid)";
+            let sw = 1.3;
+            let op = 0.55;
+            if (isVis) { stroke = "var(--text-faint)"; sw = 1.6; op = 0.7; }
+            if (onActive) {
+              stroke = isCurConflict && n.id === st.cur ? "var(--accent-red)" : (isCurGoal ? "var(--accent-teal)" : "var(--accent-indigo)");
+              sw = 2.6;
+              op = 1;
+            } else if (isPruned) {
+              stroke = "var(--accent-red)";
+              op = 0.4;
+            }
+
+            const midY = (p.y + n.y) / 2;
+            svg.appendChild(el("path", {
+              d: `M ${p.x} ${p.y} C ${p.x} ${midY}, ${n.x} ${midY}, ${n.x} ${n.y}`,
+              fill: "none", stroke, "stroke-width": sw, opacity: op
+            }));
+          });
+
+          // Backtrack curved dashed arrow if current step is a backtrack
+          if (st.backtrack) {
+            const [fromId, toId] = st.backtrack;
+            const fN = nodes[fromId], tN = nodes[toId];
+            const defs = el("defs");
+            const mk = el("marker", { id: "bt-arrow", viewBox: "0 0 10 10", refX: 7, refY: 5, markerWidth: 6, markerHeight: 6, orient: "auto" });
+            mk.appendChild(el("path", { d: "M 0 1 L 10 5 L 0 9 z", fill: "var(--accent-amber)" }));
+            defs.appendChild(mk);
+            svg.appendChild(defs);
+
+            svg.appendChild(el("path", {
+              d: `M ${fN.x + 18} ${fN.y - 6} Q ${(fN.x + tN.x) / 2 + 42} ${(fN.y + tN.y) / 2}, ${tN.x + 18} ${tN.y + 8}`,
+              fill: "none", stroke: "var(--accent-amber)", "stroke-width": 2.2,
+              "stroke-dasharray": "5 3", "marker-end": "url(#bt-arrow)"
+            }));
+          }
+
+          // Nodes
+          Object.values(nodes).forEach(n => {
+            const isVis = visitedSet.has(n.id);
+            const onActive = activePath.has(n.id);
+            const isCur = n.id === st.cur;
+            const isPruned = prunedSet.has(n.id);
+
+            let fill = "var(--bg-surface)";
+            let stroke = "var(--line-grid)";
+            let textFill = "var(--text-muted)";
+
+            if (isVis) {
+              fill = "var(--bg-subtle)";
+              stroke = "var(--text-faint)";
+              textFill = "var(--text-main)";
+            }
+            if (onActive) {
+              fill = isCurGoal ? "var(--accent-teal)" : "var(--accent-indigo)";
+              stroke = fill;
+              textFill = "#ffffff";
+            }
+            if (isPruned) {
+              fill = "var(--accent-red-soft)";
+              stroke = "var(--accent-red)";
+              textFill = "var(--accent-red)";
+            }
+            if (isCur && isCurConflict) {
+              fill = "var(--accent-red)";
+              stroke = "var(--accent-red)";
+              textFill = "#ffffff";
+            }
+
+            const g = el("g", { class: "clickable-el" });
+            const r = n.id === "root" ? 18 : (isCur ? 17 : 14);
+            if (isCur) {
+              g.appendChild(el("circle", {
+                cx: n.x, cy: n.y, r: r + 5,
+                fill: "none",
+                stroke: isCurConflict ? "var(--accent-red)" : (isCurGoal ? "var(--accent-teal)" : "var(--accent-indigo)"),
+                "stroke-width": 1.6, opacity: 0.45
+              }));
+            }
+            g.appendChild(el("circle", { cx: n.x, cy: n.y, r, fill, stroke, "stroke-width": 1.6 }));
+            g.appendChild(el("text", {
+              x: n.x, y: n.y + 4.5, "text-anchor": "middle",
+              "font-size": n.id === "root" ? 12 : 13,
+              fill: textFill, "font-weight": isCur || isPruned ? 600 : 400
+            }, n.label));
+
+            // Falling leaf animation when pruned on current step!
+            if (isCur && isCurConflict) {
+              const leaf1 = el("path", {
+                d: `M ${n.x + 12} ${n.y + 4} Q ${n.x + 22} ${n.y - 2} ${n.x + 20} ${n.y + 10} Q ${n.x + 12} ${n.y + 12} ${n.x + 12} ${n.y + 4} Z`,
+                fill: "var(--accent-red)", class: "falling-leaf"
+              });
+              const leaf2 = el("path", {
+                d: `M ${n.x - 14} ${n.y + 6} Q ${n.x - 24} ${n.y + 2} ${n.x - 20} ${n.y + 14} Q ${n.x - 13} ${n.y + 14} ${n.x - 14} ${n.y + 6} Z`,
+                fill: "var(--accent-amber)", class: "falling-leaf", style: "animation-delay: 0.16s"
+              });
+              g.appendChild(leaf1);
+              g.appendChild(leaf2);
+            }
+
+            // Clicking any node jumps to the step where that node is visited
+            g.addEventListener("click", () => {
+              const targetStep = steps.findIndex(s => s.cur === n.id);
+              if (targetStep >= 0) {
+                stopPlay();
+                curIdx = targetStep;
+                renderTree();
+              }
+            });
+            svg.appendChild(g);
+          });
+
+          // Mini synchronized 4x4 board
+          svg.appendChild(drawMiniBoard(curNode.state, isCurConflict, isCurGoal));
+
+          // Update UI controls & text
+          stepCounter.textContent = `步骤 ${curIdx + 1} / ${steps.length}`;
+          btnPrev.disabled = curIdx === 0;
+          btnNext.disabled = curIdx === steps.length - 1;
+
+          readoutEl.className = isCurConflict ? "detail-readout warn" : "detail-readout";
+          const iconName = isCurConflict ? "scissors" : (st.backtrack ? "undo-2" : (isCurGoal ? "check-circle-2" : "git-branch"));
+          readoutEl.innerHTML = `<i data-lucide="${iconName}"></i><span>${st.msg}</span>`;
+          if (window.lucide) lucide.createIcons();
+        }
+
+        function stopPlay() {
+          if (timer) {
+            clearInterval(timer);
+            timer = null;
+          }
+          btnPlay.classList.remove("active");
+          btnPlay.innerHTML = `<i data-lucide="play"></i>自动推演`;
+          if (window.lucide) lucide.createIcons();
+        }
+
+        btnPlay.addEventListener("click", () => {
+          if (timer) {
+            stopPlay();
+            return;
+          }
+          if (curIdx === steps.length - 1) curIdx = 0;
+          btnPlay.classList.add("active");
+          btnPlay.innerHTML = `<i data-lucide="pause"></i>暂停推演`;
+          if (window.lucide) lucide.createIcons();
+          renderTree();
+          timer = setInterval(() => {
+            if (curIdx < steps.length - 1) {
+              curIdx++;
+              renderTree();
+            } else {
+              stopPlay();
+            }
+          }, 1500);
+        });
+
+        btnPrev.addEventListener("click", () => {
+          stopPlay();
+          if (curIdx > 0) { curIdx--; renderTree(); }
+        });
+        btnNext.addEventListener("click", () => {
+          stopPlay();
+          if (curIdx < steps.length - 1) { curIdx++; renderTree(); }
+        });
+        btnReset.addEventListener("click", () => {
+          stopPlay();
+          curIdx = 0;
+          renderTree();
+        });
+
+        renderTree();
+      })();
+
+      /* =========================================================
+       * SECTION 5: Highlight.js + Restored <select> Blanks Quiz
+       * ========================================================= */
+      (function initCodeQuiz() {
+        const codeEl = document.getElementById("backtrack-code");
+        const btnCheck = document.getElementById("btn-check-quiz");
+        const btnReset = document.getElementById("btn-reset-quiz");
+        const feedbackEl = document.getElementById("quiz-feedback");
+
+        // 1. Run Highlight.js on plain text placeholders first
+        if (window.hljs) {
+          hljs.highlightElement(codeEl);
+        }
+
+        // 2. Restore interactive <select> elements into the highlighted HTML
+        const blanks = [
+          {
+            token: "___B1___",
+            id: "blank-b1",
+            answer: "True",
+            options: [
+              { value: "", label: "选择返回..." },
+              { value: "True", label: "True" },
+              { value: "False", label: "False" }
+            ]
+          },
+          {
+            token: "___B2___",
+            id: "blank-b2",
+            answer: "True",
+            options: [
+              { value: "", label: "选择返回..." },
+              { value: "True", label: "True" },
+              { value: "False", label: "False" },
+              { value: "continue", label: "continue" }
+            ]
+          },
+          {
+            token: "___B3___",
+            id: "blank-b3",
+            answer: "remove_queen(row, col)",
+            options: [
+              { value: "", label: "选择回溯动作..." },
+              { value: "remove_queen(row, col)", label: "remove_queen(row, col)" },
+              { value: "place_queen(row, col)", label: "place_queen(row, col)" },
+              { value: "return False", label: "return False" }
+            ]
+          },
+          {
+            token: "___B4___",
+            id: "blank-b4",
+            answer: "False",
+            options: [
+              { value: "", label: "选择出口..." },
+              { value: "False", label: "False" },
+              { value: "True", label: "True" }
+            ]
+          }
+        ];
+
+        let html = codeEl.innerHTML;
+        blanks.forEach(b => {
+          const optsHtml = b.options.map(o => `<option value="${o.value}">${o.label}</option>`).join("");
+          const selectHtml = `<select class="code-blank" id="${b.id}" aria-label="代码填空 ${b.id}">${optsHtml}</select>`;
+          html = html.replace(b.token, selectHtml);
+        });
+        codeEl.innerHTML = html;
+
+        const selectEls = blanks.map(b => ({ ...b, el: document.getElementById(b.id) }));
+        selectEls.forEach(item => {
+          item.el.addEventListener("change", () => {
+            item.el.classList.remove("is-right", "is-wrong");
+          });
+        });
+
+        btnCheck.addEventListener("click", () => {
+          let rightCount = 0;
+          let emptyCount = 0;
+          selectEls.forEach(item => {
+            const val = item.el.value;
+            item.el.classList.remove("is-right", "is-wrong");
+            if (!val) {
+              emptyCount++;
+              item.el.classList.add("is-wrong");
+            } else if (val === item.answer) {
+              rightCount++;
+              item.el.classList.add("is-right");
+            } else {
+              item.el.classList.add("is-wrong");
+            }
+          });
+
+          if (rightCount === selectEls.length) {
+            feedbackEl.textContent = "全部正确：全部摆满返回 True；下一行失败时 remove_queen 回溯；整行无可用列返回 False。";
+            feedbackEl.style.color = "var(--accent-teal)";
+          } else if (emptyCount > 0) {
+            feedbackEl.textContent = `还有 ${emptyCount} 个空未选，先补齐全部空缺再核对。`;
+            feedbackEl.style.color = "var(--accent-amber)";
+          } else {
+            feedbackEl.textContent = `答对 ${rightCount} / ${selectEls.length} 处：标红位置请留意递归终止与失败撤回的方向。`;
+            feedbackEl.style.color = "var(--accent-red)";
+          }
+        });
+
+        btnReset.addEventListener("click", () => {
+          selectEls.forEach(item => {
+            item.el.value = "";
+            item.el.classList.remove("is-right", "is-wrong");
+          });
+          feedbackEl.textContent = "选出 4 个空缺，核对课程重点的回溯模板。";
+          feedbackEl.style.color = "var(--text-muted)";
+        });
+      })();
+
+      if (window.lucide) {
+        lucide.createIcons();
+      }
+    })();
+  </script>
+</body>
+</html>

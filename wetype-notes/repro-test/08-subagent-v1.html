@@ -1,0 +1,891 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>源力觉醒：开源有声，青年有为 · 浙工大站纪要</title>
+  <style>
+    :root {
+      --page-bg: #f5f7fa;
+      --surface: #ffffff;
+      --panel: #f0f4f8;
+      --text: #141a23;
+      --muted: #5a6577;
+      --accent: #2563eb;
+      --accent-2: #0d9488;
+      --accent-soft: rgba(37, 99, 235, 0.1);
+      --accent-2-soft: rgba(13, 148, 136, 0.1);
+      --border: rgba(20, 26, 35, 0.1);
+      --shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
+      --radius: 16px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page-bg: #0c1017;
+        --surface: #151b26;
+        --panel: #1c2432;
+        --text: #e6edf3;
+        --muted: #8f9bb0;
+        --accent: #60a5fa;
+        --accent-2: #2dd4bf;
+        --accent-soft: rgba(96, 165, 250, 0.14);
+        --accent-2-soft: rgba(45, 212, 191, 0.14);
+        --border: rgba(230, 237, 243, 0.1);
+        --shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: var(--page-bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      line-height: 1.72;
+      -webkit-font-smoothing: antialiased;
+      padding: 24px 16px 64px;
+    }
+
+    .container {
+      max-width: 740px;
+      margin: 0 auto;
+    }
+
+    /* Hero */
+    .hero {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px 24px;
+      box-shadow: var(--shadow);
+      margin-bottom: 32px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 4px;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    }
+
+    .kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 14px;
+    }
+
+    h1 {
+      font-size: clamp(24px, 5vw, 32px);
+      line-height: 1.28;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin-bottom: 12px;
+    }
+
+    .lede {
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.7;
+      margin-bottom: 18px;
+    }
+
+    .hero-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 18px;
+      padding-top: 14px;
+      border-top: 1px dashed var(--border);
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .hero-meta strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    /* Section Header */
+    .part {
+      margin-bottom: 34px;
+    }
+
+    .part-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .part-badge {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 4px 10px;
+      border-radius: 8px;
+      flex-shrink: 0;
+    }
+
+    .part-title {
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .part-line {
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+
+    /* Card Module */
+    .module {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: var(--shadow);
+      margin-bottom: 16px;
+    }
+
+    .module-title {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .module p {
+      font-size: 14.5px;
+      color: var(--text);
+      margin-bottom: 10px;
+    }
+
+    .module p:last-child {
+      margin-bottom: 0;
+    }
+
+    .muted {
+      color: var(--muted);
+      font-size: 13.5px;
+    }
+
+    /* Tabs */
+    .tab-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .tab-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 13px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .tab-btn:hover {
+      color: var(--text);
+      border-color: var(--accent);
+    }
+
+    .tab-btn.active {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+    }
+
+    .tab-panel {
+      display: none;
+      background: var(--panel);
+      border-radius: 12px;
+      padding: 16px;
+      border: 1px solid var(--border);
+    }
+
+    .tab-panel.active {
+      display: block;
+      animation: fadeIn 0.2s ease;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Tag Grid */
+    .chip-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .chip {
+      font-size: 13px;
+      padding: 5px 11px;
+      border-radius: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    .chip.highlight {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--accent-soft);
+      font-weight: 600;
+    }
+
+    /* Quote */
+    .quote-box {
+      border-left: 3px solid var(--accent);
+      background: var(--panel);
+      padding: 14px 16px;
+      border-radius: 0 12px 12px 0;
+      margin: 12px 0;
+      font-size: 14.5px;
+    }
+
+    .quote-author {
+      display: block;
+      margin-top: 6px;
+      font-size: 12.5px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    /* 3-Column Role Cards */
+    .role-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+
+    .role-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+    }
+
+    .role-num {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent-2);
+      margin-bottom: 4px;
+    }
+
+    .role-name {
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .role-desc {
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    /* SVG Wrapper */
+    .svg-box {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      margin-top: 12px;
+      overflow-x: auto;
+    }
+
+    .svg-box svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .svg-caption {
+      font-size: 12.5px;
+      color: var(--muted);
+      text-align: center;
+      margin-top: 8px;
+    }
+
+    /* Stat Row */
+    .stat-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin: 12px 0;
+    }
+
+    @media (max-width: 520px) {
+      .stat-row {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .stat-item {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+
+    .stat-val {
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--accent);
+      font-family: var(--font-mono);
+    }
+
+    .stat-val.teal {
+      color: var(--accent-2);
+    }
+
+    .stat-label {
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    /* Timeline */
+    .timeline {
+      position: relative;
+      padding-left: 22px;
+      margin-top: 8px;
+    }
+
+    .timeline::before {
+      content: "";
+      position: absolute;
+      left: 6px;
+      top: 6px;
+      bottom: 6px;
+      width: 2px;
+      background: var(--border);
+    }
+
+    .tl-item {
+      position: relative;
+      padding-bottom: 16px;
+    }
+
+    .tl-item:last-child {
+      padding-bottom: 0;
+    }
+
+    .tl-dot {
+      position: absolute;
+      left: -20px;
+      top: 6px;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid var(--surface);
+    }
+
+    .tl-dot.done {
+      background: var(--accent-2);
+    }
+
+    .tl-title {
+      font-size: 14.5px;
+      font-weight: 700;
+    }
+
+    .tl-desc {
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    /* Interactive Checklist */
+    .check-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .check-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+      cursor: pointer;
+      transition: border-color 0.18s ease, background 0.18s ease;
+      text-align: left;
+      font-family: inherit;
+      color: var(--text);
+      width: 100%;
+    }
+
+    .check-item:hover {
+      border-color: var(--accent);
+    }
+
+    .check-item.checked {
+      background: var(--accent-2-soft);
+      border-color: var(--accent-2);
+    }
+
+    .check-box {
+      width: 18px;
+      height: 18px;
+      border-radius: 5px;
+      border: 2px solid var(--muted);
+      flex-shrink: 0;
+      margin-top: 2px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 800;
+      color: #fff;
+    }
+
+    .check-item.checked .check-box {
+      background: var(--accent-2);
+      border-color: var(--accent-2);
+    }
+
+    .check-progress {
+      font-size: 12.5px;
+      color: var(--muted);
+      font-family: var(--font-mono);
+    }
+
+    footer {
+      text-align: center;
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-top: 32px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <!-- HERO -->
+    <header class="hero">
+      <div class="kicker">开源校园行 · 浙江工业大学站</div>
+      <h1>源力觉醒：开源有声，青年有为</h1>
+      <p class="lede">
+        深秋聚首浙工大屏峰校区，政、产、学、研四方同台对话。本纪要梳理开场主持、学院欢迎辞与杭州市经信局主旨思考，呈现开源如何从技术选择走向国家战略、从技术圈层走进高校课堂。
+      </p>
+      <div class="hero-meta">
+        <span><strong>地点：</strong>浙江工业大学屏峰校区</span>
+        <span><strong>主持：</strong>赵玉杰（浙江工业大学）</span>
+        <span><strong>议程节点：</strong>开场致辞 &amp; 大合照转场</span>
+      </div>
+    </header>
+
+    <!-- PART 01 -->
+    <section class="part">
+      <div class="part-head">
+        <span class="part-badge">PART 01</span>
+        <h2 class="part-title">活动定位与政产学研协同矩阵</h2>
+        <div class="part-line"></div>
+      </div>
+
+      <div class="module">
+        <div class="module-title">为什么举办“源力觉醒”开源校园行？</div>
+        <p>
+          开源早已不只是代码共享，而是<strong>技术创新、产业协作与人才培养</strong>的重要方式。活动以“开源有声，青年有为”为主题，旨在搭建开放协作的产学研对接平台，展示高校开源人才培养成果，吸引青年学生加入开源生态共建，助力区域数字经济高质量发展。
+        </p>
+      </div>
+
+      <div class="module">
+        <div class="module-title">
+          <span>组织架构与参会阵容</span>
+          <span class="muted">点击切换维度</span>
+        </div>
+        <div class="tab-bar" role="tablist" aria-label="组织与嘉宾切换">
+          <button class="tab-btn active" data-tab-group="org" data-tab="hosts" role="tab" aria-selected="true">主办与承办</button>
+          <button class="tab-btn" data-tab-group="org" data-tab="cohosts" role="tab" aria-selected="false">协办联盟</button>
+          <button class="tab-btn" data-tab-group="org" data-tab="guests" role="tab" aria-selected="false">出席领导</button>
+          <button class="tab-btn" data-tab-group="org" data-tab="firms" role="tab" aria-selected="false">联动企业</button>
+        </div>
+
+        <div class="tab-panel active" data-panel-group="org" data-panel="hosts">
+          <p class="muted">由市级经信主管部门牵头，高校计算机学院、检测机构与行业协会共同落地：</p>
+          <div class="chip-list">
+            <span class="chip highlight">主办：杭州市经信局</span>
+            <span class="chip">承办：浙江工业大学计算机学院</span>
+            <span class="chip">承办：浙江省电子信息产品检验研究院</span>
+            <span class="chip">承办：杭州市软件行业协会</span>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-panel-group="org" data-panel="cohosts">
+          <p class="muted">汇集人工智能学院、质量协会与工业/基础软件产业技术联盟：</p>
+          <div class="chip-list">
+            <span class="chip">浙江省人工智能学院</span>
+            <span class="chip">浙江省信息产业质量协会</span>
+            <span class="chip">浙江省工业软件产业技术联盟</span>
+            <span class="chip">浙江省科技服务业产业技术联盟</span>
+            <span class="chip">杭州市计算机学会</span>
+            <span class="chip">杭州市基础软件和工业软件产业技术联盟</span>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-panel-group="org" data-panel="guests">
+          <p class="muted">省市经信部门与浙江工业大学计算机学院领导出席现场：</p>
+          <div class="chip-list">
+            <span class="chip highlight">林云 · 杭州市经信局党组成员、副局长</span>
+            <span class="chip">王舒 · 浙江省经信厅软件与生产服务业处副处长</span>
+            <span class="chip">沈辉 · 杭州市经信局软件和信息服务业处副处长</span>
+            <span class="chip highlight">范金 · 浙工大计算机学院党委书记</span>
+            <span class="chip">陈鹏 · 浙工大计算机学院副院长</span>
+            <span class="chip">高飞 · 浙工大计算机学院党委委员、工会主席</span>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-panel-group="org" data-panel="firms">
+          <p class="muted">致辞中提及深入参与现场交流或杭州开源标杆建设的代表企业：</p>
+          <div class="chip-list">
+            <span class="chip highlight">华为</span>
+            <span class="chip highlight">蚂蚁</span>
+            <span class="chip">网易</span>
+            <span class="chip">中控</span>
+            <span class="chip">宇树</span>
+            <span class="chip">中移杭州</span>
+            <span class="chip">安恒</span>
+            <span class="chip">飞智云</span>
+            <span class="chip">一云科技</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PART 02 -->
+    <section class="part">
+      <div class="part-head">
+        <span class="part-badge">PART 02</span>
+        <h2 class="part-title">学院欢迎辞：让开源走进校园</h2>
+        <div class="part-line"></div>
+      </div>
+
+      <div class="module">
+        <div class="module-title">范金（浙江工业大学计算机学院党委书记）</div>
+        <div class="quote-box">
+          “开源正从一项技术选择走向战略选择。它让开源从技术圈的话题变成了校园里的话题，也让企业和高校站上了同一个舞台，共话人才培养与产业协同的新路径。”
+          <span class="quote-author">—— 范金书记致欢迎词核心观点</span>
+        </div>
+        <p>
+          <strong>学院激励机制：</strong>坚持“产教融合、科教融汇”，鼓励师生走出课堂、走进企业与开源社区；在<strong>评优评奖</strong>等政策层面，对师生在国内主流开源平台做出的实质性贡献给予明确激励与支持，已有一批开源软件成果在主流平台发布。
+        </p>
+
+        <div class="role-grid">
+          <div class="role-card">
+            <div class="role-num">ROLE 01</div>
+            <div class="role-name">开源精神的践行者</div>
+            <div class="role-desc">拥抱开放、协作、共享，在日常学习与项目中形成开源思维习惯。</div>
+          </div>
+          <div class="role-card">
+            <div class="role-num">ROLE 02</div>
+            <div class="role-name">开源成果的贡献者</div>
+            <div class="role-desc">立足专业所学，在主流开源平台上提交真实代码与软件成果。</div>
+          </div>
+          <div class="role-card">
+            <div class="role-num">ROLE 03</div>
+            <div class="role-name">开源生态的建设者</div>
+            <div class="role-desc">面向国家与产业真实需求，与华为、蚂蚁、宇树等企业共同完善生态。</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PART 03 -->
+    <section class="part">
+      <div class="part-head">
+        <span class="part-badge">PART 03</span>
+        <h2 class="part-title">市经信局致辞：杭州开源的三大逻辑</h2>
+        <div class="part-line"></div>
+      </div>
+
+      <div class="module">
+        <div class="module-title">
+          <span>林云（杭州市经信局副局长）三点思考</span>
+          <span class="muted">点击切换三问</span>
+        </div>
+
+        <div class="tab-bar" role="tablist" aria-label="林云副局长三点思考">
+          <button class="tab-btn active" data-tab-group="lin" data-tab="q1" role="tab" aria-selected="true">一、为什么开源？</button>
+          <button class="tab-btn" data-tab-group="lin" data-tab="q2" role="tab" aria-selected="false">二、杭州有何优势？</button>
+          <button class="tab-btn" data-tab-group="lin" data-tab="q3" role="tab" aria-selected="false">三、为何选择浙工大？</button>
+        </div>
+
+        <!-- Q1 -->
+        <div class="tab-panel active" data-panel-group="lin" data-panel="q1">
+          <p><strong>战略高度：</strong>习近平总书记在 2026 年世界人工智能大会上指出，要抓住难得的历史性机遇，鼓励开源开放和合作共享。开源已成为重塑全球科技竞争格局的关键力量。</p>
+          <p><strong>三级政策联动：</strong>国家层面的开源体系建设顶层规划、省经信厅等部门联合印发的实施意见、市级规划行动方案与软信业专项政策，共同构成强有力支撑。</p>
+          <div class="chip-list">
+            <span class="chip highlight">驱动数字产业升级的核心力量</span>
+            <span class="chip highlight">深化创新人才培养的重要载体</span>
+            <span class="chip highlight">国家科技与产业竞争的战略支撑</span>
+          </div>
+        </div>
+
+        <!-- Q2 -->
+        <div class="tab-panel" data-panel-group="lin" data-panel="q2">
+          <p>杭州作为“中国软件名城”，具备雄厚的产业沃土与完整的开源生态链条：</p>
+          <div class="stat-row">
+            <div class="stat-item">
+              <div class="stat-val">11,680亿</div>
+              <div class="stat-label">1~9月全市软信业营收</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-val teal">+13.2%</div>
+              <div class="stat-label">1~9月同比两位数增长</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-val">1.4万亿</div>
+              <div class="stat-label">预计全年软信业总营收</div>
+            </div>
+          </div>
+
+          <div class="svg-box">
+            <svg viewBox="0 0 640 210" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="杭州软信业营收增长与开源生态图谱">
+              <!-- Left: Bar Chart -->
+              <rect x="8" y="8" width="250" height="194" rx="10" fill="none" stroke="currentColor" stroke-opacity="0.14"/>
+              <text x="22" y="32" font-size="12" font-weight="700" fill="currentColor">杭州软信业营收规模（亿元）</text>
+              
+              <!-- Grid line -->
+              <line x1="22" y1="162" x2="240" y2="162" stroke="currentColor" stroke-opacity="0.2" stroke-width="1"/>
+              
+              <!-- Bar 1: 11680 -->
+              <rect x="52" y="72" width="52" height="90" rx="6" fill="#2563eb" fill-opacity="0.88"/>
+              <text x="78" y="64" font-size="12" font-weight="700" text-anchor="middle" fill="#2563eb">11,680</text>
+              <text x="78" y="180" font-size="11" text-anchor="middle" fill="currentColor" opacity="0.75">1~9月实绩</text>
+
+              <!-- Bar 2: 14000 -->
+              <rect x="150" y="54" width="52" height="108" rx="6" fill="#0d9488" fill-opacity="0.88"/>
+              <text x="176" y="46" font-size="12" font-weight="700" text-anchor="middle" fill="#0d9488">14,000</text>
+              <text x="176" y="180" font-size="11" text-anchor="middle" fill="currentColor" opacity="0.75">全年预计</text>
+
+              <!-- Growth pill -->
+              <rect x="86" y="108" width="82" height="22" rx="11" fill="#0d9488"/>
+              <text x="127" y="123" font-size="11" font-weight="700" text-anchor="middle" fill="#ffffff">同比 +13.2%</text>
+
+              <!-- Right: Ecosystem Chain -->
+              <rect x="272" y="8" width="360" height="194" rx="10" fill="none" stroke="currentColor" stroke-opacity="0.14"/>
+              <text x="286" y="32" font-size="12" font-weight="700" fill="currentColor">杭州开源生态三层联动</text>
+
+              <!-- Layer 1 -->
+              <rect x="286" y="48" width="332" height="38" rx="8" fill="#2563eb" fill-opacity="0.12" stroke="#2563eb" stroke-opacity="0.35"/>
+              <text x="298" y="71" font-size="11.5" font-weight="700" fill="#2563eb">基础大模型</text>
+              <text x="380" y="71" font-size="11.5" fill="currentColor">DeepSeek、千问 + 灵光/安泽儿/阿福</text>
+
+              <!-- Arrow 1 -->
+              <path d="M452 86 L452 98" stroke="currentColor" stroke-opacity="0.4" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+              <!-- Layer 2 -->
+              <rect x="286" y="99" width="332" height="38" rx="8" fill="#0d9488" fill-opacity="0.12" stroke="#0d9488" stroke-opacity="0.35"/>
+              <text x="298" y="122" font-size="11.5" font-weight="700" fill="#0d9488">开源社区</text>
+              <text x="380" y="122" font-size="11.5" fill="currentColor">魔搭社区(国内最大)、数搭社区、之江天书</text>
+
+              <!-- Arrow 2 -->
+              <path d="M452 137 L452 149" stroke="currentColor" stroke-opacity="0.4" stroke-width="1.5"/>
+
+              <!-- Layer 3 -->
+              <rect x="286" y="150" width="332" height="38" rx="8" fill="currentColor" fill-opacity="0.05" stroke="currentColor" stroke-opacity="0.22"/>
+              <text x="298" y="173" font-size="11.5" font-weight="700" fill="currentColor">商业化标杆</text>
+              <text x="380" y="173" font-size="11.5" fill="currentColor">华为、蚂蚁、中移杭州、安恒、飞智云、一云</text>
+            </svg>
+            <div class="svg-caption">图解：杭州软信业万亿级底座与“大模型—社区—商业化”开源生态</div>
+          </div>
+        </div>
+
+        <!-- Q3 -->
+        <div class="tab-panel" data-panel-group="lin" data-panel="q3">
+          <p><strong>工大底蕴与校训共鸣：</strong>林云副局长结合自身 30 年前求学经历，点赞工大校训“<strong>厚德健行</strong>”，指出浙工大是全省培养工业技术、产业人才与信息服务业人才的省级重点高校。</p>
+          <p><strong>教学与工程实践：</strong>学校已通过人员培训、合作编撰教材、开设开源课程将开源理念融入教学；依托<strong>卓越工程师学院</strong>推行“<strong>一团队服务一企业</strong>”，与产业建立深度连接。</p>
+          <p><strong>城市战略对接：</strong>围绕杭州打造“<strong>人工智能创新发展第一城</strong>”与“<strong>296X 先进制造业集群</strong>”，开放产业真实场景、挖掘实际需求，让青年成为开源生态的参与者、建设者与受益者。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- PART 04 -->
+    <section class="part">
+      <div class="part-head">
+        <span class="part-badge">PART 04</span>
+        <h2 class="part-title">现场议程推进与青年行动坐标</h2>
+        <div class="part-line"></div>
+      </div>
+
+      <div class="module">
+        <div class="module-title">本场活动议程推进轴（共四项议程）</div>
+        <div class="timeline">
+          <div class="tl-item">
+            <span class="tl-dot done"></span>
+            <div class="tl-title">入场与主持开场</div>
+            <div class="tl-desc">赵玉杰主持，介绍政产学研组织架构与出席嘉宾。</div>
+          </div>
+          <div class="tl-item">
+            <span class="tl-dot done"></span>
+            <div class="tl-title">第一项议程：领导致辞</div>
+            <div class="tl-desc">范金书记致欢迎词，林云副局长分享开源三点思考。</div>
+          </div>
+          <div class="tl-item">
+            <span class="tl-dot"></span>
+            <div class="tl-title">第二项议程：全体大合照</div>
+            <div class="tl-desc">摄影师现场指挥拍摄，定格校地企协同共建瞬间。</div>
+          </div>
+          <div class="tl-item">
+            <span class="tl-dot"></span>
+            <div class="tl-title">后续议程预告：专家与产业大咖分享</div>
+            <div class="tl-desc">把舞台交给高校教授与产业界专家，深化实战交流。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="module">
+        <div class="module-title">
+          <span>青年学子参与开源三步自检</span>
+          <span class="check-progress" id="check-progress">0 / 3 已勾选</span>
+        </div>
+        <p class="muted">结合两位嘉宾的寄语，点击下方卡片标记你的开源实践进度：</p>
+        <div class="check-list">
+          <button class="check-item" type="button" data-step="1">
+            <span class="check-box" aria-hidden="true"></span>
+            <span><strong>Step 1 · 课程与社区入门：</strong>在课程项目或魔搭、数搭等开源社区中，尝试使用并理解开源工具链。</span>
+          </button>
+          <button class="check-item" type="button" data-step="2">
+            <span class="check-box" aria-hidden="true"></span>
+            <span><strong>Step 2 · 提交实质贡献：</strong>在主流开源平台提交代码或软件成果，对接学院评优评奖激励政策。</span>
+          </button>
+          <button class="check-item" type="button" data-step="3">
+            <span class="check-box" aria-hidden="true"></span>
+            <span><strong>Step 3 · 走进产业真场景：</strong>依托“一团队服务一企业”与产业技术联盟，解决企业真实工程需求。</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      基于“源力觉醒”开源校园行浙江工业大学站语音转写纪要整理 · 单文件自包含可视化笔记
+    </footer>
+  </main>
+
+  <template id="share-cover">
+    <svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#0f172a"/>
+          <stop offset="100%" stop-color="#1e293b"/>
+        </linearGradient>
+        <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#3b82f6"/>
+          <stop offset="100%" stop-color="#14b8a6"/>
+        </linearGradient>
+      </defs>
+      <rect width="512" height="512" rx="48" fill="url(#bgGrad)"/>
+      <circle cx="400" cy="110" r="140" fill="#2563eb" fill-opacity="0.16"/>
+      <circle cx="110" cy="420" r="160" fill="#0d9488" fill-opacity="0.14"/>
+      <!-- Network Nodes -->
+      <line x1="120" y1="150" x2="256" y2="110" stroke="#60a5fa" stroke-width="2" stroke-opacity="0.5"/>
+      <line x1="256" y1="110" x2="390" y2="165" stroke="#2dd4bf" stroke-width="2" stroke-opacity="0.5"/>
+      <line x1="120" y1="150" x2="256" y2="210" stroke="#60a5fa" stroke-width="2" stroke-opacity="0.5"/>
+      <line x1="390" y1="165" x2="256" y2="210" stroke="#2dd4bf" stroke-width="2" stroke-opacity="0.5"/>
+      <circle cx="120" cy="150" r="10" fill="#60a5fa"/>
+      <circle cx="256" cy="110" r="14" fill="#3b82f6"/>
+      <circle cx="390" cy="165" r="10" fill="#2dd4bf"/>
+      <circle cx="256" cy="210" r="12" fill="#14b8a6"/>
+      <!-- Badge -->
+      <rect x="48" y="264" width="210" height="32" rx="16" fill="#2563eb" fill-opacity="0.25" stroke="#60a5fa" stroke-opacity="0.5"/>
+      <text x="153" y="285" font-family="sans-serif" font-size="14" font-weight="700" fill="#93c5fd" text-anchor="middle">开源校园行 · 浙江工业大学站</text>
+      <!-- Title -->
+      <text x="48" y="346" font-family="sans-serif" font-size="38" font-weight="800" fill="#f8fafc">源力觉醒</text>
+      <text x="48" y="394" font-family="sans-serif" font-size="28" font-weight="700" fill="url(#accentGrad)">开源有声，青年有为</text>
+      <!-- Footer line -->
+      <rect x="48" y="432" width="416" height="2" fill="#334155"/>
+      <text x="48" y="464" font-family="sans-serif" font-size="15" fill="#94a3b8">政产学研协同 · 1.4万亿杭州软信沃土</text>
+    </svg>
+  </template>
+
+  <script>
+    (function () {
+      // Tab switching for both "org" and "lin" groups
+      var tabButtons = document.querySelectorAll('.tab-btn');
+      tabButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var group = btn.getAttribute('data-tab-group');
+          var target = btn.getAttribute('data-tab');
+
+          document.querySelectorAll('.tab-btn[data-tab-group="' + group + '"]').forEach(function (b) {
+            var isMatch = b === btn;
+            b.classList.toggle('active', isMatch);
+            b.setAttribute('aria-selected', isMatch ? 'true' : 'false');
+          });
+
+          document.querySelectorAll('.tab-panel[data-panel-group="' + group + '"]').forEach(function (p) {
+            p.classList.toggle('active', p.getAttribute('data-panel') === target);
+          });
+        });
+      });
+
+      // Interactive action checklist
+      var checkItems = document.querySelectorAll('.check-item');
+      var progressEl = document.getElementById('check-progress');
+
+      function updateProgress() {
+        var checkedCount = document.querySelectorAll('.check-item.checked').length;
+        if (progressEl) {
+          progressEl.textContent = checkedCount + ' / ' + checkItems.length + ' 已勾选';
+        }
+      }
+
+      checkItems.forEach(function (item) {
+        item.addEventListener('click', function () {
+          var isChecked = item.classList.toggle('checked');
+          var box = item.querySelector('.check-box');
+          if (box) {
+            box.textContent = isChecked ? '✓' : '';
+          }
+          updateProgress();
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>误删事故与开源之路</title>
+<!-- PLAN
+核心：一次误删材料的事故，让我意识到东西藏在自己这里是有风险的；把代码拿给别人看，才会发现自己看不见的问题，这也是走向开源的起点。
+颜色线索：深夜酒店、赶在早上汇报前的紧张（暖色、警示）；误删后的"糊弄"；开源是把东西拿出来、打开。选日落橙作为主题色，搭配冷灰白底。
+结构：
+PART 01 深夜改材料，改出一个删除 —— 误删一半，早上只好仓促应付
+PART 02 从藏着不给人看，到开始公开 —— 从小到大的态度变化，GitHub 帮我拿到了工作
+PART 03 写引擎，被同学挑毛病 —— 师傅的提醒，以及自己看不见的问题
+PART 04 开源以后 —— 核心技术没有想象中珍贵，安全问题留待以后
+图：
+- [PART 01] 事件先后顺序 → 水平时间线（睡前想改 → 误删 → 赶去汇报，一眼看出时间压力）
+- [PART 01] 材料页数前后变化 → 两根条形（80 多页对 40 多页，差距直观）
+- [PART 02] 对分享的态度变化 → 四格时间线（小学、高中、大学、大三，从藏起来到公开）
+- [PART 03] 写代码到被发现问题的过程 → 四步横排流程（写、给人看、三天、提出问题）
+- [PART 04] 开源前后对"核心技术"的看法 → 对照两列
+亮点：无。时间线、条形和对照已经足够清楚，不做额外的花哨画法。
+标题装饰：加。取材料被删掉一半的那一页纸的轮廓，线条在中间断开，放在标题右上角，透明度很低。
+-->
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #F3F4F6;
+  --surface: #FFFFFF;
+  --fg: #1F2328;
+  --muted: #6B7280;
+  --line: #D9DCE1;
+  --accent: #E8673A;
+  --accent-soft: rgba(232, 103, 58, 0.13);
+  --radius: 12px;
+  --gap: 16px;
+  --lw: 2px;
+  --font: "Google Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #17181B;
+    --surface: #202227;
+    --fg: #ECEDEF;
+    --muted: #9AA0A8;
+    --line: #3A3D44;
+    --accent: #F08A5D;
+    --accent-soft: rgba(240, 138, 93, 0.18);
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: 16px;
+  line-height: 1.8;
+  overflow-x: hidden;
+}
+.wrap { max-width: 760px; margin: 0 auto; padding: 40px 16px 80px; }
+p { margin: 0 0 16px; }
+
+/* hero */
+.hero { position: relative; padding: 16px 0 24px; }
+.hero h1 { font-size: 30px; font-weight: 700; line-height: 1.35; margin: 8px 0 12px; max-width: 460px; }
+.hero .lead { color: var(--muted); font-weight: 300; font-size: 17px; margin: 0; max-width: 460px; }
+.kicker { font-size: 13px; color: var(--accent); font-weight: 500; letter-spacing: 0.08em; }
+.deco {
+  position: absolute; right: -8px; top: -8px; width: 200px; height: auto;
+  opacity: 0.18; pointer-events: none; z-index: 0;
+  fill: none; stroke: var(--accent); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round;
+}
+
+/* parts */
+.part { margin-top: 56px; }
+.part-head { display: flex; align-items: baseline; gap: 12px; border-bottom: 1px solid var(--line); padding-bottom: 12px; margin-bottom: 16px; }
+.num { font-size: 14px; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
+h2 { font-size: 20px; font-weight: 600; margin: 0; line-height: 1.4; }
+
+/* figures */
+.fig { background: var(--surface); border-radius: var(--radius); padding: 20px; margin: 24px 0; }
+.fig figcaption { font-size: 13px; color: var(--muted); font-weight: 300; margin-top: 14px; }
+
+/* timeline */
+.tl { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--gap); list-style: none; padding: 0; margin: 0; }
+.tl li { position: relative; padding-top: 22px; border-top: var(--lw) solid var(--line); }
+.tl li::before { content: ""; position: absolute; top: -6px; left: 0; width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+.tl li.hi { border-top-color: var(--accent); }
+.tl li.hi::before { background: var(--accent); }
+.tl .t { display: block; font-size: 13px; color: var(--muted); font-weight: 500; }
+.tl .d { display: block; font-size: 15px; margin-top: 4px; line-height: 1.6; }
+
+/* bars */
+.bars { display: grid; gap: 12px; }
+.bar-row { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 12px; }
+.bar-label { font-size: 14px; color: var(--muted); }
+.bar-track { position: relative; height: 36px; background: var(--bg); border-radius: 8px; overflow: hidden; }
+.bar { height: 100%; border-radius: 8px; background: var(--line); display: flex; align-items: center; justify-content: flex-end; padding-right: 12px; font-size: 14px; font-weight: 500; white-space: nowrap; }
+.bar.after { background: var(--accent); color: #FFFFFF; }
+
+/* flow */
+.flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; list-style: none; padding: 0; margin: 0; }
+.flow li { position: relative; background: var(--bg); border-radius: var(--radius); padding: 14px; font-size: 15px; line-height: 1.6; }
+.flow li .n { display: block; font-size: 13px; color: var(--muted); font-weight: 600; }
+.flow li.hi { background: var(--accent-soft); }
+.flow li.hi .n { color: var(--accent); }
+.flow li:not(:last-child)::after {
+  content: ""; position: absolute; right: -9px; top: 50%; width: 8px; height: 8px;
+  border-top: var(--lw) solid var(--muted); border-right: var(--lw) solid var(--muted);
+  transform: translateY(-50%) rotate(45deg);
+}
+
+/* pair */
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pair > div { padding: 16px; border-radius: var(--radius); background: var(--bg); font-size: 15px; line-height: 1.7; }
+.pair > div strong { display: block; font-size: 14px; color: var(--muted); font-weight: 600; margin-bottom: 6px; }
+.pair > div.after { background: var(--accent-soft); }
+.pair > div.after strong { color: var(--accent); }
+
+.closing { margin-top: 48px; color: var(--muted); font-weight: 300; }
+
+@media (max-width: 640px) {
+  .wrap { padding-top: 28px; }
+  .hero h1 { font-size: 25px; max-width: none; }
+  .hero .lead { max-width: none; }
+  .deco { display: none; }
+  .part { margin-top: 44px; }
+  .pair { grid-template-columns: 1fr; }
+  .flow li:not(:last-child)::after { display: none; }
+  .bar-row { grid-template-columns: 56px 1fr; gap: 8px; }
+}
+</style>
+</head>
+<body>
+<main class="wrap">
+
+  <header class="hero">
+    <svg class="deco" viewBox="0 0 200 240" aria-hidden="true" focusable="false">
+      <path d="M30 20 H120 L160 60 V210 Q160 220 150 220 H30 Q20 220 20 210 V30 Q20 20 30 20 Z"/>
+      <path d="M120 20 V60 H160"/>
+      <path d="M40 90 H130"/>
+      <path d="M40 112 H140"/>
+      <path d="M40 134 H118"/>
+      <path d="M40 176 H110" stroke-dasharray="10 10"/>
+      <path d="M40 198 H92" stroke-dasharray="10 10"/>
+    </svg>
+    <div class="kicker">软件工程 · 版本管理与开源</div>
+    <h1>汇报前材料被删掉近一半，我才开始把代码拿给别人看</h1>
+    <p class="lead">一次误删事故，让我想清楚为什么要用版本管理，也让我慢慢把自己的东西拿出来，走向开源。</p>
+  </header>
+
+  <section class="part">
+    <div class="part-head"><span class="num">01</span><h2>深夜改材料，改出一个删除</h2></div>
+    <p>上个月我去深圳做一个工作汇报。飞机晚点，凌晨四点多才到酒店。躺下以后，我突然想起还有一处材料要改，就打开 AI 工具，让它帮我改，并同意了它的操作。问题是我用的是一份没有备份的文件，它在修改的时候，把 80 多页的材料删到了 40 多页。离汇报只剩一个多小时，只能赶紧糊弄一下，效果自然没那么好。</p>
+
+    <figure class="fig"
+      data-visual-type="时间线"
+      data-visual-relation="睡前想改材料，改动时误删，离汇报只剩很短时间，只能仓促应付"
+      data-visual-source="凌晨四点多才到酒店……我就把PI打开，让它改一下我这个材料……把我80多页的材料删到了40多页，然后还有一个多小时就汇报了">
+      <ol class="tl">
+        <li><span class="t">凌晨 4 点多</span><span class="d">到达深圳酒店</span></li>
+        <li><span class="t">5 点多</span><span class="d">准备睡觉，想起还要改一处</span></li>
+        <li class="hi"><span class="t">改材料时</span><span class="d">文件被误删，只剩一半</span></li>
+        <li><span class="t">早上 8 点</span><span class="d">汇报，仓促应付</span></li>
+      </ol>
+      <figcaption>事件顺序。中间的误删只用了很短的时间，之后就没有修补的余地了。</figcaption>
+    </figure>
+
+    <figure class="fig"
+      data-visual-type="条形对比"
+      data-visual-relation="误删前后材料页数对比，删掉了一半左右"
+      data-visual-source="把我80多页的材料删到了40多页">
+      <div class="bars">
+        <div class="bar-row">
+          <span class="bar-label">误删前</span>
+          <div class="bar-track"><div class="bar" style="width:100%">80 多页</div></div>
+        </div>
+        <div class="bar-row">
+          <span class="bar-label">误删后</span>
+          <div class="bar-track"><div class="bar after" style="width:50%">40 多页</div></div>
+        </div>
+      </div>
+      <figcaption>材料页数的前后对比。</figcaption>
+    </figure>
+
+    <p>这件事之后，我想了很久：为什么不用 git 把文件备份好、管理好呢？后来我想到 Git 的作者林纳斯（Linus Torvalds），他不仅做了这么重要的东西，还把它开源出来，又写了 Linux。我就在想，如果我自己是他，或者是 DeepSeek 的创始人梁文锋，我会不会把东西开源呢？</p>
+  </section>
+
+  <section class="part">
+    <div class="part-head"><span class="num">02</span><h2>从藏着不给人看，到开始公开</h2></div>
+    <p>回头看自己，我其实不是一个很愿意分享的人。小学时发现一个好东西，就特别想告诉别人；高中发现一首好听的歌，就想自己偷偷听；大学发现一个好用的学习网站，也不太愿意说。</p>
+
+    <figure class="fig"
+      data-visual-type="时间线"
+      data-visual-relation="对分享的态度从藏起来，到大三接触开源后开始公开，并因此拿到工作"
+      data-visual-source="从小学的时候……后来在大学的时候……大三的时候……我就去面试的时候说……那你就来吧">
+      <ol class="tl">
+        <li><span class="t">小学</span><span class="d">发现好东西，想马上告诉别人</span></li>
+        <li><span class="t">高中</span><span class="d">发现好歌，想自己偷偷听</span></li>
+        <li><span class="t">大学</span><span class="d">发现好网站，也不太愿意分享</span></li>
+        <li class="hi"><span class="t">大三</span><span class="d">接触开源，开始在 GitHub 上写项目，面试时被录用</span></li>
+      </ol>
+      <figcaption>对分享的态度，从藏起来到开始公开。</figcaption>
+    </figure>
+
+    <p>大三那年，一门加密算法的课上，老师介绍了开源项目，我第一次接触到这个东西。之后我在 GitHub 上写了几个项目。找工作面试时，面试官问我写软件怎么样，我就把 GitHub 给他看。他看完说，你还会做开源啊。项目不算大，但就因为这个，我被招了进去。</p>
+  </section>
+
+  <section class="part">
+    <div class="part-head"><span class="num">03</span><h2>写引擎，被同学挑出很多问题</h2></div>
+    <p>刚工作时，带我的师傅是工作五年的工程师，一点一点手把手教我开发软件。我问他，你把这些都教会我，不怕我替代你吗？他笑了笑，问我学了一年多，是不是把行业的知识学完了。我说没有，学得越多，越觉得要学的东西很多。我当时却立志要成为全站工程师，于是在业余时间写了一个 3D 游戏引擎。</p>
+    <p>写完以后我很自信，就拿给同学看。他看了三天，提出了很多问题，比如状态怎么保存，应该用长连接还是短连接。那一刻我很受打击，也第一次意识到，同样的起点、同样的行业，人与人的思考深度却不一样。</p>
+
+    <figure class="fig"
+      data-visual-type="流程"
+      data-visual-relation="只有拿给别人看，自己看不见的问题才会被发现"
+      data-visual-source="写完了以后……拿去给同学看……他看了3天以后，他也就提出来了很多个問題……我永远不会意识到我写的这个东西是有問題的">
+      <ol class="flow">
+        <li><span class="n">第 1 步</span>自己写完引擎，觉得很厉害</li>
+        <li><span class="n">第 2 步</span>拿给同学看，请他帮忙检查</li>
+        <li><span class="n">第 3 步</span>同学花了三天，提出很多问题</li>
+        <li class="hi"><span class="n">第 4 步</span>我意识到，自己永远看不到这些问题</li>
+      </ol>
+      <figcaption>如果不拿给别人看，自己的问题就会一直留在里面。</figcaption>
+    </figure>
+  </section>
+
+  <section class="part">
+    <div class="part-head"><span class="num">04</span><h2>开源以后，核心技术没有那么珍贵</h2></div>
+    <p>后来我把那个引擎开源了，在网上和行业里的人聊天。大佬们看过以后，大多只是笑了一下。那时我才意识到，我以为是视若珍宝的核心技术，别人未必觉得稀罕；那些小巧思，我以前还想过拿去申请专利、一下就发财，现在看来挺可笑的。不进入开源的世界，就不知道这个行业有多大。</p>
+
+    <figure class="fig"
+      data-visual-type="对照"
+      data-visual-relation="开源前把代码当成要藏好的核心技术，开源后看到行业的广阔，也看到核心技术并没有想象中珍贵"
+      data-visual-source="我的这些小巧思别人都想不到……这些想法真是太可笑了。不进入到开源世界呢，我们是不知道这个软件的行业的多……广阔的">
+      <div class="pair">
+        <div class="before"><strong>开源前</strong>代码是要藏起来的核心技术，自己的小巧思别人想不到，还想过去申请专利。</div>
+        <div class="after"><strong>开源后</strong>行业很大，大佬看一眼就笑了，核心技术没有想象中珍贵，问题只有拿出来才能被发现。</div>
+      </div>
+      <figcaption>对同一份代码的看法，前后的变化。</figcaption>
+    </figure>
+
+    <p>开源之后，我又想到一个问题：如果把东西公开了，要怎么保证自己的安全？以前我写程序时，就想把数据加密保存起来，不让攻击者看到，也有一些写得特别好、不想暴露出去的东西。这个问题我想了很久，怎么保存这些内容，还有待进一步的思考。</p>
+  </section>
+
+</main>
+</body>
+</html>

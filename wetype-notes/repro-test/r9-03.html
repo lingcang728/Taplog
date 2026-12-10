@@ -1,0 +1,1303 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>从一场误删事故走进开源世界</title>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    :root {
+      --bg-page: #f8f9fb;
+      --bg-surface: #f0f2f6;
+      --bg-surface-alt: #e6eaf1;
+      --bg-inspector: #ffffff;
+      --text-primary: #1c2026;
+      --text-body: #2b3038;
+      --text-muted: #68707c;
+      --text-faint: #8e96a3;
+      --line-subtle: rgba(28, 32, 38, 0.08);
+      --line-strong: rgba(28, 32, 38, 0.16);
+
+      --accent-teal: #1a7f72;
+      --accent-teal-soft: rgba(26, 127, 114, 0.12);
+      --accent-amber: #b86b24;
+      --accent-amber-soft: rgba(184, 107, 36, 0.12);
+      --accent-indigo: #3f51b5;
+      --accent-indigo-soft: rgba(63, 81, 181, 0.11);
+      --accent-red: #c9433d;
+      --accent-red-soft: rgba(201, 67, 61, 0.12);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg-page: #12151a;
+        --bg-surface: #191d24;
+        --bg-surface-alt: #212731;
+        --bg-inspector: #1e232c;
+        --text-primary: #eef1f6;
+        --text-body: #d8dde6;
+        --text-muted: #8b94a3;
+        --text-faint: #67707f;
+        --line-subtle: rgba(238, 241, 246, 0.08);
+        --line-strong: rgba(238, 241, 246, 0.18);
+
+        --accent-teal: #4ec5b5;
+        --accent-teal-soft: rgba(78, 197, 181, 0.14);
+        --accent-amber: #e49b52;
+        --accent-amber-soft: rgba(228, 155, 82, 0.14);
+        --accent-indigo: #8496f8;
+        --accent-indigo-soft: rgba(132, 150, 248, 0.14);
+        --accent-red: #ef7670;
+        --accent-red-soft: rgba(239, 118, 112, 0.15);
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      font-size: 16px;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+      font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      font-weight: 400;
+      background: var(--bg-page);
+      color: var(--text-body);
+      line-height: 1.8;
+      overflow-x: hidden;
+      padding: 0 20px 88px;
+    }
+
+    .container {
+      max-width: 780px;
+      margin: 0 auto;
+    }
+
+    /* Header */
+    .doc-header {
+      padding: 64px 0 40px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+      font-weight: 300;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      margin-bottom: 16px;
+    }
+
+    .eyebrow svg {
+      width: 15px;
+      height: 15px;
+      stroke-width: 1.6;
+      color: var(--accent-teal);
+    }
+
+    h1 {
+      font-size: clamp(1.85rem, 4vw, 2.45rem);
+      font-weight: 700;
+      line-height: 1.25;
+      color: var(--text-primary);
+      letter-spacing: -0.015em;
+      margin-bottom: 18px;
+    }
+
+    .lead {
+      font-size: 1.06rem;
+      font-weight: 300;
+      line-height: 1.85;
+      color: var(--text-muted);
+      max-width: 660px;
+    }
+
+    /* Sections */
+    .note-section {
+      padding: 36px 0 18px;
+    }
+
+    .section-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 300;
+      color: var(--text-faint);
+      margin-bottom: 8px;
+    }
+
+    .section-meta svg {
+      width: 14px;
+      height: 14px;
+      stroke-width: 1.6;
+    }
+
+    h2 {
+      font-size: 1.38rem;
+      font-weight: 600;
+      line-height: 1.38;
+      color: var(--text-primary);
+      margin-bottom: 14px;
+    }
+
+    .prose {
+      font-size: 1rem;
+      font-weight: 400;
+      color: var(--text-body);
+      margin-bottom: 20px;
+    }
+
+    .prose-bridge {
+      font-size: 0.98rem;
+      font-weight: 400;
+      color: var(--text-body);
+      margin-top: 18px;
+    }
+
+    /* Visual Figures */
+    figure.visual-stage {
+      width: 100%;
+      margin: 22px 0 12px;
+      background: var(--bg-surface);
+      border-radius: 16px;
+      padding: 20px 20px 18px;
+      box-shadow: none;
+    }
+
+    .stage-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .stage-hint {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 300;
+      color: var(--text-muted);
+    }
+
+    .stage-hint svg {
+      width: 14px;
+      height: 14px;
+      stroke-width: 1.5;
+    }
+
+    .pill-group {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      background: var(--bg-surface-alt);
+      padding: 4px;
+      border-radius: 999px;
+    }
+
+    .pill-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 300;
+      padding: 5px 13px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    .pill-btn:hover {
+      color: var(--text-primary);
+    }
+
+    .pill-btn.is-active {
+      background: var(--bg-inspector);
+      color: var(--text-primary);
+      font-weight: 400;
+    }
+
+    .svg-wrap {
+      width: 100%;
+      overflow: hidden;
+    }
+
+    .svg-wrap svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      user-select: none;
+    }
+
+    .svg-hotspot {
+      cursor: pointer;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+
+    .svg-hotspot:focus {
+      outline: none;
+    }
+
+    .svg-hotspot:hover {
+      opacity: 0.85;
+    }
+
+    /* Inspector panel under SVG */
+    .inspector-box {
+      margin-top: 14px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: var(--bg-inspector);
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      box-shadow: none;
+    }
+
+    .inspector-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-top: 8px;
+      flex-shrink: 0;
+      background: var(--accent-teal);
+    }
+
+    .inspector-dot.is-red { background: var(--accent-red); }
+    .inspector-dot.is-amber { background: var(--accent-amber); }
+    .inspector-dot.is-indigo { background: var(--accent-indigo); }
+
+    .inspector-title {
+      font-size: 14px;
+      font-weight: 400;
+      color: var(--text-primary);
+      margin-bottom: 3px;
+    }
+
+    .inspector-desc {
+      font-size: 13.5px;
+      font-weight: 300;
+      line-height: 1.7;
+      color: var(--text-muted);
+    }
+
+    figcaption {
+      margin-top: 12px;
+      font-size: 13.5px;
+      font-weight: 300;
+      color: var(--text-muted);
+      line-height: 1.65;
+      padding: 0 2px;
+    }
+
+    /* Progressive disclosure */
+    details.deep-note {
+      margin-top: 16px;
+      background: var(--bg-surface);
+      border-radius: 12px;
+      padding: 13px 18px;
+      box-shadow: none;
+    }
+
+    details.deep-note summary {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 14px;
+      font-weight: 400;
+      color: var(--text-primary);
+    }
+
+    details.deep-note summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .summary-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .summary-left svg,
+    .summary-chevron {
+      width: 15px;
+      height: 15px;
+      stroke-width: 1.6;
+      color: var(--text-muted);
+      flex-shrink: 0;
+      transition: transform 0.2s ease;
+    }
+
+    details.deep-note[open] .summary-chevron {
+      transform: rotate(180deg);
+    }
+
+    .details-body {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--line-subtle);
+      font-size: 14px;
+      font-weight: 300;
+      line-height: 1.78;
+      color: var(--text-muted);
+    }
+
+    .details-body p + p {
+      margin-top: 8px;
+    }
+
+    /* Footer */
+    .doc-footer {
+      margin-top: 48px;
+      padding-top: 24px;
+      border-top: 1px solid var(--line-subtle);
+      font-size: 13px;
+      font-weight: 300;
+      color: var(--text-faint);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    @media (max-width: 600px) {
+      body {
+        padding: 0 14px 64px;
+      }
+      .doc-header {
+        padding: 40px 0 28px;
+      }
+      figure.visual-stage {
+        padding: 14px 12px 14px;
+        border-radius: 14px;
+      }
+      .stage-toolbar {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+    }
+
+    /* SVG subtle animations */
+    .anim-smooth {
+      transition: all 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes pulseSoft {
+      0%, 100% { transform: scale(1); opacity: 0.75; }
+      50% { transform: scale(1.18); opacity: 0.25; }
+    }
+
+    .pulse-ring {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pulseSoft 2.4s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header class="doc-header">
+      <div class="eyebrow">
+        <i data-lucide="compass"></i>
+        <span>个人分享整理 · 工程自省与开源</span>
+      </div>
+      <h1>从一场误删事故走进开源世界</h1>
+      <p class="lead">上个月在深圳汇报前不小心删掉一半文稿的狼狈经历，让我顺藤摸瓜回望了自己从“习惯藏起好东西”到真正敲开开源之门的几年弯路。</p>
+    </header>
+
+    <!-- Section 1 -->
+    <section class="note-section" aria-labelledby="sec-1">
+      <div class="section-meta">
+        <i data-lucide="clock"></i>
+        <span>起心动念 · 深圳凌晨五点</span>
+      </div>
+      <h2 id="sec-1">汇报前夜，材料被删掉近半</h2>
+      <p class="prose">那天去深圳做早上八点的汇报，飞机晚点到凌晨五点多才住进酒店。躺下前我想把 80 多页的材料再顺一遍，让 AI 工具帮忙修改时却被误删去将近一半，只剩 40 多页，距上台只剩一个多小时，最后只能匆匆拼凑收场。</p>
+
+      <figure class="visual-stage" id="fig-1">
+        <div class="stage-toolbar">
+          <span class="stage-hint">
+            <i data-lucide="mouse-pointer-click"></i>
+            <span>切换状态或点击图中的页叠与节点</span>
+          </span>
+          <div class="pill-group" role="tablist" aria-label="版本对比模式">
+            <button class="pill-btn is-active" data-fig1-mode="accident" type="button">误删瞬间</button>
+            <button class="pill-btn" data-fig1-mode="git" type="button">Git 回溯</button>
+          </div>
+        </div>
+
+        <div class="svg-wrap">
+          <svg viewBox="0 0 760 270" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="单线覆盖删减与 Git 时间分支对比图">
+            <!-- Left: Paper Stack (Direct Overwrite) -->
+            <g class="svg-hotspot" tabindex="0" role="button" data-fig1-pick="stack" aria-label="单线覆盖的汇报文稿">
+              <!-- Bottom surviving sheets (40 pages) -->
+              <path d="M72 190 L212 190 L226 174 L86 174 Z" fill="var(--bg-inspector)" stroke="var(--line-strong)" stroke-width="1.3"/>
+              <path d="M72 178 L212 178 L226 162 L86 162 Z" fill="var(--bg-inspector)" stroke="var(--line-strong)" stroke-width="1.3"/>
+              <path d="M72 166 L212 166 L226 150 L86 150 Z" fill="var(--bg-inspector)" stroke="var(--line-strong)" stroke-width="1.3"/>
+
+              <!-- Upper sheets (lost in accident mode) -->
+              <g id="fig1-lost-sheets" class="anim-smooth">
+                <path d="M72 146 L212 146 L226 130 L86 130 Z" fill="var(--accent-red-soft)" stroke="var(--accent-red)" stroke-width="1.3" stroke-dasharray="4 3"/>
+                <path d="M72 134 L212 134 L226 118 L86 118 Z" fill="var(--accent-red-soft)" stroke="var(--accent-red)" stroke-width="1.3" stroke-dasharray="4 3"/>
+                <path d="M72 122 L212 122 L226 106 L86 106 Z" fill="var(--accent-red-soft)" stroke="var(--accent-red)" stroke-width="1.3" stroke-dasharray="4 3"/>
+                <path d="M72 110 L212 110 L226 94 L86 94 Z" fill="var(--accent-red-soft)" stroke="var(--accent-red)" stroke-width="1.3" stroke-dasharray="4 3"/>
+              </g>
+
+              <!-- Slash mark -->
+              <line id="fig1-slash" class="anim-smooth" x1="62" y1="156" x2="236" y2="96" stroke="var(--accent-red)" stroke-width="2" stroke-linecap="round"/>
+
+              <text id="fig1-page-count" x="148" y="72" text-anchor="middle" font-size="14" font-weight="400" fill="var(--accent-red)">80 页 → 40 页</text>
+              <text x="148" y="232" text-anchor="middle" font-size="13" font-weight="300" fill="var(--text-muted)">无备份覆盖</text>
+            </g>
+
+            <!-- Soft divider -->
+            <line x1="278" y1="34" x2="278" y2="236" stroke="var(--line-subtle)" stroke-width="1.5" stroke-dasharray="4 5"/>
+
+            <!-- Right: Git Timeline Branches -->
+            <g>
+              <!-- Main trunk -->
+              <line x1="335" y1="154" x2="690" y2="154" stroke="var(--accent-teal)" stroke-width="2.5" stroke-linecap="round"/>
+
+              <!-- AI edit branch swooping up -->
+              <path d="M460 154 C495 154, 505 84, 545 84 L615 84" fill="none" stroke="var(--accent-red)" stroke-width="2" stroke-dasharray="5 4" stroke-linecap="round"/>
+
+              <!-- Rewind dashed arc -->
+              <path id="fig1-rewind-arc" class="anim-smooth" d="M585 98 C560 132, 515 142, 476 149" fill="none" stroke="var(--accent-teal)" stroke-width="2" stroke-dasharray="4 3" opacity="0.35"/>
+              <polygon id="fig1-rewind-arrow" class="anim-smooth" points="472,150 482,143 481,154" fill="var(--accent-teal)" opacity="0.35"/>
+
+              <!-- Node 1: Init 80p -->
+              <g class="svg-hotspot" tabindex="0" role="button" data-fig1-pick="v1" aria-label="初始快照 80 页">
+                <circle cx="355" cy="154" r="11" fill="var(--bg-inspector)" stroke="var(--accent-teal)" stroke-width="2.5"/>
+                <circle cx="355" cy="154" r="4" fill="var(--accent-teal)"/>
+                <text x="355" y="192" text-anchor="middle" font-size="13" font-weight="300" fill="var(--text-muted)">初稿 · 80页</text>
+              </g>
+
+              <!-- Node 2: Safe checkpoint -->
+              <g class="svg-hotspot" tabindex="0" role="button" data-fig1-pick="v2" aria-label="改稿前快照">
+                <circle cx="460" cy="154" r="12" fill="var(--bg-inspector)" stroke="var(--accent-teal)" stroke-width="2.5"/>
+                <circle cx="460" cy="154" r="5" fill="var(--accent-teal)"/>
+                <text x="460" y="192" text-anchor="middle" font-size="13" font-weight="300" fill="var(--text-muted)">改稿前快照</text>
+              </g>
+
+              <!-- Node 3: AI branch misdelete -->
+              <g class="svg-hotspot" tabindex="0" role="button" data-fig1-pick="ai" aria-label="AI 误删分支">
+                <circle cx="585" cy="84" r="12" fill="var(--bg-inspector)" stroke="var(--accent-red)" stroke-width="2.5"/>
+                <line x1="580" y1="79" x2="590" y2="89" stroke="var(--accent-red)" stroke-width="2" stroke-linecap="round"/>
+                <line x1="590" y1="79" x2="580" y2="89" stroke="var(--accent-red)" stroke-width="2" stroke-linecap="round"/>
+                <text x="585" y="56" text-anchor="middle" font-size="13" font-weight="300" fill="var(--accent-red)">AI 误删 · 40页</text>
+              </g>
+
+              <!-- Node 4: Restored -->
+              <g class="svg-hotspot" tabindex="0" role="button" data-fig1-pick="restore" aria-label="回退恢复汇报">
+                <circle id="fig1-restore-ring" cx="680" cy="154" r="17" fill="var(--accent-teal-soft)" class="pulse-ring" opacity="0"/>
+                <circle cx="680" cy="154" r="12" fill="var(--accent-teal)"/>
+                <polyline points="674,154 678,158 686,149" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <text x="680" y="192" text-anchor="middle" font-size="13" font-weight="300" fill="var(--text-muted)">回退完整稿</text>
+              </g>
+
+              <text x="520" y="232" text-anchor="middle" font-size="13" font-weight="300" fill="var(--accent-teal)">Git 分支树 · 随时回溯</text>
+            </g>
+          </svg>
+        </div>
+
+        <div class="inspector-box" id="fig1-inspector">
+          <span class="inspector-dot is-red"></span>
+          <div>
+            <div class="inspector-title">没有版本保护的单线修改</div>
+            <div class="inspector-desc">在同一份文件里直接覆盖，AI 工具一旦删改失控，被裁掉的那 40 多页会瞬间消失，只剩一个多小时重拼根本来不及。</div>
+          </div>
+        </div>
+        <figcaption>图 1 · 当修改没有独立分支和历史快照时，任何一次误操作都会直接抹掉原本的完整工作。</figcaption>
+      </figure>
+
+      <p class="prose-bridge">后悔没用 Git 管理文档时，我忍不住想得更远：幸好 Linus 把 Git 和 Linux 开源了，如果换成我，或者假如我是做 DeepSeek 的梁文锋，真的舍得把这么重要的东西交给所有人吗？</p>
+    </section>
+
+    <!-- Section 2 -->
+    <section class="note-section" aria-labelledby="sec-2">
+      <div class="section-meta">
+        <i data-lucide="sparkles"></i>
+        <span>早年习惯 · 藏私到破壳</span>
+      </div>
+      <h2 id="sec-2">从偷偷收藏到被 GitHub 领进门</h2>
+      <p class="prose">认真反思自己，我其实一直不是无私的人：小学发现好玩意儿不想告诉别人，高中碰到好听的歌想自己偷偷听，大学找到好用的学习网站也习惯藏着。直到大三那门加密算法课经老师介绍在 GitHub 放了几个小项目，我才在后来校招面试时靠那点不算大的开源记录拿到了入场券。</p>
+
+      <figure class="visual-stage" id="fig-2">
+        <div class="stage-toolbar">
+          <span class="stage-hint">
+            <i data-lucide="mouse-pointer-click"></i>
+            <span>切换心态或点击图中的时间节点</span>
+          </span>
+          <div class="pill-group" role="tablist" aria-label="分享心态对比">
+            <button class="pill-btn is-active" data-fig2-mode="closed" type="button">封闭私藏</button>
+            <button class="pill-btn" data-fig2-mode="open" type="button">公开开源</button>
+          </div>
+        </div>
+
+        <div class="svg-wrap">
+          <svg viewBox="0 0 760 302" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="从封闭玻璃罩到向外扩散的开源涟漪">
+            <!-- Ripples (visible in open mode) -->
+            <g id="fig2-ripples" class="anim-smooth" opacity="0.18">
+              <circle cx="240" cy="148" r="108" fill="none" stroke="var(--accent-teal)" stroke-width="1.3" stroke-dasharray="5 5"/>
+              <circle cx="240" cy="148" r="168" fill="none" stroke="var(--accent-teal)" stroke-width="1.2" stroke-dasharray="4 6"/>
+              <circle cx="240" cy="148" r="235" fill="none" stroke="var(--accent-teal)" stroke-width="1.1" stroke-dasharray="3 7"/>
+            </g>
+
+            <!-- Light beam to career door (open mode) -->
+            <path id="fig2-beam" class="anim-smooth" d="M265 148 L645 148" stroke="var(--accent-teal)" stroke-width="2" stroke-dasharray="6 4" opacity="0.22"/>
+
+            <!-- Glass Dome arcs around center crystal -->
+            <g id="fig2-dome" class="anim-smooth" style="transform-origin: 240px 148px;">
+              <path d="M172 148 A68 68 0 0 1 308 148" fill="none" stroke="var(--accent-amber)" stroke-width="2.5" stroke-linecap="round"/>
+              <path d="M172 148 A68 68 0 0 0 308 148" fill="none" stroke="var(--accent-amber)" stroke-width="2.5" stroke-linecap="round"/>
+              <circle cx="240" cy="148" r="82" fill="none" stroke="var(--line-strong)" stroke-width="1.2"/>
+            </g>
+
+            <!-- Center Crystal (The Good Stuff) -->
+            <g class="svg-hotspot" tabindex="0" role="button" data-fig2-pick="core" aria-label="发现的好东西">
+              <polygon points="240,114 268,148 240,182 212,148" fill="var(--accent-amber-soft)" stroke="var(--accent-amber)" stroke-width="2"/>
+              <polygon points="240,114 254,148 240,182 226,148" fill="var(--accent-amber)" opacity="0.24"/>
+              <text x="240" y="278" text-anchor="middle" font-size="13" font-weight="300" fill="var(--text-muted)" stroke="var(--bg-surface)" stroke-width="5" paint-order="stroke">珍视的发现</text>
+            </g>
+
+            <!-- Orbiting closed-era dots -->
+            <g class="svg-hotspot" tabindex="0" role="button" data-fig2-pick="primary" aria-label="小学阶段">
+              <line x1="158" y1="88" x2="188" y2="112" stroke="var(--line-strong)" stroke-width="1"/>
+              <circle cx="150" cy="82" r="7" fill="var(--accent-amber)"/>
+              <text x="136" y="72" text-anchor="end" font-size="13" font-weight="300" fill="var(--text-muted)">小学 · 藏好物</text>
+            </g>
+
+            <g class="svg-hotspot" tabindex="0" role="button" data-fig2-pick="high" aria-label="高中阶段">
+              <line x1="154" y1="210" x2="188" y2="184" stroke="var(--line-strong)" stroke-width="1"/>
+              <circle cx="146" cy="216" r="7" fill="var(--accent-amber)"/>
+              <text x="132" y="222" text-anchor="end" font-size="13" font-weight="300" fill="var(--text-muted)">高中 · 偷偷听歌</text>
+            </g>
+
+            <g class="svg-hotspot" tabindex="0" role="button" data-fig2-pick="college" aria-label="大学阶段">
+              <line x1="322" y1="88" x2="292" y2="112" stroke="var(--line-strong)" stroke-width="1"/>
+              <circle cx="330" cy="82" r="7" fill="var(--accent-amber)"/>
+              <text x="344" y="76" text-anchor="start" font-size="13" font-weight="300" fill="var(--text-muted)">大学 · 私藏网站</text>
+            </g>
+
+            <!-- Open-era milestones along the outward beam -->
+            <g class="svg-hotspot" tabindex="0" role="button" data-fig2-pick="crypto" aria-label="大三加密算法课">
+              <circle cx="420" cy="148" r="10" fill="var(--bg-inspector)" stroke="var(--accent-teal)" stroke-width="2.2"/>
+              <circle cx="420" cy="148" r="4" fill="var(--accent-teal)"/>
+              <text x="420" y="184" text-anchor="middle" font-size="13" font-weight="300" fill="var(--text-muted)">大三 · 加密课</text>
+            </g>
+
+            <g class="svg-hotspot" tabindex="0" role="button" data-fig2-pick="github" aria-label="GitHub 小项目">
+              <circle cx="545" cy="148" r="10" fill="var(--bg-inspector)" stroke="var(--accent-teal)" stroke-width="2.2"/>
+              <circle cx="545" cy="148" r="4" fill="var(--accent-teal)"/>
+              <text x="545" y="118" text-anchor="middle" font-size="13" font-weight="300" fill="var(--text-muted)">GitHub 练习</text>
+            </g>
+
+            <!-- Career Door Icon -->
+            <g class="svg-hotspot" tabindex="0" role="button" data-fig2-pick="offer" aria-label="意外拿到的工作机会">
+              <path d="M645 182 L645 128 A22 22 0 0 1 689 128 L689 182 Z" fill="var(--accent-teal-soft)" stroke="var(--accent-teal)" stroke-width="2"/>
+              <circle cx="678" cy="154" r="3" fill="var(--accent-teal)"/>
+              <text x="667" y="206" text-anchor="middle" font-size="13" font-weight="300" fill="var(--accent-teal)">第一份工作</text>
+            </g>
+          </svg>
+        </div>
+
+        <div class="inspector-box" id="fig2-inspector">
+          <span class="inspector-dot is-amber"></span>
+          <div>
+            <div class="inspector-title">把好东西罩在玻璃壳里</div>
+            <div class="inspector-desc">从小学到大学，发现好歌、好网站时第一反应都是独自留存；东西还在手里，但影响半径也始终停留在罩子以内。</div>
+          </div>
+        </div>
+        <figcaption>图 2 · 原本以为公开会失去独占优势，结果几段放在 GitHub 上的普通练习，反而为刚毕业能力尚浅的我推开了面试那扇门。</figcaption>
+      </figure>
+    </section>
+
+    <!-- Section 3 -->
+    <section class="note-section" aria-labelledby="sec-3">
+      <div class="section-meta">
+        <i data-lucide="layers"></i>
+        <span>职场第一年 · 视野反转</span>
+      </div>
+      <h2 id="sec-3">师傅笑问“知识学完了吗”</h2>
+      <p class="prose">进公司后，一位工作五年的师傅手把手教我做开发。刚毕业一两年成长最快，做过几个产品后我开始有些膨胀，问他“教会我之后难道不担心被我替代吗”，他没多辩解，只笑着问了我一个问题。</p>
+
+      <figure class="visual-stage" id="fig-3">
+        <div class="stage-toolbar">
+          <span class="stage-hint">
+            <i data-lucide="mouse-pointer-click"></i>
+            <span>切换视角，或点击水面上下各层块</span>
+          </span>
+          <div class="pill-group" role="tablist" aria-label="认知深度切换">
+            <button class="pill-btn is-active" data-fig3-mode="shallow" type="button">一年时的自信</button>
+            <button class="pill-btn" data-fig3-mode="deep" type="button">师傅的视角</button>
+          </div>
+        </div>
+
+        <div class="svg-wrap">
+          <svg viewBox="0 0 760 320" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="水面上的几个产品与水下庞大的全栈知识冰山">
+            <defs>
+              <linearGradient id="waterGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="var(--accent-indigo)" stop-opacity="0.09"/>
+                <stop offset="100%" stop-color="var(--accent-indigo)" stop-opacity="0.02"/>
+              </linearGradient>
+            </defs>
+
+            <!-- Underwater area -->
+            <rect x="20" y="122" width="720" height="182" rx="12" fill="url(#waterGrad)"/>
+
+            <!-- Deep spotlight beam (revealed in deep mode) -->
+            <polygon id="fig3-deep-beam" class="anim-smooth" points="380,44 175,296 585,296" fill="var(--accent-indigo-soft)" opacity="0"/>
+
+            <!-- Shallow spotlight cone (bright in shallow mode) -->
+            <polygon id="fig3-shallow-beam" class="anim-smooth" points="232,80 325,44 335,120" fill="var(--accent-amber-soft)" opacity="0.85"/>
+
+            <!-- Iceberg tip above water -->
+            <g class="svg-hotspot" tabindex="0" role="button" data-fig3-pick="tip" aria-label="水上做过的几个产品">
+              <polygon points="330,122 380,44 430,122" fill="var(--bg-inspector)" stroke="var(--accent-amber)" stroke-width="2"/>
+              <line x1="380" y1="44" x2="380" y2="122" stroke="var(--line-strong)" stroke-width="1"/>
+              <text x="380" y="34" text-anchor="middle" font-size="13" font-weight="300" fill="var(--accent-amber)">几个产品 · 1年经验</text>
+            </g>
+
+            <!-- Apprentice silhouette (left) -->
+            <g class="svg-hotspot" tabindex="0" role="button" data-fig3-pick="me" aria-label="初出茅庐的我">
+              <circle cx="218" cy="72" r="10" fill="none" stroke="var(--accent-amber)" stroke-width="2"/>
+              <path d="M202 108 C202 92, 234 92, 234 108" fill="none" stroke="var(--accent-amber)" stroke-width="2" stroke-linecap="round"/>
+              <text x="172" y="88" text-anchor="end" font-size="13" font-weight="300" fill="var(--text-muted)">担心替代师傅</text>
+            </g>
+
+            <!-- Mentor silhouette (right) -->
+            <g class="svg-hotspot" tabindex="0" role="button" data-fig3-pick="mentor" aria-label="工作五年的师傅">
+              <circle cx="536" cy="68" r="10" fill="none" stroke="var(--accent-teal)" stroke-width="2"/>
+              <path d="M518 108 C518 90, 554 90, 554 108" fill="none" stroke="var(--accent-teal)" stroke-width="2" stroke-linecap="round"/>
+              <text x="568" y="88" text-anchor="start" font-size="13" font-weight="300" fill="var(--accent-teal)">师傅 · 5年经验</text>
+            </g>
+
+            <!-- Waterline -->
+            <path d="M20 122 Q110 116 200 122 T380 122 T560 122 T740 122" fill="none" stroke="var(--accent-indigo)" stroke-width="1.8" opacity="0.65"/>
+            <text x="724" y="112" text-anchor="end" font-size="13" font-weight="300" fill="var(--text-faint)">认知海面</text>
+
+            <!-- Underwater iceberg facets -->
+            <g id="fig3-underwater" class="anim-smooth" opacity="0.28">
+              <g class="svg-hotspot" tabindex="0" role="button" data-fig3-pick="fe" aria-label="前端领域">
+                <polygon points="330,122 232,188 340,198 380,122" fill="var(--bg-inspector)" stroke="var(--accent-indigo)" stroke-width="1.5"/>
+                <text x="304" y="172" text-anchor="middle" font-size="13" font-weight="300" fill="var(--text-primary)">前端</text>
+              </g>
+              <g class="svg-hotspot" tabindex="0" role="button" data-fig3-pick="be" aria-label="后端领域">
+                <polygon points="380,122 340,198 446,192 430,122" fill="var(--bg-inspector)" stroke="var(--accent-indigo)" stroke-width="1.5"/>
+                <text x="392" y="172" text-anchor="middle" font-size="13" font-weight="300" fill="var(--text-primary)">后端</text>
+              </g>
+              <g class="svg-hotspot" tabindex="0" role="button" data-fig3-pick="db" aria-label="数据库与存储">
+                <polygon points="430,122 446,192 544,186" fill="var(--bg-inspector)" stroke="var(--accent-indigo)" stroke-width="1.5"/>
+                <text x="478" y="170" text-anchor="middle" font-size="13" font-weight="300" fill="var(--text-primary)">数据库</text>
+              </g>
+              <g class="svg-hotspot" tabindex="0" role="button" data-fig3-pick="linux" aria-label="Linux 底层">
+                <polygon points="232,188 340,198 378,286 276,258" fill="var(--bg-inspector)" stroke="var(--accent-indigo)" stroke-width="1.5"/>
+                <text x="312" y="238" text-anchor="middle" font-size="13" font-weight="300" fill="var(--text-primary)">Linux 底层</text>
+              </g>
+              <g class="svg-hotspot" tabindex="0" role="button" data-fig3-pick="ops" aria-label="底层运维">
+                <polygon points="340,198 446,192 544,186 462,272 378,286" fill="var(--bg-inspector)" stroke="var(--accent-indigo)" stroke-width="1.5"/>
+                <text x="444" y="236" text-anchor="middle" font-size="13" font-weight="300" fill="var(--text-primary)">底层运维</text>
+              </g>
+            </g>
+          </svg>
+        </div>
+
+        <div class="inspector-box" id="fig3-inspector">
+          <span class="inspector-dot is-amber"></span>
+          <div>
+            <div class="inspector-title">水上那一小角带来的自信错觉</div>
+            <div class="inspector-desc">从学校人变成职场人，一年多做出几个产品确实进步飞快，站在水面之上很容易以为软件开发“好像也不难”。</div>
+          </div>
+        </div>
+        <figcaption>图 3 · 师傅反问“你把行业的知识学完了吗”，才让我意识到自己越学越觉得水下还有无数未知领域。</figcaption>
+      </figure>
+
+      <p class="prose-bridge">即便承认行业知识学不完，当时的我还是不服气，暗暗立志要当一个前端、后端、数据库和 Linux 运维全能的全栈专家。</p>
+    </section>
+
+    <!-- Section 4 -->
+    <section class="note-section" aria-labelledby="sec-4">
+      <div class="section-meta">
+        <i data-lucide="box"></i>
+        <span>业余突破 · 3D 引擎</span>
+      </div>
+      <h2 id="sec-4">三天被戳破的 3D 引擎美梦</h2>
+      <p class="prose">怀着证明自己的念头，我在业余时间写了一套 3D 游戏引擎，得意地拿给做开发的同班同学看，还叮嘱他千万保密、将来靠它财务自由了带他一把。没料到他一晚上就看出连接方式与状态保存的问题，三天挑出一堆漏洞，直接推着我把引擎开源了出来。</p>
+
+      <figure class="visual-stage" id="fig-4">
+        <div class="stage-toolbar">
+          <span class="stage-hint">
+            <i data-lucide="mouse-pointer-click"></i>
+            <span>按顺序切换三幕，或点击棱镜与裂纹</span>
+          </span>
+          <div class="pill-group" role="tablist" aria-label="3D 引擎经历阶段">
+            <button class="pill-btn is-active" data-fig4-mode="pride" type="button">1 闭门得意</button>
+            <button class="pill-btn" data-fig4-mode="crack" type="button">2 同学挑刺</button>
+            <button class="pill-btn" data-fig4-mode="vast" type="button">3 开源入海</button>
+          </div>
+        </div>
+
+        <div class="svg-wrap">
+          <svg viewBox="0 0 760 306" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="3D 引擎从闭门自信到同学挑刺再到融入广阔开源星空">
+            <!-- Stage 3 background: Constellation of vast open-source ecosystem -->
+            <g id="fig4-constellation" class="anim-smooth" opacity="0.1">
+              <circle cx="380" cy="148" r="126" fill="none" stroke="var(--line-strong)" stroke-width="1" stroke-dasharray="3 5"/>
+              <circle cx="380" cy="148" r="78" fill="none" stroke="var(--line-strong)" stroke-width="1" stroke-dasharray="3 5"/>
+              <line x1="160" y1="74" x2="290" y2="110" stroke="var(--line-strong)" stroke-width="1"/>
+              <line x1="290" y1="110" x2="380" y2="148" stroke="var(--line-strong)" stroke-width="1"/>
+              <line x1="590" y1="72" x2="470" y2="108" stroke="var(--line-strong)" stroke-width="1"/>
+              <line x1="470" y1="108" x2="380" y2="148" stroke="var(--line-strong)" stroke-width="1"/>
+              <line x1="185" y1="226" x2="305" y2="195" stroke="var(--line-strong)" stroke-width="1"/>
+              <line x1="575" y1="224" x2="460" y2="195" stroke="var(--line-strong)" stroke-width="1"/>
+
+              <g class="svg-hotspot" tabindex="0" role="button" data-fig4-pick="masters" aria-label="行业大佬的视角">
+                <circle cx="160" cy="74" r="13" fill="var(--accent-teal-soft)" stroke="var(--accent-teal)" stroke-width="1.8"/>
+                <circle cx="590" cy="72" r="15" fill="var(--accent-teal-soft)" stroke="var(--accent-teal)" stroke-width="1.8"/>
+                <circle cx="185" cy="226" r="10" fill="var(--accent-teal-soft)" stroke="var(--accent-teal)" stroke-width="1.6"/>
+                <circle cx="575" cy="224" r="11" fill="var(--accent-teal-soft)" stroke="var(--accent-teal)" stroke-width="1.6"/>
+                <text x="590" y="48" text-anchor="middle" font-size="13" font-weight="300" fill="var(--accent-teal)">业内大佬</text>
+                <text x="160" y="50" text-anchor="middle" font-size="13" font-weight="300" fill="var(--accent-teal)">庞大生态</text>
+              </g>
+            </g>
+
+            <!-- Stage 1 aura: Patent / wealth halo -->
+            <g id="fig4-halo" class="anim-smooth" opacity="1">
+              <circle cx="380" cy="148" r="88" fill="none" stroke="var(--accent-amber)" stroke-width="1.5" stroke-dasharray="6 5"/>
+              <text x="180" y="98" text-anchor="end" font-size="13" font-weight="300" fill="var(--accent-amber)">幻想申请专利</text>
+              <line x1="190" y1="94" x2="296" y2="122" stroke="var(--accent-amber)" stroke-width="1" stroke-dasharray="3 3"/>
+              <text x="580" y="98" text-anchor="start" font-size="13" font-weight="300" fill="var(--accent-amber)">幻想财务自由</text>
+              <line x1="570" y1="94" x2="464" y2="122" stroke="var(--accent-amber)" stroke-width="1" stroke-dasharray="3 3"/>
+            </g>
+
+            <!-- Center 3D Isometric Cube (Game Engine) -->
+            <g id="fig4-engine" class="anim-smooth svg-hotspot" style="transform-origin: 380px 148px;" tabindex="0" role="button" data-fig4-pick="engine" aria-label="自研 3D 游戏引擎">
+              <!-- Outer hexagon -->
+              <polygon points="380,82 440,115 440,181 380,214 320,181 320,115" fill="var(--bg-inspector)" stroke="var(--accent-amber)" stroke-width="2.2"/>
+              <!-- Inner 3D lines -->
+              <line x1="380" y1="148" x2="380" y2="82" stroke="var(--accent-amber)" stroke-width="1.4" opacity="0.45"/>
+              <line x1="380" y1="148" x2="320" y2="115" stroke="var(--accent-amber)" stroke-width="1.8"/>
+              <line x1="380" y1="148" x2="440" y2="115" stroke="var(--accent-amber)" stroke-width="1.8"/>
+              <line x1="380" y1="148" x2="380" y2="214" stroke="var(--accent-amber)" stroke-width="1.8"/>
+            </g>
+            <text class="svg-hotspot" tabindex="0" role="button" data-fig4-pick="engine" aria-label="自研 3D 游戏引擎标签" x="380" y="256" text-anchor="middle" font-size="13" font-weight="300" fill="var(--text-muted)" stroke="var(--bg-surface)" stroke-width="5" paint-order="stroke">3D 引擎</text>
+
+            <!-- Stage 2: Classmate diagnostic beams & flaws -->
+            <g id="fig4-cracks" class="anim-smooth" opacity="0">
+              <g class="svg-hotspot" tabindex="0" role="button" data-fig4-pick="short" aria-label="短连接问题">
+                <line x1="168" y1="112" x2="326" y2="132" stroke="var(--accent-red)" stroke-width="2" stroke-linecap="round"/>
+                <circle cx="328" cy="132" r="5" fill="var(--accent-red)"/>
+                <text x="156" y="116" text-anchor="end" font-size="13" font-weight="300" fill="var(--accent-red)">错用短连接</text>
+              </g>
+
+              <g class="svg-hotspot" tabindex="0" role="button" data-fig4-pick="state" aria-label="状态保存漏洞">
+                <line x1="168" y1="186" x2="326" y2="170" stroke="var(--accent-red)" stroke-width="2" stroke-linecap="round"/>
+                <circle cx="328" cy="170" r="5" fill="var(--accent-red)"/>
+                <text x="156" y="190" text-anchor="end" font-size="13" font-weight="300" fill="var(--accent-red)">状态怎么存</text>
+              </g>
+
+              <g class="svg-hotspot" tabindex="0" role="button" data-fig4-pick="threedays" aria-label="三天连环提问">
+                <line x1="592" y1="148" x2="438" y2="148" stroke="var(--accent-red)" stroke-width="2" stroke-linecap="round"/>
+                <circle cx="436" cy="148" r="5" fill="var(--accent-red)"/>
+                <text x="604" y="152" text-anchor="start" font-size="13" font-weight="300" fill="var(--accent-red)">三天连环挑刺</text>
+              </g>
+            </g>
+          </svg>
+        </div>
+
+        <div class="inspector-box" id="fig4-inspector">
+          <span class="inspector-dot is-amber"></span>
+          <div>
+            <div class="inspector-title">一个人的“核心技术”幻觉</div>
+            <div class="inspector-desc">刚写完 3D 引擎时自信满满，觉得里面都是别人想不到的巧思，甚至盘算着申请专利、保密变现。</div>
+          </div>
+        </div>
+        <figcaption>图 4 · 自己闭门打磨时看着无懈可击，直到同学指出连接与状态缺陷、业内大佬看过后一笑而过，才看清井外的天地。</figcaption>
+      </figure>
+
+      <details class="deep-note">
+        <summary>
+          <span class="summary-left">
+            <i data-lucide="book-open"></i>
+            <span>回看那次关于“核心技术”的幻灭</span>
+          </span>
+          <i class="summary-chevron" data-lucide="chevron-down"></i>
+        </summary>
+        <div class="details-body">
+          <p>同学和我起步差不多、学过的课程也相近，只因为工作后钻研领域不同，他对软件架构的思考深度完全拉开了差距。要是不拿给他看，我根本不会发现自己的代码经不起推敲。</p>
+          <p>后来把引擎开源到网上，在游戏圈和行业大佬聊天时请他们指点，大家看过之后只是淡然一笑。那一刻我突然觉得，先前把那些小巧思视若珍宝、生怕被人学去的想法实在是太可笑了。</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- Section 5 -->
+    <section class="note-section" aria-labelledby="sec-5">
+      <div class="section-meta">
+        <i data-lucide="shield-question"></i>
+        <span>结尾悬念 · 公开与保护</span>
+      </div>
+      <h2 id="sec-5">代码全公开之后，秘密藏在哪里</h2>
+      <p class="prose">真把软件开源交出去之后，一个很现实的新问题随之冒了出来：不管是公司产品还是个人项目，如果源码谁都能看见，我该如何把需要保密的数据和不想暴露的部分安全存起来，不让攻击者窥探？</p>
+
+      <figure class="visual-stage" id="fig-5">
+        <div class="stage-toolbar">
+          <span class="stage-hint">
+            <i data-lucide="mouse-pointer-click"></i>
+            <span>对比两种保护思路，或点击图内机关</span>
+          </span>
+          <div class="pill-group" role="tablist" aria-label="安全思路对比">
+            <button class="pill-btn" data-fig5-mode="obscure" type="button">只靠藏起源码</button>
+            <button class="pill-btn is-active" data-fig5-mode="separate" type="button">代码透明 + 密钥独立</button>
+          </div>
+        </div>
+
+        <div class="svg-wrap">
+          <svg viewBox="0 0 760 260" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="透明机械锁箱与独立密钥分离图解">
+            <!-- Left: Transparent Logic Box -->
+            <g class="svg-hotspot" tabindex="0" role="button" data-fig5-pick="box" aria-label="透明开源逻辑盒">
+              <rect id="fig5-box-shell" class="anim-smooth" x="150" y="42" width="265" height="168" rx="16" fill="var(--bg-inspector)" stroke="var(--accent-teal)" stroke-width="2"/>
+
+              <!-- Interlocking visible gears -->
+              <g id="fig5-gears" class="anim-smooth" opacity="1">
+                <circle cx="222" cy="108" r="28" fill="none" stroke="var(--accent-teal)" stroke-width="2" stroke-dasharray="7 4"/>
+                <circle cx="222" cy="108" r="10" fill="var(--accent-teal-soft)" stroke="var(--accent-teal)" stroke-width="1.5"/>
+
+                <circle cx="272" cy="146" r="22" fill="none" stroke="var(--accent-indigo)" stroke-width="2" stroke-dasharray="6 4"/>
+                <circle cx="272" cy="146" r="7" fill="var(--accent-indigo-soft)" stroke="var(--accent-indigo)" stroke-width="1.5"/>
+              </g>
+
+              <!-- Core Secret Data -->
+              <g class="svg-hotspot" tabindex="0" role="button" data-fig5-pick="core" aria-label="受保护的核心数据">
+                <polygon points="352,96 382,126 352,156 322,126" fill="var(--accent-red-soft)" stroke="var(--accent-red)" stroke-width="2"/>
+                <circle cx="352" cy="126" r="5" fill="var(--accent-red)"/>
+              </g>
+
+              <text id="fig5-box-label" x="282" y="236" text-anchor="middle" font-size="13" font-weight="300" fill="var(--accent-teal)">公开逻辑 · 齿轮透明</text>
+            </g>
+
+            <!-- Attacker Probe Arrow from left -->
+            <g class="svg-hotspot" tabindex="0" role="button" data-fig5-pick="probe" aria-label="攻击者探测路径">
+              <path id="fig5-probe-line" class="anim-smooth" d="M46 126 L138 126" stroke="var(--accent-red)" stroke-width="2" stroke-dasharray="4 3"/>
+              <polygon id="fig5-probe-head" class="anim-smooth" points="144,126 134,120 134,132" fill="var(--accent-red)"/>
+              <line id="fig5-shield" class="anim-smooth" x1="150" y1="90" x2="150" y2="162" stroke="var(--accent-teal)" stroke-width="4" stroke-linecap="round"/>
+              <text x="92" y="108" text-anchor="middle" font-size="13" font-weight="300" fill="var(--accent-red)">攻击探测</text>
+            </g>
+
+            <!-- Dashed separation boundary -->
+            <line x1="464" y1="34" x2="464" y2="226" stroke="var(--line-strong)" stroke-width="1.5" stroke-dasharray="5 5"/>
+
+            <!-- Right: Separate Private Key -->
+            <g id="fig5-key-zone" class="anim-smooth svg-hotspot" tabindex="0" role="button" data-fig5-pick="key" aria-label="独立保存的密钥">
+              <rect x="510" y="64" width="180" height="124" rx="14" fill="var(--accent-amber-soft)" stroke="var(--accent-amber)" stroke-width="1.6" stroke-dasharray="5 4"/>
+
+              <!-- Geometric Key Illustration -->
+              <circle cx="566" cy="126" r="18" fill="none" stroke="var(--accent-amber)" stroke-width="2.5"/>
+              <circle cx="566" cy="126" r="6" fill="var(--accent-amber)"/>
+              <line x1="584" y1="126" x2="652" y2="126" stroke="var(--accent-amber)" stroke-width="2.5" stroke-linecap="round"/>
+              <line x1="628" y1="126" x2="628" y2="142" stroke="var(--accent-amber)" stroke-width="2.5" stroke-linecap="round"/>
+              <line x1="646" y1="126" x2="646" y2="138" stroke="var(--accent-amber)" stroke-width="2.5" stroke-linecap="round"/>
+
+              <!-- Key alignment ray -->
+              <line id="fig5-key-ray" class="anim-smooth" x1="382" y1="126" x2="544" y2="126" stroke="var(--accent-amber)" stroke-width="1.5" stroke-dasharray="4 4"/>
+
+              <text x="600" y="236" text-anchor="middle" font-size="13" font-weight="300" fill="var(--accent-amber)">私密密钥 · 单独留存</text>
+            </g>
+          </svg>
+        </div>
+
+        <div class="inspector-box" id="fig5-inspector">
+          <span class="inspector-dot is-teal"></span>
+          <div>
+            <div class="inspector-title">开源算法齿轮，但锁住那把钥匙</div>
+            <div class="inspector-desc">源码可以像透明玻璃盒一样接受所有人检查，但真正决定数据能不能解开的，是放在仓库之外、单独保护的密钥与凭证。</div>
+          </div>
+        </div>
+        <figcaption>图 5 · 开源之后的安全难题，本质上是把“可公开检验的代码逻辑”与“必须离线或服务端隔离的密钥数据”拆开。</figcaption>
+      </figure>
+
+      <details class="deep-note">
+        <summary>
+          <span class="summary-left">
+            <i data-lucide="key-round"></i>
+            <span>大三的加密算法课其实早就埋下过提示</span>
+          </span>
+          <i class="summary-chevron" data-lucide="chevron-down"></i>
+        </summary>
+        <div class="details-body">
+          <p>演讲末尾我一直纠结“开源之后怎么不让攻击者看到数据”。其实在密码学里有一个经典原则（柯克霍夫原则）：一套加密系统即使把算法和源码全部公开，只要密钥不泄露，数据依然是安全的。</p>
+          <p>在工程实践里，大家也正是靠“开源代码仓库 + 环境变量/密钥管理服务 + 核心敏感逻辑留在服务端”的方式，既享受公开协作的好处，又把秘密留在仓库之外。</p>
+        </div>
+      </details>
+    </section>
+
+    <footer class="doc-footer">
+      <span>个人工程成长随想</span>
+      <span>点击任一图画元素可切换细节说明</span>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      function setInspector(containerId, dotTone, title, desc) {
+        const box = document.getElementById(containerId);
+        if (!box) return;
+        const dot = box.querySelector(".inspector-dot");
+        const titleEl = box.querySelector(".inspector-title");
+        const descEl = box.querySelector(".inspector-desc");
+        dot.className = "inspector-dot " + (dotTone || "");
+        titleEl.textContent = title;
+        descEl.textContent = desc;
+      }
+
+      function bindModeButtons(attr, onSelect) {
+        const buttons = document.querySelectorAll("[" + attr + "]");
+        buttons.forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            buttons.forEach(function (b) { b.classList.remove("is-active"); });
+            btn.classList.add("is-active");
+            onSelect(btn.getAttribute(attr));
+          });
+        });
+      }
+
+      function bindHotspots(attr, map, inspectorId) {
+        document.querySelectorAll("[" + attr + "]").forEach(function (el) {
+          const activate = function () {
+            const key = el.getAttribute(attr);
+            const item = map[key];
+            if (item) {
+              setInspector(inspectorId, item.tone, item.title, item.desc);
+            }
+          };
+          el.addEventListener("click", activate);
+          el.addEventListener("keydown", function (e) {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              activate();
+            }
+          });
+        });
+      }
+
+      /* Figure 1 */
+      const fig1Map = {
+        stack: {
+          tone: "is-red",
+          title: "没有版本保护的单线修改",
+          desc: "在同一份文件里直接覆盖，AI 工具一旦删改失控，被裁掉的那 40 多页会瞬间消失，只剩一个多小时重拼根本来不及。"
+        },
+        v1: {
+          tone: "",
+          title: "初稿快照 · 80 多页完整保存",
+          desc: "只要在改稿前做过一次提交，完整的 80 页内容就会被永久锁在历史记录里，不管后面怎么改都丢不了。"
+        },
+        v2: {
+          tone: "",
+          title: "改稿前建立安全节点",
+          desc: "哪怕凌晨五点到酒店困得睁不开眼，把 AI 修改当成一次独立实验分支，出问题也不会伤及主稿。"
+        },
+        ai: {
+          tone: "is-red",
+          title: "AI 误删发生在旁支上",
+          desc: "即便助手在分支上把材料删掉一半，也只是多了一个失败的尝试节点，随时可以废弃掉。"
+        },
+        restore: {
+          tone: "",
+          title: "沿着时间线秒级回退",
+          desc: "一条回退操作就能恢复到 80 多页的完整版本，顺着这个教训，我开始重新思考 Linus 把 Git 开源的分量。"
+        }
+      };
+
+      const lostSheets = document.getElementById("fig1-lost-sheets");
+      const slash = document.getElementById("fig1-slash");
+      const pageCount = document.getElementById("fig1-page-count");
+      const rewindArc = document.getElementById("fig1-rewind-arc");
+      const rewindArrow = document.getElementById("fig1-rewind-arrow");
+      const restoreRing = document.getElementById("fig1-restore-ring");
+
+      bindModeButtons("data-fig1-mode", function (mode) {
+        if (mode === "accident") {
+          lostSheets.style.opacity = "1";
+          slash.style.opacity = "1";
+          pageCount.textContent = "80 页 → 40 页";
+          pageCount.setAttribute("fill", "var(--accent-red)");
+          rewindArc.style.opacity = "0.35";
+          rewindArrow.style.opacity = "0.35";
+          restoreRing.style.opacity = "0";
+          setInspector("fig1-inspector", "is-red", fig1Map.stack.title, fig1Map.stack.desc);
+        } else {
+          lostSheets.style.opacity = "0.25";
+          slash.style.opacity = "0.18";
+          pageCount.textContent = "若用 Git · 原稿仍在";
+          pageCount.setAttribute("fill", "var(--accent-teal)");
+          rewindArc.style.opacity = "1";
+          rewindArrow.style.opacity = "1";
+          restoreRing.style.opacity = "1";
+          setInspector("fig1-inspector", "", fig1Map.restore.title, fig1Map.restore.desc);
+        }
+      });
+      bindHotspots("data-fig1-pick", fig1Map, "fig1-inspector");
+
+      /* Figure 2 */
+      const fig2Map = {
+        core: {
+          tone: "is-amber",
+          title: "从小习惯把好东西留给自己",
+          desc: "遇到喜欢的东西下意识想独自占有，总觉得分享出去就会少一份独有的优势。"
+        },
+        primary: {
+          tone: "is-amber",
+          title: "小学 · 发现好东西不想告诉人",
+          desc: "最早的性格底色就是偏保守，找到有趣的东西宁愿自己留着玩。"
+        },
+        high: {
+          tone: "is-amber",
+          title: "高中 · 好听的歌偷偷听",
+          desc: "找到一首很喜欢的歌也不太愿意推荐给朋友，只想自己戴着耳机偷偷听。"
+        },
+        college: {
+          tone: "is-amber",
+          title: "大学 · 好用网站自己留着",
+          desc: "哪怕发现特别好用的学习网站，也很少公开分享，算不上天性无私的人。"
+        },
+        crypto: {
+          tone: "",
+          title: "大三加密算法课第一次听见开源",
+          desc: "老师在课上提到开源社区后，我才第一次知道原来代码和工具可以这样向所有人敞开。"
+        },
+        github: {
+          tone: "",
+          title: "在 GitHub 写过几个简单小项目",
+          desc: "当时并没有做出什么了不起的大贡献，只是把平时的练习放了上去。"
+        },
+        offer: {
+          tone: "",
+          title: "校招面试时意外打动面试官",
+          desc: "刚毕业时能力其实并不算强，但面试官看到我早早就在 GitHub 做过项目，直接点头把我招了进去。"
+        }
+      };
+
+      const fig2Dome = document.getElementById("fig2-dome");
+      const fig2Ripples = document.getElementById("fig2-ripples");
+      const fig2Beam = document.getElementById("fig2-beam");
+
+      bindModeButtons("data-fig2-mode", function (mode) {
+        if (mode === "closed") {
+          fig2Dome.style.opacity = "1";
+          fig2Dome.style.transform = "scale(1)";
+          fig2Ripples.style.opacity = "0.18";
+          fig2Beam.style.opacity = "0.22";
+          setInspector("fig2-inspector", "is-amber", "把好东西罩在玻璃壳里", "从小学到大学，发现好歌、好网站时第一反应都是独自留存；东西还在手里，但影响半径也始终停留在罩子以内。");
+        } else {
+          fig2Dome.style.opacity = "0.18";
+          fig2Dome.style.transform = "scale(1.16)";
+          fig2Ripples.style.opacity = "0.95";
+          fig2Beam.style.opacity = "0.9";
+          setInspector("fig2-inspector", "", "把代码放出去，反而推开工作的大门", "大三接触 GitHub 并留下几个小项目后，公开的作品替我做了最好的背书，帮当时实力并不算强的我拿到了第一份工作。");
+        }
+      });
+      bindHotspots("data-fig2-pick", fig2Map, "fig2-inspector");
+
+      /* Figure 3 */
+      const fig3Map = {
+        tip: {
+          tone: "is-amber",
+          title: "水上露出的冰山一角",
+          desc: "跟着师傅做过几个产品后，刚刚跨过入门门槛，很容易把这点熟悉感当成行业的全貌。"
+        },
+        me: {
+          tone: "is-amber",
+          title: "一年多后问出的那句“怕被替代吗”",
+          desc: "当时真觉得开发也不过如此，还好奇师傅手把手教我，难道不怕以后我顶替他的研发职位。"
+        },
+        mentor: {
+          tone: "",
+          title: "师傅笑着问：行业的知识学完了吗",
+          desc: "工作五年的师傅没有说教，只用一句反问让我意识到，真正学进去之后反而越觉得自己无知。"
+        },
+        fe: {
+          tone: "is-indigo",
+          title: "前端交互",
+          desc: "为了不服输，我开始立志当全栈工程师，前端只是水下庞大版图的第一块。"
+        },
+        be: {
+          tone: "is-indigo",
+          title: "后端服务",
+          desc: "不止把接口写通，协议选型、并发和状态管理里处处都是看不见的门道。"
+        },
+        db: {
+          tone: "is-indigo",
+          title: "数据库",
+          desc: "数据怎么落盘、怎么保持一致，和表面做几个增删改查功能完全是两回事。"
+        },
+        linux: {
+          tone: "is-indigo",
+          title: "Linux 底层",
+          desc: "深入到操作系统内核与进程调度，才明白单靠几个框架远远不够。"
+        },
+        ops: {
+          tone: "is-indigo",
+          title: "底层运维",
+          desc: "越往深处补课越发现，一个人哪怕想全栈通吃，面对的也是望不到头的知识海。"
+        }
+      };
+
+      const deepBeam = document.getElementById("fig3-deep-beam");
+      const shallowBeam = document.getElementById("fig3-shallow-beam");
+      const underwater = document.getElementById("fig3-underwater");
+
+      bindModeButtons("data-fig3-mode", function (mode) {
+        if (mode === "shallow") {
+          deepBeam.style.opacity = "0";
+          shallowBeam.style.opacity = "0.85";
+          underwater.style.opacity = "0.28";
+          setInspector("fig3-inspector", "is-amber", fig3Map.tip.title, "从学校人变成职场人，一年多做出几个产品确实进步飞快，站在水面之上很容易以为软件开发“好像也不难”。");
+        } else {
+          deepBeam.style.opacity = "0.95";
+          shallowBeam.style.opacity = "0.22";
+          underwater.style.opacity = "0.96";
+          setInspector("fig3-inspector", "", fig3Map.mentor.title, fig3Map.mentor.desc);
+        }
+      });
+      bindHotspots("data-fig3-pick", fig3Map, "fig3-inspector");
+
+      /* Figure 4 */
+      const fig4Map = {
+        engine: {
+          tone: "is-amber",
+          title: "业余写出的 3D 游戏引擎",
+          desc: "本想借它实现技术突破，写完之后表达欲爆棚，迫不及待想证明自己的实力。"
+        },
+        short: {
+          tone: "is-red",
+          title: "第一晚就被看出错用短连接",
+          desc: "同班同学看了一晚上就指出关键硬伤：这种场景明明该用长连接，我却用了短连接。"
+        },
+        state: {
+          tone: "is-red",
+          title: "状态到底怎么保存",
+          desc: "同为软件开发者，对方因为领域不同、思考更深，一眼就戳中了状态管理的漏洞。"
+        },
+        threedays: {
+          tone: "is-red",
+          title: "三天挑出一堆毛病",
+          desc: "原本还说财务自由了带他一把，结果三天下来备受打击，明白不给外人看就永远发现不了问题。"
+        },
+        masters: {
+          tone: "",
+          title: "开源后业内大佬看了一眼笑了",
+          desc: "在圈里交流后，大佬笑而不语的反应彻底点醒了我：不进开源世界，根本不知道行业有多广阔。"
+        }
+      };
+
+      const fig4Halo = document.getElementById("fig4-halo");
+      const fig4Cracks = document.getElementById("fig4-cracks");
+      const fig4Constellation = document.getElementById("fig4-constellation");
+      const fig4Engine = document.getElementById("fig4-engine");
+
+      bindModeButtons("data-fig4-mode", function (mode) {
+        if (mode === "pride") {
+          fig4Halo.style.opacity = "1";
+          fig4Cracks.style.opacity = "0";
+          fig4Constellation.style.opacity = "0.1";
+          fig4Engine.style.transform = "scale(1)";
+          setInspector("fig4-inspector", "is-amber", "一个人的“核心技术”幻觉", "刚写完 3D 引擎时自信满满，觉得里面都是别人想不到的巧思，甚至盘算着申请专利、保密变现。");
+        } else if (mode === "crack") {
+          fig4Halo.style.opacity = "0";
+          fig4Cracks.style.opacity = "1";
+          fig4Constellation.style.opacity = "0.12";
+          fig4Engine.style.transform = "scale(0.96)";
+          setInspector("fig4-inspector", "is-red", "被同班同学一晚戳破自信", "虽然大家起步相近，但同学看一晚上就指出短连接和状态保存问题，三天挑出一串缺陷，让人一下清醒过来。");
+        } else {
+          fig4Halo.style.opacity = "0";
+          fig4Cracks.style.opacity = "0.15";
+          fig4Constellation.style.opacity = "1";
+          fig4Engine.style.transform = "scale(0.55)";
+          setInspector("fig4-inspector", "", "放进开源生态才看清自己的体量", "把引擎开源给大佬看过之后才明白，自己视若珍宝的“核心技术”在浩瀚的行业面前其实微不足道。");
+        }
+      });
+      bindHotspots("data-fig4-pick", fig4Map, "fig4-inspector");
+
+      /* Figure 5 */
+      const fig5Map = {
+        box: {
+          tone: "",
+          title: "开源的透明盒子",
+          desc: "把代码公开后，所有齿轮如何啮合都会暴露在阳光下，这正是开源协作带来审视与进步的前提。"
+        },
+        core: {
+          tone: "is-red",
+          title: "真正想守住的数据与秘密",
+          desc: "无论是公司产品里的敏感数据，还是个人项目里不想暴露的内容，需要保护的是核心资产本身。"
+        },
+        probe: {
+          tone: "is-red",
+          title: "来自外部的攻击试探",
+          desc: "演讲最后留下的核心担忧：代码都开源了，怎么防止攻击者顺着源码摸到我想隐藏的数据？"
+        },
+        key: {
+          tone: "is-amber",
+          title: "不能放进公开仓库的独立密钥",
+          desc: "就像大三那门加密算法课学过的道理，代码规则可以透明，真正的防线在于密钥与隐私数据单独隔离保存。"
+        }
+      };
+
+      const fig5Shell = document.getElementById("fig5-box-shell");
+      const fig5Gears = document.getElementById("fig5-gears");
+      const fig5BoxLabel = document.getElementById("fig5-box-label");
+      const fig5Shield = document.getElementById("fig5-shield");
+      const fig5ProbeLine = document.getElementById("fig5-probe-line");
+      const fig5ProbeHead = document.getElementById("fig5-probe-head");
+      const fig5KeyZone = document.getElementById("fig5-key-zone");
+      const fig5KeyRay = document.getElementById("fig5-key-ray");
+
+      bindModeButtons("data-fig5-mode", function (mode) {
+        if (mode === "obscure") {
+          fig5Shell.setAttribute("fill", "var(--bg-surface-alt)");
+          fig5Shell.setAttribute("stroke", "var(--accent-red)");
+          fig5Gears.style.opacity = "0.08";
+          fig5BoxLabel.textContent = "封闭黑盒 · 一泄即破";
+          fig5BoxLabel.setAttribute("fill", "var(--accent-red)");
+          fig5Shield.style.opacity = "0.15";
+          fig5ProbeLine.setAttribute("d", "M46 126 L312 126");
+          fig5ProbeHead.setAttribute("points", "320,126 310,120 310,132");
+          fig5KeyZone.style.opacity = "0.25";
+          fig5KeyRay.style.opacity = "0";
+          setInspector("fig5-inspector", "is-red", "只靠“藏起源码”并不稳妥", "以为不开源就绝对安全，一旦代码或巧思外泄，原本依赖隐藏实现的防线就会跟着一起失效。");
+        } else {
+          fig5Shell.setAttribute("fill", "var(--bg-inspector)");
+          fig5Shell.setAttribute("stroke", "var(--accent-teal)");
+          fig5Gears.style.opacity = "1";
+          fig5BoxLabel.textContent = "公开逻辑 · 齿轮透明";
+          fig5BoxLabel.setAttribute("fill", "var(--accent-teal)");
+          fig5Shield.style.opacity = "1";
+          fig5ProbeLine.setAttribute("d", "M46 126 L138 126");
+          fig5ProbeHead.setAttribute("points", "144,126 134,120 134,132");
+          fig5KeyZone.style.opacity = "1";
+          fig5KeyRay.style.opacity = "1";
+          setInspector("fig5-inspector", "", "开源算法齿轮，但锁住那把钥匙", "源码可以像透明玻璃盒一样接受所有人检查，但真正决定数据能不能解开的，是放在仓库之外、单独保护的密钥与凭证。");
+        }
+      });
+      bindHotspots("data-fig5-pick", fig5Map, "fig5-inspector");
+
+      if (window.lucide && typeof window.lucide.createIcons === "function") {
+        window.lucide.createIcons();
+      }
+    })();
+  </script>
+</body>
+</html>

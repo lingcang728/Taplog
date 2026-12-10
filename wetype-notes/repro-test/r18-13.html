@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- PLAN
+核心：拓扑排序只对有向无环图成立；每次取出入度为 0 的点，就能得到一个合法顺序；整个算法的时间大约是 O(V+E)。
+颜色线索：原文讲的是有箭头的依赖图，线索是「有向边」「入度为 0 的起点」「环上的矛盾」→ 主题色：橄榄绿（依赖关系像树枝和叶子）；配合色：赭石 = 现在可以做（入度 0），砖红 = 有环、矛盾，灰紫 = 已经排好的部分
+结构：
+PART 01 拓扑序是什么：每条边 u→v 都要求 u 排在 v 前面，一个图可以有很多种合法顺序
+PART 02 有环就没有拓扑序：用一个三点环说明矛盾
+PART 03 入度：指向某个点的边有几条，决定它能不能先做
+PART 04 算法怎么走：反复取入度为 0 的点，删掉它的出边，更新入度，用一张表跟一轮
+PART 05 复杂度：每个点进一次、每条边看一次，所以是 V+E
+PART 06 为什么要关心复杂度：资源不够用、加机器也救不了的算法
+图：
+- [PART 01] 「先后」关系 → 两个芯片加一个箭头，再给一串排好的顺序（一条边就是一条约束，比整张图更好懂）
+- [PART 02] 环的结构 → SVG 三角形加箭头（形状本身有意义，环就是闭合的圈）
+- [PART 03] 每个点的入度 → 一排小卡，数字放大（数量对比用卡片更直接）
+- [PART 04] 多轮的变化 → HTML 表格，每行一轮，列出删边后入度的变化（过程像表，读者可以逐行对照）
+- [PART 05] V+E 的来源 → 两个并排小卡加一个求和（拆开两个数，读者看到加法）
+- [PART 06] 能算和算不完 → 两张对照卡（对照关系）
+亮点：用入度 0 的点当「可以先做」的信号，颜色从赭石到灰紫，依次变化，读者能看出排序在一步步推进。
+标题装饰：要。取原文的有向图轮廓（三个点连成一圈加一条箭头），放在标题区右上角，透明度低。
+-->
+<title>拓扑排序与复杂度分析</title>
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #f4f5f1;
+  --ink: #23271f;
+  --ink-2: #5d6356;
+  --ink-3: #8b9184;
+  --line: #d9ddd2;
+  --main: #5f7a32;
+  --main-soft: #e4ebd4;
+  --main-deep: #3f5520;
+  --ochre: #b98a2c;
+  --ochre-soft: #f3e7c6;
+  --brick: #b3472f;
+  --brick-soft: #f6dcd3;
+  --grape: #7a6a86;
+  --grape-soft: #e7e1ec;
+  --radius: 14px;
+  --radius-s: 8px;
+  --gap: 16px;
+  --unit: 8px;
+  --fs-title: 40px;
+  --fs-h2: 24px;
+  --fs-body: 17px;
+  --fs-fig: 14px;
+  --fs-small: 13px;
+  --stroke: 2px;
+}
+:root:not([data-theme="light"]) {
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #161a14;
+    --ink: #e6e9df;
+    --ink-2: #adb4a3;
+    --ink-3: #7b8374;
+    --line: #333a2e;
+    --main: #a7c06a;
+    --main-soft: #2b3520;
+    --main-deep: #cfe596;
+    --ochre: #e2b55a;
+    --ochre-soft: #3a3120;
+    --brick: #e7876d;
+    --brick-soft: #3d2620;
+    --grape: #b7a6c4;
+    --grape-soft: #2d2734;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #161a14;
+  --ink: #e6e9df;
+  --ink-2: #adb4a3;
+  --ink-3: #7b8374;
+  --line: #333a2e;
+  --main: #a7c06a;
+  --main-soft: #2b3520;
+  --main-deep: #cfe596;
+  --ochre: #e2b55a;
+  --ochre-soft: #3a3120;
+  --brick: #e7876d;
+  --brick-soft: #3d2620;
+  --grape: #b7a6c4;
+  --grape-soft: #2d2734;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Google Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  font-size: var(--fs-body);
+  line-height: 1.7;
+  overflow-x: hidden;
+}
+.wrap {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 40px 16px 72px;
+}
+
+/* header */
+header {
+  position: relative;
+  padding: 24px 0 32px;
+}
+.kicker {
+  font-size: var(--fs-small);
+  color: var(--main);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+h1 {
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: 1.2;
+  margin: 8px 0 12px;
+  max-width: 480px;
+}
+.lead {
+  color: var(--ink-2);
+  font-weight: 300;
+  max-width: 520px;
+  margin: 0;
+}
+.deco {
+  position: absolute;
+  top: -8px;
+  right: -24px;
+  width: 200px;
+  height: 180px;
+  opacity: 0.18;
+  pointer-events: none;
+}
+
+/* parts */
+section.part { margin-top: 56px; }
+.part-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+  margin-bottom: 20px;
+}
+.num {
+  font-size: var(--fs-small);
+  font-weight: 700;
+  color: var(--main-deep);
+  background: var(--main-soft);
+  border-radius: 999px;
+  padding: 2px 10px;
+}
+h2 {
+  font-size: var(--fs-h2);
+  font-weight: 600;
+  margin: 0;
+}
+p { margin: 0 0 12px; }
+.muted { color: var(--ink-2); font-weight: 300; }
+
+/* figures */
+figure.fig {
+  margin: 20px 0;
+  padding: 20px;
+  background: var(--main-soft);
+  border-radius: var(--radius);
+}
+figure.fig figcaption {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  font-weight: 300;
+  margin-top: 12px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--unit);
+}
+.chip {
+  font-size: var(--fs-fig);
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--bg);
+  border: var(--stroke) solid var(--main);
+  border-radius: 999px;
+  padding: 4px 14px;
+  min-width: 48px;
+  text-align: center;
+}
+.chip.solid {
+  background: var(--main);
+  color: #ffffff;
+  border-color: var(--main);
+}
+.chip.ochre { border-color: var(--ochre); background: var(--ochre-soft); }
+.chip.brick { border-color: var(--brick); background: var(--brick-soft); color: var(--brick); }
+.chip.grape { border-color: var(--grape); background: var(--grape-soft); color: var(--grape); border-style: dashed; }
+.arrow {
+  color: var(--ink-2);
+  font-size: var(--fs-fig);
+  padding: 0 2px;
+}
+.label {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  font-weight: 500;
+  margin: 0 0 8px;
+}
+
+/* two-up cards */
+.pair {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--gap);
+}
+.card {
+  background: var(--bg);
+  border-radius: var(--radius-s);
+  padding: 16px;
+  border: 1px solid var(--line);
+}
+.card h3 {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+.card p {
+  font-size: var(--fs-fig);
+  color: var(--ink-2);
+  margin: 0;
+  font-weight: 300;
+}
+.big {
+  font-size: 36px;
+  font-weight: 700;
+  color: var(--main-deep);
+  line-height: 1.1;
+}
+.big.brick { color: var(--brick); }
+.big.ochre { color: var(--ochre); }
+
+/* indegree grid */
+.grid-cards {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--unit);
+}
+.node-card {
+  background: var(--bg);
+  border-radius: var(--radius-s);
+  padding: 12px;
+  text-align: center;
+  border: var(--stroke) solid var(--line);
+}
+.node-card .name { font-size: var(--fs-fig); color: var(--ink-2); font-weight: 500; }
+.node-card .deg { font-size: 28px; font-weight: 700; line-height: 1.2; }
+.node-card.ready { border-color: var(--ochre); background: var(--ochre-soft); }
+.node-card.ready .deg { color: var(--ochre); }
+.node-card.wait .deg { color: var(--ink); }
+.node-card .tag { font-size: var(--fs-small); color: var(--ink-2); }
+
+/* steps */
+ol.steps {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: var(--unit);
+  counter-reset: st;
+}
+ol.steps li {
+  display: grid;
+  grid-template-columns: 36px 1fr;
+  gap: 12px;
+  align-items: start;
+  background: var(--bg);
+  border-radius: var(--radius-s);
+  padding: 12px;
+  border: 1px solid var(--line);
+  font-size: var(--fs-fig);
+}
+ol.steps li .n {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--main);
+  color: #fff;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  font-size: var(--fs-small);
+}
+ol.steps li b { font-weight: 600; }
+ol.steps li .sub { color: var(--ink-2); font-weight: 300; display: block; }
+
+/* table */
+.tbl-wrap { overflow-x: auto; }
+table.rounds {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-fig);
+  background: var(--bg);
+  border-radius: var(--radius-s);
+  overflow: hidden;
+}
+table.rounds th, table.rounds td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+table.rounds th {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--ink-2);
+  background: var(--main-soft);
+}
+table.rounds tr:last-child td { border-bottom: 0; }
+.dec { color: var(--main-deep); font-weight: 600; }
+.zero { color: var(--ochre); font-weight: 700; }
+
+/* sum */
+.sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.sum .op { font-size: 28px; color: var(--ink-2); font-weight: 300; }
+.sum .term {
+  background: var(--bg);
+  border-radius: var(--radius-s);
+  padding: 12px 18px;
+  text-align: center;
+  min-width: 140px;
+  border: 1px solid var(--line);
+}
+.sum .term .k { font-size: var(--fs-small); color: var(--ink-2); }
+.sum .term .v { font-size: 30px; font-weight: 700; color: var(--main-deep); }
+.sum .term.total { background: var(--main); color: #fff; border-color: var(--main); }
+.sum .term.total .k { color: #eef3e2; }
+.sum .term.total .v { color: #fff; }
+
+/* cycle svg */
+svg.cycle { width: 100%; height: auto; max-width: 420px; display: block; margin: 0 auto; }
+svg text { font-family: "Google Sans", "PingFang SC", "Noto Sans SC", sans-serif; }
+
+details {
+  margin-top: 12px;
+  background: var(--bg);
+  border-radius: var(--radius-s);
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+}
+summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: var(--fs-fig);
+  color: var(--main-deep);
+}
+details p { font-size: var(--fs-fig); color: var(--ink-2); font-weight: 300; margin-top: 10px; }
+
+.pull {
+  font-size: 22px;
+  font-weight: 500;
+  color: var(--main-deep);
+  margin: 28px 0;
+  padding: 4px 0;
+}
+
+@media (min-width: 620px) {
+  .pair { grid-template-columns: 1fr 1fr; }
+  .deco { width: 260px; height: 230px; }
+}
+@media (max-width: 480px) {
+  h1 { font-size: 30px; }
+  .deco { width: 120px; height: 110px; top: 0; right: -12px; }
+  figure.fig { padding: 16px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <svg class="deco" viewBox="0 0 200 180" aria-hidden="true" focusable="false">
+    <g fill="none" stroke="var(--main)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="40" cy="40" r="14"/>
+      <circle cx="160" cy="40" r="14"/>
+      <circle cx="100" cy="150" r="14"/>
+      <path d="M52 46 L90 138"/>
+      <path d="M148 46 L110 138"/>
+      <path d="M54 40 L146 40" stroke-dasharray="2 12"/>
+    </g>
+  </svg>
+  <div class="kicker">算法 · 图论</div>
+  <h1>拓扑排序：先做哪个，由依赖关系决定</h1>
+  <p class="lead">有箭头指向的依赖图，能不能排出一个合法顺序？能的话怎么排？再说一下这个算法要花多少时间。</p>
+</header>
+
+<section class="part">
+  <div class="part-head"><span class="num">01</span><h2>拓扑序是什么</h2></div>
+  <p class="muted">图里每一条有向边 u → v，都表示 u 必须排在 v 前面。把所有点排成一列，只要满足所有这样的先后关系，这一列就是一个拓扑序。</p>
+
+  <figure class="fig"
+    data-visual-type="先后约束与排列"
+    data-visual-relation="一条边就是一条先后约束；一个合法排列要同时满足所有约束，而且不止一种"
+    data-visual-source="if there is an edge UV between u and v, then u has to come before v">
+    <p class="label">一条边 = 一条约束</p>
+    <div class="chips">
+      <span class="chip solid">u</span>
+      <span class="arrow">必须先于</span>
+      <span class="chip">v</span>
+    </div>
+    <p class="label" style="margin-top:20px">原文给的一种合法排列（不是唯一的）</p>
+    <div class="chips">
+      <span class="chip">B1</span><span class="arrow">→</span>
+      <span class="chip">B4</span><span class="arrow">→</span>
+      <span class="chip">B5</span><span class="arrow">→</span>
+      <span class="chip">B8</span><span class="arrow">→</span>
+      <span class="chip">B6</span><span class="arrow">→</span>
+      <span class="chip">B7</span><span class="arrow">→</span>
+      <span class="chip">B3</span>
+    </div>
+    <figcaption>每一对相连的点都要满足先后关系；B1 要在 B2 前，B6 要在 B7 前，以此类推。</figcaption>
+  </figure>
+
+  <p>所以拓扑序描述的是一种「依赖顺序」。图只要满足一个条件，就一定能排出至少一种这样的顺序：它里面没有环。</p>
+</section>
+
+<section class="part">
+  <div class="part-head"><span class="num">02</span><h2>有环就排不出来</h2></div>
+  <p class="muted">如果图里有一个圈，顺序就会自相矛盾。</p>
+
+  <figure class="fig"
+    data-visual-type="环与矛盾"
+    data-visual-relation="V5 → V6 → V8 → V5 首尾相接，要求 V5 既在 V8 前又在 V8 后，因此没有拓扑序"
+    data-visual-source="This cycle V5 V6 V8 V5 that actually makes it impossible to create a topological ordering">
+    <svg class="cycle" viewBox="0 0 420 260" role="img" aria-label="V5、V6、V8 组成的三点环">
+      <defs>
+        <marker id="ah-brick" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0 L10 5 L0 10 z" fill="var(--brick)"/>
+        </marker>
+      </defs>
+      <g fill="none" stroke="var(--brick)" stroke-width="2.5" marker-end="url(#ah-brick)">
+        <line x1="130" y1="150" x2="250" y2="150"/>
+        <line x1="284" y1="130" x2="200" y2="48"/>
+        <line x1="170" y1="48" x2="108" y2="130"/>
+      </g>
+      <g>
+        <circle cx="100" cy="160" r="30" fill="var(--bg)" stroke="var(--brick)" stroke-width="2.5"/>
+        <circle cx="280" cy="160" r="30" fill="var(--bg)" stroke="var(--brick)" stroke-width="2.5"/>
+        <circle cx="190" cy="54" r="30" fill="var(--bg)" stroke="var(--brick)" stroke-width="2.5"/>
+      </g>
+      <g font-size="16" font-weight="600" fill="var(--ink)" text-anchor="middle">
+        <text x="100" y="166">V5</text>
+        <text x="280" y="166">V6</text>
+        <text x="190" y="60">V8</text>
+      </g>
+      <text x="190" y="236" font-size="14" fill="var(--brick)" text-anchor="middle" font-weight="600">V5 在 V8 前，又在 V8 后：矛盾</text>
+    </svg>
+    <figcaption>圈上的每个点都要「排在下一个点前面」，绕一圈就推出自己排在自己前面。</figcaption>
+  </figure>
+
+  <p>原文的图里不止这一个圈，所以这一张图没有拓扑序。判断一张图能不能拓扑排序，要先看它有没有环。</p>
+</section>
+
+<section class="part">
+  <div class="part-head"><span class="num">03</span><h2>入度：谁还在等前面的点</h2></div>
+  <p class="muted">一个点的入度，就是指向它的边有几条。入度为 0 的点，前面没有人要等，可以先做。</p>
+
+  <figure class="fig"
+    data-visual-type="入度卡片"
+    data-visual-relation="入度为 0 的点可以先放；入度越大，要等的前驱越多"
+    data-visual-source="The in degree of a vertex is the number of edges that end in it; if none of the vertices have in degree zero then the graph has no topological order">
+    <p class="label">原文例子中几个点的入度</p>
+    <div class="grid-cards">
+      <div class="node-card ready"><div class="name">V1</div><div class="deg zero">0</div><div class="tag">可以先放</div></div>
+      <div class="node-card wait"><div class="name">B4</div><div class="deg">1</div><div class="tag">等 1 个前驱</div></div>
+      <div class="node-card wait"><div class="name">B5</div><div class="deg">1</div><div class="tag">等 1 个前驱</div></div>
+      <div class="node-card wait"><div class="name">B3</div><div class="deg">2</div><div class="tag">等 2 个前驱</div></div>
+      <div class="node-card wait"><div class="name">B8</div><div class="deg">2</div><div class="tag">等 2 个前驱</div></div>
+      <div class="node-card wait"><div class="name">B6</div><div class="deg">3</div><div class="tag">等 3 个前驱</div></div>
+    </div>
+    <figcaption>如果所有点的入度都不是 0，就没有点能先放，这张图就没有拓扑序。</figcaption>
+  </figure>
+</section>
+
+<section class="part">
+  <div class="part-head"><span class="num">04</span><h2>算法怎么走</h2></div>
+  <p class="muted">做法很直接：每一轮把入度为 0 的点都放进结果，然后把它们的出边删掉，相应地减掉后面点的入度。</p>
+
+  <figure class="fig"
+    data-visual-type="步骤"
+    data-visual-relation="每一轮：取出入度为 0 的点 → 放进结果 → 删边并更新入度；没有入度为 0 的点就停下，说明有环"
+    data-visual-source="step one we add all vertices with in degree zero to T; then we remove them and update the in degrees; if none of the remaining vertices has in degree zero, we have to break">
+    <ol class="steps">
+      <li><span class="n">1</span><span><b>准备</b><span class="sub">结果 T 为空；A 是还没放进去的所有点；算出每个点的入度。</span></span></li>
+      <li><span class="n">2</span><span><b>取出入度为 0 的点</b><span class="sub">把它们一起加到 T 的末尾，再从 A 中移走。</span></span></li>
+      <li><span class="n">3</span><span><b>删掉它们的出边</b><span class="sub">每条从它们出发的边，都让对应终点的入度减 1。</span></span></li>
+      <li><span class="n">4</span><span><b>判断结束</b><span class="sub">A 空了，就得到了顺序；如果 A 不空却没有入度为 0 的点，就是有环，停止。</span></span></li>
+    </ol>
+  </figure>
+
+  <figure class="fig"
+    data-visual-type="逐轮表格"
+    data-visual-relation="删掉 B1 之后，B2、B4、B6 的入度各减 1，B4 变成 0，可以进入下一轮"
+    data-visual-source="remove B1 and calculate new in degrees for B2, B4 and B6: B2 goes from two to one, B4 from one to zero, B6 from three to two">
+    <p class="label">原文例子：第一轮放入 B1 之后</p>
+    <div class="tbl-wrap">
+      <table class="rounds">
+        <thead><tr><th>点</th><th>删边前入度</th><th>删掉 B1 后</th><th>状态</th></tr></thead>
+        <tbody>
+          <tr><td>B2</td><td>2</td><td class="dec">1</td><td>还要等</td></tr>
+          <tr><td>B4</td><td>1</td><td class="zero">0</td><td>下一轮可以放</td></tr>
+          <tr><td>B6</td><td>3</td><td class="dec">2</td><td>还要等</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <figcaption>B4 的入度变成 0，它就进入下一轮；B1 之前已经放好，不再参与计算。</figcaption>
+  </figure>
+
+  <p>有时同一轮会有好几个入度为 0 的点，它们之间没有边，先放哪个都行。所以同一张图可以排出好几种不同的顺序。原文的例子里，这样的选择加起来有四种排法。</p>
+</section>
+
+<section class="part">
+  <div class="part-head"><span class="num">05</span><h2>复杂度：每个点一次，每条边一次</h2></div>
+  <p class="muted">如果实现得巧妙，比如把入度为 0 的点放进一个队列，就不用每一轮都去整张表里找它们。</p>
+
+  <figure class="fig"
+    data-visual-type="求和"
+    data-visual-relation="每个点只会进队一次（V 次），每条边只会被看一次（E 次），总工作量是 V 加 E"
+    data-visual-source="the performance in worst case is the number of vertices plus the number of edges">
+    <div class="sum">
+      <div class="term"><div class="k">每个点进队一次</div><div class="v">V</div></div>
+      <div class="op">+</div>
+      <div class="term"><div class="k">每条边被看一次</div><div class="v">E</div></div>
+      <div class="op">=</div>
+      <div class="term total"><div class="k">总工作量（近似）</div><div class="v">V + E</div></div>
+    </div>
+    <figcaption>最坏情况下，每一轮只放出一个点，所以最多 V 轮；每条边在它的起点被放进结果时才被看一次。</figcaption>
+  </figure>
+
+  <details>
+    <summary>为什么说是「最坏情况」</summary>
+    <p>最坏情况下每一轮只有一个点入度为 0，所以要 V 轮。实际可能更快，但不会更慢，所以用 V+E 作为上界。这是近似，不是精确值。</p>
+  </details>
+</section>
+
+<section class="part">
+  <div class="part-head"><span class="num">06</span><h2>为什么要算复杂度</h2></div>
+  <p class="muted">复杂度说的是一个算法需要多少资源：内存（空间）和 CPU 时间（时间）。</p>
+
+  <div class="pair">
+    <figure class="fig" style="margin:0"
+      data-visual-type="对照卡"
+      data-visual-relation="算法能不能用，取决于它要花的资源；资源大到跑不完，就不用考虑"
+      data-visual-source="an algorithm that will take hundred years to execute, because you don't have that time">
+      <div class="card" style="border:0">
+        <h3>可以用</h3>
+        <div class="big">V + E</div>
+        <p>工作量和图的大小成正比，正常规模的图很快就能跑完。</p>
+      </div>
+    </figure>
+    <figure class="fig" style="margin:0"
+      data-visual-type="对照卡"
+      data-visual-relation="有些算法要花上百年，加再多的机器也没用，所以要先算清楚"
+      data-visual-source="for some problems are so complex that it wouldn't matter if you have one computer or 10 computers or thousand computers">
+      <div class="card" style="border:0">
+        <h3>跑不完</h3>
+        <div class="big brick">100 年</div>
+        <p>再多的机器也救不了它，所以写之前要先看复杂度，决定哪些算法值得考虑。</p>
+      </div>
+    </figure>
+  </div>
+
+  <p class="pull">时间复杂度关心的是工作量，它和具体用哪种语言、怎么实现无关。</p>
+
+  <p class="muted">这一套分析是为了比较算法，而不是比较某个程序跑得快不快。正确性是另一回事，要单独测试。</p>
+</section>
+
+</div>
+</body>
+</html>

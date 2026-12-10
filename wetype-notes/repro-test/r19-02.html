@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>团队合作与冲突管理</title>
+<!-- PLAN
+核心：团队合作靠的是每个人独立兑现自己的承诺；健康的冲突是合作的一种形式，不是内斗。
+颜色线索：原文用足球场做类比（草地、守门员、前锋）→ 主题色橄榄绿；原文说考过的内容用红色标注 → 配合色珊瑚红，表示重点和考点；角色与分工 → 湖蓝，表示角色这一类。
+结构：PART 01 态度决定行动 / PART 02 有效团队的要素与三角约束 / PART 03 冲突：有益与有害 / PART 04 团队角色与分工 / PART 05 思维定式
+图：
+- [PART 01] 先有态度，再有行为，最后被对方感受到 → 三格因果流程（一步步看懂先后关系）
+- [PART 01] 十个要点 → 十张小卡，按序号排成两列，每张卡一个关键词（并列条目，用网格而非长列表）
+- [PART 02] 范围、时间、成本三个约束，再加上质量 → SVG 三角形，三个顶点标名称，中间圈出质量（形状本身有意义）
+- [PART 03] 有害冲突 vs 有益冲突 → 左右对照卡，左侧淡红，右侧淡绿（对错用红绿是允许的）
+- [PART 04] 角色的包含关系：Manager 从 Designer 中选出，Stakeholders 与 Expert 在外侧 → SVG 嵌套圆加外围节点（包含关系最直观）
+- [PART 05] 定式思维 vs 成长型思维 → 两张对照卡，中间一条从定式到成长的箭头
+亮点：无（嵌套圆和以貌取人的因果流程已经足够）
+标题装饰：不加，标题区保持留白，避免压字
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f5f6f1;
+  --fg:#23261d;
+  --muted:#6b705f;
+  --line:#dadcd0;
+  --card:#ffffff;
+  --main:#5b7a2e;
+  --main-soft:#e7eedc;
+  --warm:#c9553d;
+  --warm-soft:#f8e4de;
+  --cool:#3b7a96;
+  --cool-soft:#dfecf2;
+  --r:12px;
+  --gap:16px;
+  --pad:20px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#1b1e17;
+    --fg:#e8ebe1;
+    --muted:#9aa08c;
+    --line:#383e30;
+    --card:#232720;
+    --main:#a6c774;
+    --main-soft:#2b3621;
+    --warm:#ef8a72;
+    --warm-soft:#3a2521;
+    --cool:#7fb6cf;
+    --cool-soft:#1e2e36;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#1b1e17;
+  --fg:#e8ebe1;
+  --muted:#9aa08c;
+  --line:#383e30;
+  --card:#232720;
+  --main:#a6c774;
+  --main-soft:#2b3621;
+  --warm:#ef8a72;
+  --warm-soft:#3a2521;
+  --cool:#7fb6cf;
+  --cool-soft:#1e2e36;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg);
+  color:var(--fg);
+  font-family:"Google Sans","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;
+  font-size:15px;
+  line-height:1.7;
+  -webkit-text-size-adjust:100%;
+}
+.wrap{max-width:640px;margin:0 auto;padding:48px 20px 72px;overflow-wrap:anywhere}
+.hd{padding-bottom:40px}
+.kicker{font-size:12px;letter-spacing:.06em;color:var(--muted);font-weight:500}
+h1{font-size:28px;line-height:1.35;margin:12px 0 14px;font-weight:700;color:var(--fg)}
+.lead{margin:0;color:var(--muted);font-weight:300;font-size:15px}
+
+.part{margin-top:64px}
+.ph{display:flex;align-items:baseline;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:20px}
+.num{font-size:13px;font-weight:600;color:var(--main);font-variant-numeric:tabular-nums}
+h2{margin:0;font-size:19px;font-weight:600;line-height:1.4}
+p{margin:0 0 16px}
+.muted{color:var(--muted);font-weight:300}
+
+figure.fig{margin:24px 0;padding:var(--pad);background:var(--card);border:1px solid var(--line);border-radius:var(--r)}
+figure.fig figcaption{margin-top:14px;font-size:12.5px;color:var(--muted);font-weight:300}
+.fs{font-size:12.5px;line-height:1.5}
+
+/* PART 01 flow */
+.flow{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;align-items:center;gap:10px}
+.node{padding:14px 10px;border-radius:10px;text-align:center;font-size:12.5px;line-height:1.5;background:var(--bg);border:1px dashed var(--line);color:var(--fg)}
+.node.main{background:var(--main-soft);border:1px solid var(--main);color:var(--main);font-weight:600}
+.node.warm{background:var(--warm-soft);border:1px solid var(--warm);color:var(--warm);font-weight:600}
+.arr{color:var(--muted);font-size:16px}
+
+/* PART 01 key points */
+.kp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap);margin:24px 0}
+.kpi{padding:14px 16px;border-radius:10px;background:var(--card);border:1px solid var(--line);display:flex;gap:12px;align-items:flex-start}
+.kpi b{flex:none;width:26px;height:26px;border-radius:50%;background:var(--main-soft);color:var(--main);font-size:12px;display:flex;align-items:center;justify-content:center;font-weight:600}
+.kpi span{font-size:13.5px;line-height:1.5}
+.kpi small{display:block;color:var(--muted);font-size:12px;font-weight:300;margin-top:2px}
+
+/* PART 02 */
+.tri{display:block;width:100%;max-width:360px;height:auto;margin:0 auto}
+.tri text{fill:var(--fg);font-size:13px;font-family:inherit}
+.tri .sub{fill:var(--muted);font-size:12px}
+.req{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:4px}
+.req div{padding:12px 10px;border-radius:10px;background:var(--bg);font-size:12.5px;text-align:center;line-height:1.5}
+.req strong{display:block;color:var(--main);font-weight:600;font-size:13px}
+
+/* PART 03 compare */
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:var(--gap)}
+.cmp .side{padding:18px 16px;border-radius:10px}
+.cmp .bad{background:var(--warm-soft);border:1px solid var(--warm)}
+.cmp .good{background:var(--main-soft);border:1px solid var(--main)}
+.cmp h3{margin:0 0 8px;font-size:14px;font-weight:600}
+.cmp .bad h3{color:var(--warm)}
+.cmp .good h3{color:var(--main)}
+.cmp p{margin:0;font-size:13px;line-height:1.6}
+.cmp .res{margin-top:12px;font-size:12.5px;font-weight:600}
+.cmp .bad .res{color:var(--warm)}
+.cmp .good .res{color:var(--main)}
+.quote{margin:20px 0;padding:6px 0;font-size:18px;font-weight:500;line-height:1.5}
+
+/* PART 04 */
+.roles{display:grid;grid-template-columns:1fr 1fr;gap:var(--gap);margin-top:4px}
+.role{padding:14px 16px;border-radius:10px;background:var(--bg)}
+.role strong{display:block;font-size:14px;font-weight:600;color:var(--cool)}
+.role span{font-size:12.5px;color:var(--muted);line-height:1.5;display:block;margin-top:4px}
+.nest{display:block;width:100%;max-width:360px;height:auto;margin:0 auto}
+.nest text{font-family:inherit;fill:var(--fg)}
+
+/* PART 05 */
+.mind{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:stretch}
+.mind .box{padding:16px 14px;border-radius:10px}
+.mind .fixed{background:var(--bg);border:1px dashed var(--line)}
+.mind .grow{background:var(--main-soft);border:1px solid var(--main)}
+.mind h3{margin:0 0 8px;font-size:14px;font-weight:600}
+.mind .grow h3{color:var(--main)}
+.mind p{margin:0;font-size:12.5px;line-height:1.6}
+.mind .mid{display:flex;align-items:center;color:var(--muted);font-size:18px}
+.tag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:4px;background:var(--warm-soft);color:var(--warm);font-size:11px;font-weight:600;vertical-align:middle}
+
+.close{margin-top:64px;padding:24px 0 0;border-top:1px solid var(--line)}
+.close p{font-size:16px;font-weight:500;margin:0}
+
+@media (max-width:520px){
+  .wrap{padding:36px 16px 56px}
+  h1{font-size:24px}
+  .kp,.cmp,.roles{grid-template-columns:1fr}
+  .flow{grid-template-columns:1fr;gap:6px}
+  .arr{text-align:center;transform:rotate(90deg)}
+  .req{grid-template-columns:1fr}
+  .mind{grid-template-columns:1fr}
+  .mind .mid{justify-content:center;transform:rotate(90deg)}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hd">
+    <div class="kicker">项目管理 · 团队协作</div>
+    <h1>团队合作靠的是每个人兑现自己的承诺</h1>
+    <p class="lead">合作不是一个人扛下全部，每个人都要有自己的贡献。而健康的冲突，恰恰是合作的一种形式。</p>
+  </header>
+
+  <section class="part">
+    <div class="ph"><span class="num">01</span><h2>态度决定行动</h2></div>
+    <p>人先有一个观点，后面的行动就会跟着这个观点走。比如先入为主地以貌取人，对人的招待就会显得怠慢，态度最后变成了行为。</p>
+
+    <figure class="fig"
+      data-visual-type="因果流程"
+      data-visual-relation="先有态度，态度带动行为，行为被对方感受到"
+      data-visual-source="看到一个人穿得破破烂烂，首先对他就有了一种态度……你对他的招待和行为就会显示出怠慢">
+      <div class="flow">
+        <div class="node">看到破旧的穿着</div>
+        <div class="arr">→</div>
+        <div class="node main">先入为主的态度</div>
+        <div class="arr">→</div>
+        <div class="node warm">怠慢的招待</div>
+      </div>
+      <figcaption>学习也是一样。觉得课是水课，就会敷衍了事。</figcaption>
+    </figure>
+
+    <p>团队里的人要有一个决定性的态度：尊重别人，鼓励别人，并且愿意分享自己的知识。分享的是经验和好的建议，不是把作业交给别人抄。</p>
+
+    <figure class="fig"
+      data-visual-type="十张要点卡"
+      data-visual-relation="有效团队需要记住的十个要点，并列关系，逐条都要做到"
+      data-visual-source="这里记了 10 个 key points for success in team">
+      <div class="kp">
+        <div class="kpi"><b>01</b><span>坦诚沟通<small>公开、诚实、持续地汇报</small></span></div>
+        <div class="kpi"><b>02</b><span>目标与角色清晰<small>每个人的任务都要明确</small></span></div>
+        <div class="kpi"><b>03</b><span>信任与尊重<small>相信别人说的能完成</small></span></div>
+        <div class="kpi"><b>04</b><span>包容多样性<small>不同的人各有长处</small></span></div>
+        <div class="kpi"><b>05</b><span>高效的领导力<small>拍板与共同决策各有场合</small></span></div>
+        <div class="kpi"><b>06</b><span>反馈与认可<small>给建设性意见，承认别人的成绩</small></span></div>
+        <div class="kpi"><b>07</b><span>使用协作工具<small>过程可追踪，有据可查</small></span></div>
+        <div class="kpi"><b>08</b><span>自适应力<small>团队内部能适应变化</small></span></div>
+        <div class="kpi"><b>09</b><span>定期 check in<small>经常在场，不缺席</small></span></div>
+        <div class="kpi"><b>10</b><span>庆祝成功<small>奖励要兑现，不只是鼓掌</small></span></div>
+      </div>
+      <figcaption>考试不一定全考，但可能变成选择题。</figcaption>
+    </figure>
+  </section>
+
+  <section class="part">
+    <div class="ph"><span class="num">02</span><h2>三个约束，再加上质量</h2></div>
+    <p>每个项目都有范围（Scope）、时间（Time）和成本（Cost）三个约束，三者互相牵扯。只看做完了多少还不够，做完的东西质量怎么样，也要算进去。</p>
+
+    <figure class="fig"
+      data-visual-type="三角约束"
+      data-visual-relation="范围、时间、成本互相牵扯，质量在三者中间，是第四个要保证的维度"
+      data-visual-source="在正规的软件工程书里，这第四个维度叫做 Quality（质量）">
+      <svg class="tri" viewBox="0 0 340 260" role="img" aria-label="范围、时间、成本三角形，中间是质量">
+        <polygon points="170,22 40,230 300,230" fill="none" stroke="var(--main)" stroke-width="2.5" stroke-linejoin="round"/>
+        <circle cx="170" cy="168" r="40" fill="var(--main-soft)" stroke="var(--main)" stroke-width="1.5"/>
+        <text x="170" y="164" text-anchor="middle" font-weight="600" style="fill:var(--main)">质量</text>
+        <text x="170" y="182" text-anchor="middle" class="sub">Quality</text>
+        <circle cx="170" cy="22" r="6" fill="var(--warm)"/>
+        <circle cx="40" cy="230" r="6" fill="var(--warm)"/>
+        <circle cx="300" cy="230" r="6" fill="var(--warm)"/>
+        <text x="170" y="12" text-anchor="middle">范围 Scope</text>
+        <text x="40" y="252" text-anchor="middle">时间 Time</text>
+        <text x="300" y="252" text-anchor="middle">成本 Cost</text>
+      </svg>
+      <figcaption>在规定时间内做完一套卷子，卷子能得多少分，还要看质量。</figcaption>
+    </figure>
+
+    <p>团队合作还有三个前提：预期的结果、有效的成本、预期的时间范围。</p>
+    <div class="req">
+      <div><strong>结果</strong>预期输出</div>
+      <div><strong>成本</strong>有效成本</div>
+      <div><strong>时间</strong>预期时间范围</div>
+    </div>
+  </section>
+
+  <section class="part">
+    <div class="ph"><span class="num">03</span><h2>冲突有两种，只有一种值得留着</h2></div>
+    <p>有些冲突会把团队拆散，有些冲突则是把事情讲清楚的过程。区别在于争论的是什么。</p>
+
+    <figure class="fig"
+      data-visual-type="左右对照"
+      data-visual-relation="有害冲突导致决裂，有益冲突促进合作"
+      data-visual-source="对于那种真正的、有害的冲突……这种冲突就是 conflict，是健康的冲突，实际上能促进 collaboration（合作）">
+      <div class="cmp">
+        <div class="side bad">
+          <h3>有害的冲突</h3>
+          <p>公司内斗，或者有人把一批员工拉走另立山头。</p>
+          <div class="res">结果：项目失败，团队决裂</div>
+        </div>
+        <div class="side good">
+          <h3>有益的冲突</h3>
+          <p>对项目选什么方案、做什么功能，大家提出不同意见，争论清楚。</p>
+          <div class="res">结果：形成共同理解，促进合作</div>
+        </div>
+      </div>
+    </figure>
+
+    <p class="quote">冲突不是战斗，而是合作的一种形式。</p>
+    <p>还有一类冲突来自语言和知识。同一句话，有人觉得是冒犯，有人觉得没什么，说话风格和语感不同，也会影响项目进度，所以冲突管理需要多样的技能。</p>
+  </section>
+
+  <section class="part">
+    <div class="ph"><span class="num">04</span><h2>角色与分工</h2></div>
+    <p>一个典型团队有四种角色。Designer 是写文档、写代码、做测试的人，决定产品怎么工作、长什么样；从 Designer 中选出的人就是 Manager，负责让团队履行义务、制定并执行计划。</p>
+
+    <figure class="fig"
+      data-visual-type="嵌套圆"
+      data-visual-relation="Manager 包含在 Designer 之中；Stakeholders 与 Expert 在团队外侧，提供利益与领域知识"
+      data-visual-source="Managers 是从 Designer 中选出来的，所以他们两者是一个包含关系">
+      <svg class="nest" viewBox="0 0 340 260" role="img" aria-label="Designer 圈内含 Manager，外侧是 Stakeholders 和 Expert">
+        <circle cx="170" cy="140" r="82" fill="var(--cool-soft)" stroke="var(--cool)" stroke-width="1.5"/>
+        <text x="170" y="82" text-anchor="middle" font-weight="600" style="fill:var(--cool)">Designer 设计者</text>
+        <circle cx="170" cy="150" r="38" fill="var(--card)" stroke="var(--cool)" stroke-width="2"/>
+        <text x="170" y="146" text-anchor="middle" font-weight="600">Manager</text>
+        <text x="170" y="162" text-anchor="middle" class="sub" style="fill:var(--muted)">管理人员</text>
+        <line x1="60" y1="60" x2="104" y2="104" stroke="var(--line)" stroke-width="1.5"/>
+        <rect x="8" y="32" width="112" height="34" rx="8" fill="var(--main-soft)" stroke="var(--main)"/>
+        <text x="64" y="54" text-anchor="middle" style="fill:var(--main)" font-weight="600">Stakeholders 投资人</text>
+        <line x1="280" y1="60" x2="236" y2="104" stroke="var(--line)" stroke-width="1.5"/>
+        <rect x="220" y="32" width="112" height="34" rx="8" fill="var(--warm-soft)" stroke="var(--warm)"/>
+        <text x="276" y="54" text-anchor="middle" style="fill:var(--warm)" font-weight="600">Expert 领域专家</text>
+        <text x="170" y="250" text-anchor="middle" class="sub" style="fill:var(--muted)">Core Team 核心团队：Designer 与 Manager 组成</text>
+      </svg>
+      <figcaption>角色可以重叠。一个项目经理有时也写代码。但分配角色时，风险要降到最低。</figcaption>
+    </figure>
+
+    <div class="roles">
+      <div class="role"><strong>按性格分配</strong><span>外向和内向的人适合的角色不同。</span></div>
+      <div class="role"><strong>按业绩分配</strong><span>能力强、靠谱的人，负责关键的部分。</span></div>
+      <div class="role"><strong>职责写清楚</strong><span>每个成员负责什么，都要明确规定。</span></div>
+      <div class="role"><strong>留一点私心</strong><span>每个人有自己的盘算，这是可以允许的。</span></div>
+    </div>
+  </section>
+
+  <section class="part">
+    <div class="ph"><span class="num">05</span><h2>思维定式：能不能听进批评</h2></div>
+    <p>人容易先入为主，固定的想法会指导行为。思维模型分两种：定式思维认为自己不会变，成长型思维认为努力会带来改变。</p>
+
+    <figure class="fig"
+      data-visual-type="对照与方向"
+      data-visual-relation="从定式思维走向成长型思维，才能接受批评，避免信息孤岛"
+      data-visual-source="定式思维……成长型思维……善于纳谏，也就是能够听得进别人的批评">
+      <div class="mind">
+        <div class="box fixed">
+          <h3>定式思维 <span class="tag">考过</span></h3>
+          <p>不论什么情况，思维习惯都不会变，只会撞南墙。</p>
+        </div>
+        <div class="mid">→</div>
+        <div class="box grow">
+          <h3>成长型思维</h3>
+          <p>相信人会改变，能接受批评，也愿意承认和改正错误。</p>
+        </div>
+      </div>
+      <figcaption>身边都是吹牛拍马的人，就会形成信息孤岛。</figcaption>
+    </figure>
+  </section>
+
+  <footer class="close">
+    <p>团队合作的关键，是每个人都能独立完成自己的承诺，并在分歧里把事情讲清楚。</p>
+  </footer>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,1104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>N 皇后：从穷举到剪枝回溯</title>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    :root {
+      --page-bg: #f6f7f9;
+      --surface: #ffffff;
+      --panel: #f0f2f6;
+      --panel-hover: #e6e9f0;
+      --border: #e2e6ee;
+      --text: #1c2026;
+      --muted: #5c6575;
+      --accent: #3b6ef5;
+      --accent-soft: rgba(59, 110, 245, 0.12);
+      --ok: #1f8f5f;
+      --ok-soft: rgba(31, 143, 95, 0.14);
+      --warn: #c77718;
+      --warn-soft: rgba(199, 119, 24, 0.16);
+      --danger: #d14343;
+      --danger-soft: rgba(209, 67, 67, 0.14);
+      --diag-main: #d97706;
+      --diag-main-bg: rgba(217, 119, 6, 0.16);
+      --diag-anti: #0284c7;
+      --diag-anti-bg: rgba(2, 132, 199, 0.16);
+      --code-bg: #181c24;
+      --code-text: #e2e8f0;
+      --code-muted: #7b869a;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page-bg: #111419;
+        --surface: #181c23;
+        --panel: #20252f;
+        --panel-hover: #29303d;
+        --border: #2a303c;
+        --text: #e6eaf0;
+        --muted: #9aa3b2;
+        --accent: #6894ff;
+        --accent-soft: rgba(104, 148, 255, 0.16);
+        --ok: #38b87c;
+        --ok-soft: rgba(56, 184, 124, 0.18);
+        --warn: #e59934;
+        --warn-soft: rgba(229, 153, 52, 0.18);
+        --danger: #eb6363;
+        --danger-soft: rgba(235, 99, 99, 0.18);
+        --diag-main: #f59e0b;
+        --diag-main-bg: rgba(245, 158, 11, 0.2);
+        --diag-anti: #38bdf8;
+        --diag-anti-bg: rgba(56, 189, 248, 0.2);
+        --code-bg: #101318;
+        --code-text: #e2e8f0;
+        --code-muted: #707b8e;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: var(--page-bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      line-height: 1.7;
+      font-size: 15px;
+      padding: 36px 16px 72px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container {
+      max-width: 740px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* Header */
+    .hero {
+      padding: 8px 4px 4px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+
+    h1 {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.3;
+      margin-bottom: 8px;
+    }
+
+    .lead {
+      color: var(--muted);
+      font-size: 15px;
+    }
+
+    /* Main Module */
+    .module {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .module-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .module-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: var(--panel);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .module-title {
+      font-size: 17px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+    }
+
+    .desc {
+      color: var(--muted);
+      font-size: 14.5px;
+    }
+
+    .panel {
+      background: var(--panel);
+      border-radius: 12px;
+      padding: 16px;
+    }
+
+    /* Module 1: Compare Grid (strictly separated containers) */
+    .compare-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    @media (max-width: 600px) {
+      .compare-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .compare-card {
+      background: var(--panel);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .compare-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      text-align: center;
+    }
+
+    .compare-sub {
+      font-size: 12px;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    /* Module 2: Diagonal Interactive Board */
+    .diag-layout {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 24px;
+    }
+
+    .diag-board {
+      display: grid;
+      grid-template-columns: repeat(4, 52px);
+      grid-template-rows: repeat(4, 52px);
+      gap: 4px;
+    }
+
+    .diag-cell {
+      border-radius: 8px;
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.12s ease, background-color 0.15s ease;
+      user-select: none;
+      font-size: 11px;
+      color: var(--muted);
+      position: relative;
+    }
+
+    .diag-cell:hover {
+      transform: translateY(-1px);
+    }
+
+    .diag-cell.is-queen {
+      background: var(--accent);
+      color: #ffffff;
+      font-weight: 700;
+    }
+
+    .diag-cell.is-main {
+      background: var(--diag-main-bg);
+      color: var(--diag-main);
+      font-weight: 600;
+    }
+
+    .diag-cell.is-anti {
+      background: var(--diag-anti-bg);
+      color: var(--diag-anti);
+      font-weight: 600;
+    }
+
+    .diag-cell.is-line {
+      background: var(--panel-hover);
+      color: var(--muted);
+    }
+
+    .diag-cell .coord {
+      font-size: 10px;
+      opacity: 0.75;
+    }
+
+    .diag-info {
+      flex: 1;
+      min-width: 220px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .formula-pill {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .formula-main {
+      background: var(--diag-main-bg);
+      color: var(--diag-main);
+    }
+
+    .formula-anti {
+      background: var(--diag-anti-bg);
+      color: var(--diag-anti);
+    }
+
+    .formula-hint {
+      font-size: 12.5px;
+      color: var(--muted);
+      padding: 0 2px;
+    }
+
+    /* Module 3: DFS Stepper */
+    .stepper-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .btn-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: var(--surface);
+      color: var(--text);
+      border: none;
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: var(--panel-hover);
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      opacity: 0.92;
+      background: var(--accent);
+    }
+
+    .step-status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+    }
+
+    .step-count {
+      background: var(--surface);
+      color: var(--muted);
+      padding: 4px 9px;
+      border-radius: 6px;
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+      font-size: 12px;
+    }
+
+    .step-msg {
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    .dfs-stage {
+      display: grid;
+      grid-template-columns: 200px 1fr;
+      gap: 16px;
+      align-items: center;
+    }
+
+    @media (max-width: 620px) {
+      .dfs-stage {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .dfs-board-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .dfs-tree-wrap {
+      background: var(--surface);
+      border-radius: 10px;
+      padding: 10px;
+      overflow-x: auto;
+    }
+
+    .tree-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      margin-top: 12px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    /* Module 4: Code Fill-in-the-blank */
+    .code-box {
+      background: var(--code-bg);
+      color: var(--code-text);
+      border-radius: 12px;
+      padding: 16px 18px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.85;
+      overflow-x: auto;
+    }
+
+    .code-comment {
+      color: var(--code-muted);
+    }
+
+    .blank-slot {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 92px;
+      padding: 1px 10px;
+      margin: 0 2px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.08);
+      color: #93c5fd;
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      transition: background-color 0.15s ease, box-shadow 0.15s ease;
+      vertical-align: baseline;
+    }
+
+    .blank-slot:hover {
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    .blank-slot.active {
+      background: rgba(59, 110, 245, 0.35);
+      box-shadow: 0 0 0 2px var(--accent);
+      color: #ffffff;
+    }
+
+    .blank-slot.filled {
+      background: rgba(59, 110, 245, 0.22);
+      color: #dbeafe;
+    }
+
+    .blank-slot.correct {
+      background: rgba(31, 143, 95, 0.3);
+      color: #86efac;
+      box-shadow: 0 0 0 1px var(--ok);
+    }
+
+    .blank-slot.wrong {
+      background: rgba(209, 67, 67, 0.3);
+      color: #fca5a5;
+      box-shadow: 0 0 0 1px var(--danger);
+    }
+
+    .word-bank {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .word-chip {
+      background: var(--surface);
+      color: var(--text);
+      border: none;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 0.15s ease, opacity 0.15s ease;
+    }
+
+    .word-chip:hover:not(:disabled) {
+      background: var(--panel-hover);
+    }
+
+    .word-chip.used {
+      opacity: 0.4;
+      cursor: default;
+    }
+
+    .quiz-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .quiz-feedback {
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    /* Summary Block */
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    @media (max-width: 560px) {
+      .summary-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .summary-item {
+      background: var(--panel);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+
+    .summary-k {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .summary-v {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .lucide {
+      width: 16px;
+      height: 16px;
+      stroke-width: 2;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header class="hero">
+      <div class="badge">
+        <i data-lucide="cpu"></i>
+        <span>算法与问题求解</span>
+      </div>
+      <h1>N 皇后：从穷举到剪枝回溯</h1>
+      <p class="lead">二维棋盘压缩为一维排列，以剪枝回溯跳过无效分支。</p>
+    </header>
+
+    <!-- Module 1 -->
+    <section class="module">
+      <div class="module-header">
+        <span class="module-icon"><i data-lucide="layers"></i></span>
+        <h2 class="module-title">一、二维矩阵 vs 一维排列</h2>
+      </div>
+      <p class="desc">每行每列至多一皇后。下标为行、值为列，将稀疏矩阵压缩为 N! 全排列。</p>
+
+      <div class="compare-grid">
+        <div class="compare-card">
+          <div class="compare-label">二维矩阵（4×4 = 16 格）</div>
+          <svg width="140" height="140" viewBox="0 0 140 140" aria-label="4x4 稀疏矩阵">
+            <rect x="6" y="6" width="128" height="128" rx="8" fill="var(--surface)" />
+            <!-- 4x4 cells -->
+            <g fill="var(--panel)">
+              <rect x="12" y="12" width="26" height="26" rx="4" />
+              <rect x="42" y="12" width="26" height="26" rx="4" fill="var(--accent)" />
+              <rect x="72" y="12" width="26" height="26" rx="4" />
+              <rect x="102" y="12" width="26" height="26" rx="4" />
+
+              <rect x="12" y="42" width="26" height="26" rx="4" />
+              <rect x="42" y="42" width="26" height="26" rx="4" />
+              <rect x="72" y="42" width="26" height="26" rx="4" />
+              <rect x="102" y="42" width="26" height="26" rx="4" fill="var(--accent)" />
+
+              <rect x="12" y="72" width="26" height="26" rx="4" fill="var(--accent)" />
+              <rect x="42" y="72" width="26" height="26" rx="4" />
+              <rect x="72" y="72" width="26" height="26" rx="4" />
+              <rect x="102" y="72" width="26" height="26" rx="4" />
+
+              <rect x="12" y="102" width="26" height="26" rx="4" />
+              <rect x="42" y="102" width="26" height="26" rx="4" />
+              <rect x="72" y="102" width="26" height="26" rx="4" fill="var(--accent)" />
+              <rect x="102" y="102" width="26" height="26" rx="4" />
+            </g>
+            <g fill="#ffffff" font-size="13" font-weight="700" text-anchor="middle" dominant-baseline="central">
+              <text x="55" y="25">Q</text>
+              <text x="115" y="55">Q</text>
+              <text x="25" y="85">Q</text>
+              <text x="85" y="115">Q</text>
+            </g>
+          </svg>
+          <div class="compare-sub">12 格空闲，空间冗余</div>
+        </div>
+
+        <div class="compare-card">
+          <div class="compare-label">一维排列（长度 4 数组）</div>
+          <svg width="210" height="140" viewBox="0 0 210 140" aria-label="一维排列表示">
+            <text x="105" y="26" fill="var(--muted)" font-size="11.5" text-anchor="middle">下标 = 行 (row)</text>
+            <g fill="var(--muted)" font-size="12" font-weight="600" text-anchor="middle">
+              <text x="33" y="48">1</text>
+              <text x="81" y="48">2</text>
+              <text x="129" y="48">3</text>
+              <text x="177" y="48">4</text>
+            </g>
+            <g fill="var(--accent)">
+              <rect x="13" y="58" width="40" height="40" rx="8" />
+              <rect x="61" y="58" width="40" height="40" rx="8" />
+              <rect x="109" y="58" width="40" height="40" rx="8" />
+              <rect x="157" y="58" width="40" height="40" rx="8" />
+            </g>
+            <g fill="#ffffff" font-size="15" font-weight="700" text-anchor="middle" dominant-baseline="central">
+              <text x="33" y="78">2</text>
+              <text x="81" y="78">4</text>
+              <text x="129" y="78">1</text>
+              <text x="177" y="78">3</text>
+            </g>
+            <text x="105" y="120" fill="var(--muted)" font-size="11.5" text-anchor="middle">值 = 列 (col)，互不重复</text>
+          </svg>
+          <div class="compare-sub">天然无行列冲突</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Module 2 -->
+    <section class="module">
+      <div class="module-header">
+        <span class="module-icon"><i data-lucide="shield"></i></span>
+        <h2 class="module-title">二、斜线冲突：r - c 与 r + c</h2>
+      </div>
+      <p class="desc">点击格子查看范围。主对角线 <strong>r - c</strong> 相等，副对角线 <strong>r + c</strong> 相等。</p>
+
+      <div class="panel">
+        <div class="diag-layout">
+          <div class="diag-board" id="diag-board"></div>
+          <div class="diag-info">
+            <div class="formula-pill formula-main">
+              <span>主对角线（r - c）</span>
+              <span id="val-main">0</span>
+            </div>
+            <div class="formula-pill formula-anti">
+              <span>副对角线（r + c）</span>
+              <span id="val-anti">4</span>
+            </div>
+            <p class="formula-hint" id="diag-hint">当前皇后在 (2, 2)，同色斜线格子均不可再放。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Module 3 -->
+    <section class="module">
+      <div class="module-header">
+        <span class="module-icon"><i data-lucide="git-branch"></i></span>
+        <h2 class="module-title">三、4×4 排列树 DFS 剪枝演示</h2>
+      </div>
+      <p class="desc">按行深度搜索，冲突即剪枝，无路则回溯。</p>
+
+      <div class="panel">
+        <div class="stepper-controls">
+          <div class="btn-group">
+            <button class="btn" id="btn-prev"><i data-lucide="chevron-left"></i><span>上一步</span></button>
+            <button class="btn btn-primary" id="btn-next"><span>下一步</span><i data-lucide="chevron-right"></i></button>
+            <button class="btn" id="btn-play"><i data-lucide="play"></i><span>自动</span></button>
+            <button class="btn" id="btn-reset"><i data-lucide="rotate-ccw"></i><span>重置</span></button>
+          </div>
+          <div class="step-status">
+            <span class="step-count" id="step-count">1 / 12</span>
+            <span class="step-msg" id="step-msg">第 1 行尝试列 1</span>
+          </div>
+        </div>
+
+        <div class="dfs-stage">
+          <div class="dfs-board-wrap">
+            <svg id="dfs-board-svg" width="176" height="176" viewBox="0 0 176 176" aria-label="4x4 棋盘步进"></svg>
+          </div>
+          <div class="dfs-tree-wrap">
+            <svg id="dfs-tree-svg" width="100%" height="210" viewBox="0 0 420 210" aria-label="排列树 DFS 剪枝过程"></svg>
+          </div>
+        </div>
+
+        <div class="tree-legend">
+          <span class="legend-item"><span class="dot" style="background: var(--accent);"></span>当前路径</span>
+          <span class="legend-item"><span class="dot" style="background: var(--danger);"></span>冲突剪枝</span>
+          <span class="legend-item"><span class="dot" style="background: var(--warn);"></span>无解回溯</span>
+          <span class="legend-item"><span class="dot" style="background: var(--ok);"></span>可行解 [2,4,1,3]</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Module 4 -->
+    <section class="module">
+      <div class="module-header">
+        <span class="module-icon"><i data-lucide="code-2"></i></span>
+        <h2 class="module-title">四、核心代码填空自测</h2>
+      </div>
+      <p class="desc">点击空位与候选词完成填空（再次点击已填空位可清除）。</p>
+
+      <div class="panel">
+        <div class="code-box" id="code-box">
+<pre style="margin:0; font-family:inherit;">function solve(row) {
+  if (row &gt;= N) return <span class="blank-slot active" data-slot="0">空位 1</span>; <span class="code-comment">// 填满 N 行</span>
+  for (let col = 1; col &lt;= N; col++) {
+    if (isSafe(row, col)) {
+      placeQueen(row, col);
+      if (<span class="blank-slot" data-slot="1">空位 2</span>) return true;
+      <span class="blank-slot" data-slot="2">空位 3</span>; <span class="code-comment">// 后续无解则回溯</span>
+    }
+  }
+  return <span class="blank-slot" data-slot="3">空位 4</span>; <span class="code-comment">// 本行全部冲突</span>
+}</pre>
+        </div>
+
+        <div class="word-bank" id="word-bank"></div>
+
+        <div class="quiz-actions">
+          <div class="btn-group">
+            <button class="btn btn-primary" id="btn-check"><i data-lucide="check"></i><span>检查答案</span></button>
+            <button class="btn" id="btn-quiz-reset"><i data-lucide="rotate-ccw"></i><span>清空重填</span></button>
+          </div>
+          <span class="quiz-feedback" id="quiz-feedback"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Summary -->
+    <section class="summary-grid">
+      <div class="summary-item">
+        <div class="summary-k"><i data-lucide="list"></i><span>备选项 (Choice)</span></div>
+        <div class="summary-v">1 到 N 的列号排列</div>
+      </div>
+      <div class="summary-item">
+        <div class="summary-k"><i data-lucide="shield"></i><span>约束 (Constraint)</span></div>
+        <div class="summary-v">列、r - c、r + c 不重</div>
+      </div>
+      <div class="summary-item">
+        <div class="summary-k"><i data-lucide="check"></i><span>目标 (Goal)</span></div>
+        <div class="summary-v">递归填满第 N 行</div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 512x512 Share Cover -->
+  <template id="share-cover">
+    <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+      <rect width="512" height="512" rx="48" fill="#181c23" />
+      <rect x="44" y="44" width="424" height="424" rx="32" fill="#20252f" />
+      <!-- 4x4 Stylized Board -->
+      <g transform="translate(136, 92)">
+        <rect x="0" y="0" width="54" height="54" rx="10" fill="#2a303c" />
+        <rect x="62" y="0" width="54" height="54" rx="10" fill="#6894ff" />
+        <rect x="124" y="0" width="54" height="54" rx="10" fill="#2a303c" />
+        <rect x="186" y="0" width="54" height="54" rx="10" fill="#2a303c" />
+
+        <rect x="0" y="62" width="54" height="54" rx="10" fill="#2a303c" />
+        <rect x="62" y="62" width="54" height="54" rx="10" fill="#2a303c" />
+        <rect x="124" y="62" width="54" height="54" rx="10" fill="#2a303c" />
+        <rect x="186" y="62" width="54" height="54" rx="10" fill="#6894ff" />
+
+        <rect x="0" y="124" width="54" height="54" rx="10" fill="#6894ff" />
+        <rect x="62" y="124" width="54" height="54" rx="10" fill="#2a303c" />
+        <rect x="124" y="124" width="54" height="54" rx="10" fill="#2a303c" />
+        <rect x="186" y="124" width="54" height="54" rx="10" fill="#2a303c" />
+
+        <rect x="0" y="186" width="54" height="54" rx="10" fill="#2a303c" />
+        <rect x="62" y="186" width="54" height="54" rx="10" fill="#2a303c" />
+        <rect x="124" y="186" width="54" height="54" rx="10" fill="#38b87c" />
+        <rect x="186" y="186" width="54" height="54" rx="10" fill="#2a303c" />
+
+        <g fill="#ffffff" font-family="sans-serif" font-size="22" font-weight="700" text-anchor="middle" dominant-baseline="central">
+          <text x="89" y="27">Q</text>
+          <text x="213" y="89">Q</text>
+          <text x="27" y="151">Q</text>
+          <text x="151" y="213">Q</text>
+        </g>
+      </g>
+      <text x="256" y="388" fill="#e6eaf0" font-family="sans-serif" font-size="28" font-weight="700" text-anchor="middle">N 皇后：剪枝与回溯</text>
+      <text x="256" y="428" fill="#9aa3b2" font-family="sans-serif" font-size="16" text-anchor="middle">全排列压缩 · 对角线判定 · 排列树 DFS</text>
+    </svg>
+  </template>
+
+  <script>
+    // ==========================================
+    // 1. Diagonal Interactive Board (Module 2)
+    // ==========================================
+    (function () {
+      const board = document.getElementById('diag-board');
+      const valMain = document.getElementById('val-main');
+      const valAnti = document.getElementById('val-anti');
+      const hint = document.getElementById('diag-hint');
+      let qRow = 2, qCol = 2;
+
+      function renderDiag() {
+        board.innerHTML = '';
+        const diff = qRow - qCol;
+        const sum = qRow + qCol;
+        valMain.textContent = diff;
+        valAnti.textContent = sum;
+        hint.textContent = `当前皇后在 (${qRow}, ${qCol})，同色斜线格子均不可再放。`;
+
+        for (let r = 1; r <= 4; r++) {
+          for (let c = 1; c <= 4; c++) {
+            const cell = document.createElement('div');
+            cell.className = 'diag-cell';
+            if (r === qRow && c === qCol) {
+              cell.classList.add('is-queen');
+              cell.innerHTML = `<span>Q</span><span class="coord">${r},${c}</span>`;
+            } else if (r - c === diff) {
+              cell.classList.add('is-main');
+              cell.innerHTML = `<span>${r - c}</span><span class="coord">r-c</span>`;
+            } else if (r + c === sum) {
+              cell.classList.add('is-anti');
+              cell.innerHTML = `<span>${r + c}</span><span class="coord">r+c</span>`;
+            } else if (r === qRow || c === qCol) {
+              cell.classList.add('is-line');
+              cell.innerHTML = `<span class="coord">${r},${c}</span>`;
+            } else {
+              cell.innerHTML = `<span class="coord">${r},${c}</span>`;
+            }
+            cell.addEventListener('click', () => {
+              qRow = r;
+              qCol = c;
+              renderDiag();
+            });
+            board.appendChild(cell);
+          }
+        }
+      }
+      renderDiag();
+    })();
+
+    // ==========================================
+    // 2. 4x4 DFS Pruning Stepper (Module 3)
+    // ==========================================
+    (function () {
+      const steps = [
+        { queens: [1], tryPos: null, conflict: null, msg: '第 1 行放置列 1', activeNode: 'n1', states: { n1: 'active' } },
+        { queens: [1], tryPos: [2, 2], conflict: [1, 1], msg: '第 2 行试列 2：斜线冲突，剪枝', activeNode: 'n12', states: { n1: 'active', n12: 'pruned' } },
+        { queens: [1, 3], tryPos: null, conflict: null, msg: '第 2 行放置列 3', activeNode: 'n13', states: { n1: 'active', n12: 'pruned', n13: 'active' } },
+        { queens: [1, 3], tryPos: [3, 2], conflict: [2, 3], msg: '第 3 行全列冲突，触发回溯', activeNode: 'n13', states: { n1: 'active', n12: 'pruned', n13: 'back' } },
+        { queens: [1, 4], tryPos: null, conflict: null, msg: '回溯第 2 行，改放列 4', activeNode: 'n14', states: { n1: 'active', n12: 'pruned', n13: 'back', n14: 'active' } },
+        { queens: [1, 4, 2], tryPos: null, conflict: null, msg: '第 3 行放置列 2', activeNode: 'n142', states: { n1: 'active', n12: 'pruned', n13: 'back', n14: 'active', n142: 'active' } },
+        { queens: [1, 4, 2], tryPos: [4, 3], conflict: [3, 2], msg: '第 4 行仅剩列 3 冲突，逐级回溯', activeNode: 'n142', states: { n1: 'back', n12: 'pruned', n13: 'back', n14: 'back', n142: 'back' } },
+        { queens: [2], tryPos: null, conflict: null, msg: '退回第 1 行，改放列 2', activeNode: 'n2', states: { n1: 'back', n12: 'pruned', n13: 'back', n14: 'back', n142: 'back', n2: 'active' } },
+        { queens: [2, 4], tryPos: null, conflict: null, msg: '第 2 行避开 1、3，放置列 4', activeNode: 'n24', states: { n1: 'back', n2: 'active', n24: 'active' } },
+        { queens: [2, 4, 1], tryPos: null, conflict: null, msg: '第 3 行放置列 1', activeNode: 'n241', states: { n1: 'back', n2: 'active', n24: 'active', n241: 'active' } },
+        { queens: [2, 4, 1, 3], tryPos: null, conflict: null, msg: '第 4 行放置列 3，找到解 [2,4,1,3]', activeNode: 'n2413', states: { n1: 'back', n2: 'done', n24: 'done', n241: 'done', n2413: 'done' } }
+      ];
+
+      const nodes = {
+        root: { x: 210, y: 22, label: 'Start' },
+        n1: { x: 115, y: 66, label: '1', parent: 'root' },
+        n2: { x: 305, y: 66, label: '2', parent: 'root' },
+        n12: { x: 45, y: 114, label: '2', parent: 'n1' },
+        n13: { x: 115, y: 114, label: '3', parent: 'n1' },
+        n14: { x: 185, y: 114, label: '4', parent: 'n1' },
+        n142: { x: 185, y: 162, label: '2', parent: 'n14' },
+        n24: { x: 305, y: 114, label: '4', parent: 'n2' },
+        n241: { x: 305, y: 162, label: '1', parent: 'n24' },
+        n2413: { x: 305, y: 196, label: '3', parent: 'n241' }
+      };
+
+      let current = 0;
+      let timer = null;
+
+      const boardSvg = document.getElementById('dfs-board-svg');
+      const treeSvg = document.getElementById('dfs-tree-svg');
+      const stepCount = document.getElementById('step-count');
+      const stepMsg = document.getElementById('step-msg');
+      const btnPrev = document.getElementById('btn-prev');
+      const btnNext = document.getElementById('btn-next');
+      const btnPlay = document.getElementById('btn-play');
+      const btnReset = document.getElementById('btn-reset');
+
+      function renderStep() {
+        const s = steps[current];
+        stepCount.textContent = `${current + 1} / ${steps.length}`;
+        stepMsg.textContent = s.msg;
+        btnPrev.disabled = current === 0;
+        btnNext.disabled = current === steps.length - 1;
+
+        // Render 4x4 Board SVG
+        let bHtml = '<rect x="0" y="0" width="176" height="176" rx="10" fill="var(--surface)" />';
+        const isDone = s.queens.length === 4;
+        for (let r = 1; r <= 4; r++) {
+          for (let c = 1; c <= 4; c++) {
+            const x = 8 + (c - 1) * 41;
+            const y = 8 + (r - 1) * 41;
+            const hasQ = s.queens[r - 1] === c;
+            const isTry = s.tryPos && s.tryPos[0] === r && s.tryPos[1] === c;
+            let fill = 'var(--panel)';
+            if (hasQ) fill = isDone ? 'var(--ok)' : 'var(--accent)';
+            else if (isTry) fill = 'var(--danger-soft)';
+            bHtml += `<rect x="${x}" y="${y}" width="37" height="37" rx="6" fill="${fill}" />`;
+            if (hasQ) {
+              bHtml += `<text x="${x + 18.5}" y="${y + 18.5}" fill="#ffffff" font-size="14" font-weight="700" text-anchor="middle" dominant-baseline="central">Q</text>`;
+            } else if (isTry) {
+              bHtml += `<text x="${x + 18.5}" y="${y + 18.5}" fill="var(--danger)" font-size="14" font-weight="700" text-anchor="middle" dominant-baseline="central">×</text>`;
+            }
+          }
+        }
+        if (s.tryPos && s.conflict) {
+          const x1 = 8 + (s.conflict[1] - 1) * 41 + 18.5;
+          const y1 = 8 + (s.conflict[0] - 1) * 41 + 18.5;
+          const x2 = 8 + (s.tryPos[1] - 1) * 41 + 18.5;
+          const y2 = 8 + (s.tryPos[0] - 1) * 41 + 18.5;
+          bHtml += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--danger)" stroke-width="2" stroke-dasharray="4 3" />`;
+        }
+        boardSvg.innerHTML = bHtml;
+
+        // Render Tree SVG
+        let tHtml = '';
+        for (const [id, n] of Object.entries(nodes)) {
+          if (!n.parent) continue;
+          const p = nodes[n.parent];
+          const st = s.states[id];
+          let stroke = 'var(--border)';
+          let sw = 1.5;
+          if (st === 'active') { stroke = 'var(--accent)'; sw = 2.5; }
+          else if (st === 'done') { stroke = 'var(--ok)'; sw = 2.5; }
+          else if (st === 'pruned') { stroke = 'var(--danger)'; sw = 2; }
+          else if (st === 'back') { stroke = 'var(--warn)'; sw = 2; }
+          tHtml += `<line x1="${p.x}" y1="${p.y}" x2="${n.x}" y2="${n.y}" stroke="${stroke}" stroke-width="${sw}" />`;
+        }
+        for (const [id, n] of Object.entries(nodes)) {
+          const st = s.states[id];
+          let fill = 'var(--panel)';
+          let textFill = 'var(--muted)';
+          let r = id === 'root' ? 14 : 13;
+          let label = n.label;
+          if (id === 'root') {
+            fill = 'var(--panel-hover)';
+            textFill = 'var(--text)';
+          } else if (st === 'active') {
+            fill = 'var(--accent)';
+            textFill = '#ffffff';
+          } else if (st === 'done') {
+            fill = 'var(--ok)';
+            textFill = '#ffffff';
+          } else if (st === 'pruned') {
+            fill = 'var(--danger)';
+            textFill = '#ffffff';
+            label = `${n.label}×`;
+          } else if (st === 'back') {
+            fill = 'var(--warn)';
+            textFill = '#ffffff';
+          }
+          if (id === 'root') {
+            tHtml += `<rect x="${n.x - 24}" y="${n.y - 12}" width="48" height="24" rx="12" fill="${fill}" />`;
+            tHtml += `<text x="${n.x}" y="${n.y}" fill="${textFill}" font-size="11" font-weight="600" text-anchor="middle" dominant-baseline="central">${label}</text>`;
+          } else {
+            tHtml += `<circle cx="${n.x}" cy="${n.y}" r="${r}" fill="${fill}" />`;
+            tHtml += `<text x="${n.x}" y="${n.y}" fill="${textFill}" font-size="11.5" font-weight="700" text-anchor="middle" dominant-baseline="central">${label}</text>`;
+          }
+        }
+        treeSvg.innerHTML = tHtml;
+      }
+
+      function stopPlay() {
+        if (timer) {
+          clearInterval(timer);
+          timer = null;
+          btnPlay.innerHTML = '<i data-lucide="play"></i><span>自动</span>';
+          if (window.lucide) lucide.createIcons();
+        }
+      }
+
+      btnPrev.addEventListener('click', () => { stopPlay(); if (current > 0) { current--; renderStep(); } });
+      btnNext.addEventListener('click', () => { stopPlay(); if (current < steps.length - 1) { current++; renderStep(); } });
+      btnReset.addEventListener('click', () => { stopPlay(); current = 0; renderStep(); });
+      btnPlay.addEventListener('click', () => {
+        if (timer) { stopPlay(); return; }
+        if (current === steps.length - 1) current = 0;
+        renderStep();
+        btnPlay.innerHTML = '<i data-lucide="pause"></i><span>暂停</span>';
+        if (window.lucide) lucide.createIcons();
+        timer = setInterval(() => {
+          if (current < steps.length - 1) {
+            current++;
+            renderStep();
+          } else {
+            stopPlay();
+          }
+        }, 1150);
+      });
+
+      renderStep();
+    })();
+
+    // ==========================================
+    // 3. Interactive Code Fill-in-the-blank (Module 4)
+    // ==========================================
+    (function () {
+      const answers = ['true', 'solve(row + 1)', 'removeQueen(row, col)', 'false'];
+      const words = ['true', 'false', 'solve(row + 1)', 'solve(row)', 'removeQueen(row, col)', 'break'];
+      const slotEls = Array.from(document.querySelectorAll('.blank-slot'));
+      const bankEl = document.getElementById('word-bank');
+      const feedbackEl = document.getElementById('quiz-feedback');
+      const btnCheck = document.getElementById('btn-check');
+      const btnReset = document.getElementById('btn-quiz-reset');
+
+      let activeSlot = 0;
+      const userAnswers = [null, null, null, null];
+
+      function renderQuiz() {
+        slotEls.forEach((el, idx) => {
+          el.classList.remove('active', 'filled', 'correct', 'wrong');
+          if (idx === activeSlot) el.classList.add('active');
+          if (userAnswers[idx] !== null) {
+            el.textContent = userAnswers[idx];
+            el.classList.add('filled');
+          } else {
+            el.textContent = `空位 ${idx + 1}`;
+          }
+        });
+
+        bankEl.innerHTML = '';
+        words.forEach((w) => {
+          const chip = document.createElement('button');
+          chip.className = 'word-chip';
+          chip.textContent = w;
+          const isUsed = userAnswers.includes(w);
+          if (isUsed) chip.classList.add('used');
+          chip.disabled = isUsed;
+          chip.addEventListener('click', () => {
+            if (activeSlot === null) return;
+            userAnswers[activeSlot] = w;
+            feedbackEl.textContent = '';
+            const nextEmpty = userAnswers.findIndex((v) => v === null);
+            activeSlot = nextEmpty !== -1 ? nextEmpty : activeSlot;
+            renderQuiz();
+          });
+          bankEl.appendChild(chip);
+        });
+      }
+
+      slotEls.forEach((el, idx) => {
+        el.addEventListener('click', () => {
+          if (userAnswers[idx] !== null && activeSlot === idx) {
+            userAnswers[idx] = null;
+          }
+          activeSlot = idx;
+          feedbackEl.textContent = '';
+          renderQuiz();
+        });
+      });
+
+      btnCheck.addEventListener('click', () => {
+        let right = 0;
+        slotEls.forEach((el, idx) => {
+          el.classList.remove('correct', 'wrong', 'active');
+          if (userAnswers[idx] === answers[idx]) {
+            el.classList.add('correct');
+            right++;
+          } else {
+            el.classList.add('wrong');
+          }
+        });
+        if (right === answers.length) {
+          feedbackEl.style.color = 'var(--ok)';
+          feedbackEl.textContent = '全部正确，掌握了递归回溯骨架。';
+        } else {
+          feedbackEl.style.color = 'var(--danger)';
+          feedbackEl.textContent = `答对 ${right} / ${answers.length} 处，点击红色空位可修改。`;
+        }
+      });
+
+      btnReset.addEventListener('click', () => {
+        userAnswers.fill(null);
+        activeSlot = 0;
+        feedbackEl.textContent = '';
+        renderQuiz();
+      });
+
+      renderQuiz();
+    })();
+
+    if (window.lucide) {
+      lucide.createIcons();
+    }
+  </script>
+</body>
+</html>

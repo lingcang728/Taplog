@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>拓扑排序与复杂度分析</title>
+<!-- PLAN
+核心：拓扑排序只对无环有向图存在，排法不唯一；用入度法（每次取入度为 0 的点）可以排出来，整体工作量与点数加边数成正比，即 O(V+E)。
+颜色线索：排序是「先后、排队」的次序，像一条有台阶的队伍；图里的环是需要警惕的错误状态；讲的是箭头和依赖。→ 主题色选日落橙（排队的暖色台阶感），警示红只用在有环的那张图上。
+结构：
+PART 01 拓扑排序是什么 —— 边 u→v 要求 u 排在 v 前，排法可能有好几种。
+PART 02 有环就排不出来 —— 环上的点互相要求对方在前，矛盾。
+PART 03 用入度一步步排 —— 入度为 0 的点可以先放；按步骤反复取出。
+PART 04 复杂度 O(V+E) —— 每个点进出队列各一次，每条边只检查一次；前提是用队列记住入度为 0 的点。
+PART 05 复杂度分析在看什么 —— 资源分时间和空间，课程重点是时间，且与具体语言和机器无关。
+图：
+- [PART 01] 点与箭头的先后关系 → 小型有向图 SVG（图形本身有形状，箭头表达依赖，最直接）
+- [PART 02] 三点互相制约形成闭环 → 三角形环 SVG，环用红色标出（一眼看出「绕回来」）
+- [PART 03] 算法的四个步骤是顺序流程 → 编号步骤列表（HTML，不需要 SVG）
+- [PART 03] 队列和入度随每一步怎么变 → 可点击的逐步演示（队列、结果、入度三行并排，让读者看见变化）
+- [PART 04] 两部分工作量各自与什么成正比 → 两张对照卡加一个总式（O(V)、O(E)、相加）
+- [PART 05] 时间与空间各衡量什么 → 左右对照卡
+亮点：逐步演示里，每点一次「下一步」，队列和入度同时变化，读者能看到「为什么 B2 和 B5 同时进队」。
+标题装饰：无。这是概念类内容，没有贴切的具体事物轮廓，网络图案不合适。
+-->
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f4f5f7;
+  --panel:#ffffff;
+  --ink:#1c2029;
+  --ink-2:#596172;
+  --ink-3:#98a0ae;
+  --line:#e1e4ea;
+  --accent:#d9692e;
+  --accent-soft:#fbe6d9;
+  --warn:#c2412d;
+  --warn-soft:#fbe2dd;
+  --r:12px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#14161b;
+    --panel:#1c1f26;
+    --ink:#e9ebf0;
+    --ink-2:#a3aab6;
+    --ink-3:#6c7482;
+    --line:#2a2e37;
+    --accent:#f08a50;
+    --accent-soft:#3a2a1f;
+    --warn:#f0715c;
+    --warn-soft:#3d221d;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#14161b;
+  --panel:#1c1f26;
+  --ink:#e9ebf0;
+  --ink-2:#a3aab6;
+  --ink-3:#6c7482;
+  --line:#2a2e37;
+  --accent:#f08a50;
+  --accent-soft:#3a2a1f;
+  --warn:#f0715c;
+  --warn-soft:#3d221d;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:"Google Sans","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;
+  font-size:17px;
+  line-height:1.75;
+  overflow-x:hidden;
+}
+.wrap{max-width:760px;margin:0 auto;padding:40px 16px 72px}
+.eyebrow{font-size:14px;color:var(--accent);font-weight:500;letter-spacing:.02em}
+h1{font-size:34px;line-height:1.3;margin:8px 0 12px;font-weight:700}
+.lead{color:var(--ink-2);font-weight:300;margin:0}
+h2{
+  display:flex;align-items:baseline;gap:12px;
+  font-size:22px;font-weight:600;
+  margin:48px 0 4px;padding-bottom:12px;
+  border-bottom:1px solid var(--line);
+}
+h2 .num{font-size:14px;color:var(--accent);font-weight:600;font-variant-numeric:tabular-nums}
+p{margin:12px 0}
+b{font-weight:600}
+.fig{
+  margin:20px 0;
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-radius:var(--r);
+  padding:16px;
+}
+.fig svg{display:block;width:100%;max-width:520px;height:auto;margin:0 auto}
+.cap{font-size:14px;color:var(--ink-3);font-weight:300;margin:10px 0 0}
+
+/* graph pieces */
+.edge{stroke:var(--ink-2);stroke-width:2;fill:none}
+.edge-warn{stroke:var(--warn);stroke-width:2.5;fill:none}
+.arr{fill:var(--ink-2)}
+.arr-warn{fill:var(--warn)}
+.node{fill:var(--panel);stroke:var(--ink-2);stroke-width:2}
+.node-hot{fill:var(--accent);stroke:var(--accent);stroke-width:2}
+.node-warn{fill:var(--warn-soft);stroke:var(--warn);stroke-width:2.5}
+.nlabel{font-size:15px;font-weight:600;fill:var(--ink);text-anchor:middle;dominant-baseline:central}
+.nlabel-on{fill:#ffffff}
+
+/* numbered steps */
+.flow{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.flow li{
+  display:grid;grid-template-columns:28px 1fr;gap:12px;align-items:start;
+  padding:12px 14px;border-radius:10px;background:var(--accent-soft);
+}
+.flow .n{
+  width:28px;height:28px;border-radius:50%;
+  background:var(--accent);color:#ffffff;
+  display:grid;place-items:center;font-size:14px;font-weight:600;
+}
+.flow p{margin:0}
+
+/* stepper */
+.stage{display:grid;gap:14px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-height:38px}
+.row-label{font-size:14px;color:var(--ink-2);width:48px;flex:0 0 auto}
+.chip{
+  min-width:44px;height:36px;padding:0 12px;border-radius:18px;
+  display:inline-grid;place-items:center;
+  font-size:15px;font-weight:600;
+  border:1.5px solid var(--accent);color:var(--accent);background:transparent;
+}
+.chip.solid{background:var(--accent);color:#ffffff}
+.indeg{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.indeg div{text-align:center;padding:8px 4px;border-radius:10px;background:var(--bg)}
+.indeg span{display:block;font-size:14px;color:var(--ink-2)}
+.indeg b{display:block;font-size:18px;color:var(--ink)}
+.indeg .zero{background:var(--accent-soft)}
+.indeg .zero b{color:var(--accent)}
+.ctrl{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.btn{
+  font:inherit;font-size:15px;padding:8px 18px;border-radius:999px;
+  border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;
+}
+.btn:disabled{opacity:.4;cursor:default}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#ffffff}
+.idx{font-size:14px;color:var(--ink-3)}
+.note{font-size:15px;color:var(--ink-2);font-weight:300;min-height:3em;margin:0}
+.empty{font-size:14px;color:var(--ink-3)}
+
+/* comparison cards */
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.card{border-radius:10px;padding:14px 16px;background:var(--accent-soft)}
+.card.outline{background:transparent;border:1px dashed var(--ink-3)}
+.card h3{margin:0;font-size:16px;font-weight:600}
+.card .k{font-size:14px;color:var(--ink-2);font-weight:300;margin:4px 0 0}
+.card .big{font-size:26px;font-weight:700;color:var(--accent);margin:6px 0 0;line-height:1.3}
+.card.wide{grid-column:1 / -1}
+.card.wide .big{font-size:30px}
+.card p{margin:6px 0 0;font-size:15px;color:var(--ink-2);font-weight:300}
+.dim{color:var(--ink-2);font-weight:300}
+
+@media (max-width:560px){
+  .wrap{padding:28px 16px 56px}
+  h1{font-size:28px}
+  h2{font-size:20px}
+  .cards{grid-template-columns:1fr}
+  .indeg{grid-template-columns:repeat(3,1fr)}
+  .row-label{width:100%}
+}
+</style>
+</head>
+<body>
+<main class="wrap">
+
+<header>
+  <div class="eyebrow">算法 · 图与复杂度</div>
+  <h1>拓扑排序与复杂度分析</h1>
+  <p class="lead">有向无环图里，可以排出一个先后顺序，让每条边的起点都排在终点前面。这里先讲清楚怎么排，再看这个做法要花多少资源。</p>
+</header>
+
+<h2><span class="num">01</span>拓扑排序是什么</h2>
+<p>拓扑排序是把图里的顶点排成一列。规则只有一条：只要有一条边从 u 指向 v，u 就必须排在 v 前面。它适合处理有先后依赖的事情，比如一件事要等另一件做完才能开始。</p>
+<p>前提是图必须是<b>有向无环图</b>（DAG）。而且排法通常不止一种。</p>
+
+<figure class="fig"
+  data-visual-type="关系图"
+  data-visual-relation="边 B1→B4、B4→B2、B4→B5、B2→B3 决定了先后；B2 和 B5 之间没有边，所以谁先谁后都行"
+  data-visual-source="B1 has to come before B4 … B4 has to come before B2 and B5 … B2 before B3">
+  <svg viewBox="0 0 360 220" role="img" aria-label="有向无环图：B1 指向 B4，B4 分别指向 B2 和 B5，B2 指向 B3">
+    <defs>
+      <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path class="arr" d="M0,0 L10,5 L0,10 z"/>
+      </marker>
+    </defs>
+    <line class="edge" x1="68.9" y1="98.7" x2="127.7" y2="63.4" marker-end="url(#a1)"/>
+    <line class="edge" x1="168.9" y1="61.3" x2="227.7" y2="96.6" marker-end="url(#a1)"/>
+    <line class="edge" x1="150" y1="72" x2="150" y2="144" marker-end="url(#a1)"/>
+    <line class="edge" x1="272" y1="110" x2="304" y2="110" marker-end="url(#a1)"/>
+    <circle class="node-hot" cx="50" cy="110" r="22"/>
+    <circle class="node" cx="150" cy="50" r="22"/>
+    <circle class="node" cx="250" cy="110" r="22"/>
+    <circle class="node" cx="150" cy="170" r="22"/>
+    <circle class="node" cx="330" cy="110" r="22"/>
+    <text class="nlabel nlabel-on" x="50" y="110">B1</text>
+    <text class="nlabel" x="150" y="50">B4</text>
+    <text class="nlabel" x="250" y="110">B2</text>
+    <text class="nlabel" x="150" y="170">B5</text>
+    <text class="nlabel" x="330" y="110">B3</text>
+  </svg>
+  <p class="cap">B1、B4、B2、B5、B3 是一种合法排法。B2 和 B5 互不依赖，对调也成立。</p>
+</figure>
+
+<h2><span class="num">02</span>有环就排不出来</h2>
+<p>如果图里有环，就不存在合法的排法。看 V5 → V6 → V8 → V5 这一圈：V5 要排在 V6 前，V6 要排在 V8 前，V8 又要排在 V5 前。三个条件互相咬住，没有哪个点能排在第一个。</p>
+<p>所以排序之前要先确认图里没有环。</p>
+
+<figure class="fig"
+  data-visual-type="环"
+  data-visual-relation="三条边首尾相接，每个点都要求别人先于自己，形成矛盾"
+  data-visual-source="This cycle V5 V6 V8 V5 … that makes it impossible to create a topological ordering">
+  <svg viewBox="0 0 360 200" role="img" aria-label="三个点组成的环：V5 指向 V6，V6 指向 V8，V8 指回 V5">
+    <defs>
+      <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path class="arr-warn" d="M0,0 L10,5 L0,10 z"/>
+      </marker>
+    </defs>
+    <line class="edge-warn" x1="196.2" y1="54.9" x2="280.8" y2="132.4" marker-end="url(#a2)"/>
+    <line class="edge-warn" x1="278" y1="150" x2="86" y2="150" marker-end="url(#a2)"/>
+    <line class="edge-warn" x1="76.2" y1="135.1" x2="160.8" y2="57.6" marker-end="url(#a2)"/>
+    <circle class="node-warn" cx="180" cy="40" r="22"/>
+    <circle class="node-warn" cx="300" cy="150" r="22"/>
+    <circle class="node-warn" cx="60" cy="150" r="22"/>
+    <text class="nlabel" x="180" y="40">V5</text>
+    <text class="nlabel" x="300" y="150">V6</text>
+    <text class="nlabel" x="60" y="150">V8</text>
+  </svg>
+  <p class="cap">红色的环是排不出来的原因。沿着箭头绕一圈，又回到起点。</p>
+</figure>
+
+<h2><span class="num">03</span>用入度一步步排</h2>
+<p>一个点的<b>入度</b>，就是指向它的边的条数。入度为 0 的点前面没有任何东西要先做，可以直接排出来。算法就是反复做下面几步：</p>
+
+<figure class="fig"
+  data-visual-type="步骤"
+  data-visual-relation="从入度为 0 的点开始，取出一个、放进结果，再更新它指向的点的入度，循环直到队列空"
+  data-visual-source="step one … add all vertices with in-degree zero … remove them … update the in-degree … if A is empty we are done">
+  <ol class="flow">
+    <li><span class="n">1</span><p>找出所有入度为 0 的点，放进一个队列。</p></li>
+    <li><span class="n">2</span><p>从队列里取出一个点，接到结果的末尾。</p></li>
+    <li><span class="n">3</span><p>它指向的每个点，入度减 1。入度减到 0 的点，放进队列。</p></li>
+    <li><span class="n">4</span><p>重复第 2、3 步。队列空了：如果所有点都在结果里，就得到一个排序；如果还有点没排上，说明图里有环。</p></li>
+  </ol>
+</figure>
+
+<p>下面用上一节的图走一遍。点击「下一步」，看队列、结果和入度怎么变化。</p>
+
+<figure class="fig"
+  data-visual-type="演示"
+  data-visual-relation="每取出一个点，它指向的点入度减 1，减到 0 的点进队；队列里的点决定下一步取谁"
+  data-visual-source="In the first iteration … we add V1 to our order … remove those and update the in-degrees … we add B6 … we have four different orders">
+  <div class="stage">
+    <div class="row"><span class="row-label">队列</span><span id="q"></span></div>
+    <div class="row"><span class="row-label">结果</span><span id="o"></span></div>
+    <div class="indeg" id="d" aria-label="各点当前入度"></div>
+    <div class="ctrl">
+      <button class="btn" id="prev" type="button">上一步</button>
+      <span class="idx" id="idx"></span>
+      <button class="btn primary" id="next" type="button">下一步</button>
+    </div>
+    <p class="note" id="note"></p>
+  </div>
+</figure>
+
+<h2><span class="num">04</span>复杂度：O(V+E)</h2>
+<p>这个算法的工作量分成两部分。第一，每个点进队、出队各一次。第二，每条边只在它的起点出队时检查一次，把终点的入度减 1。</p>
+
+<figure class="fig"
+  data-visual-type="对照卡"
+  data-visual-relation="顶点的工作量与点数成正比，边的工作量与边数成正比，两者相加就是总工作量"
+  data-visual-source="the running time in the worst case is proportional to the number of vertices plus the number of edges … each edge is considered only once">
+  <div class="cards">
+    <div class="card">
+      <h3>顶点</h3>
+      <p class="k">每个点进队、出队各一次</p>
+      <p class="big">O(V)</p>
+    </div>
+    <div class="card">
+      <h3>边</h3>
+      <p class="k">每条边只在起点出队时检查一次</p>
+      <p class="big">O(E)</p>
+    </div>
+    <div class="card wide outline">
+      <h3>合计</h3>
+      <p class="big">O(V + E)</p>
+      <p>点数加边数，是这个算法的最坏情况上界。实际运行可能更快，但不会更慢。</p>
+    </div>
+  </div>
+</figure>
+
+<p>这个速度依赖一个实现细节：必须用队列记住当前入度为 0 的点。如果每一轮都回到全图里重新找入度为 0 的点，就不是这个速度了。</p>
+
+<h2><span class="num">05</span>复杂度分析在看什么</h2>
+<p>程序的复杂度，就是它需要的资源。主要看两样：<b>时间</b>，要花多少计算工作；<b>空间</b>，要占多少内存。一个算法如果吃掉的内存多到跑不起来，或者要算十年，它就不能用。课程里主要关心时间复杂度。</p>
+<p>分析时关心的是随着数据规模变大，工作量怎么增长，而不是某一台机器、某一种语言下跑得多快。语言和实现的开销每次都有，但通常远小于算法本身的增长。</p>
+
+<figure class="fig"
+  data-visual-type="对照卡"
+  data-visual-relation="时间复杂度衡量计算工作量，空间复杂度衡量内存；课程重点是前者"
+  data-visual-source="The complexity of an algorithm is the amount of resources it needs … The main focus in this course is on the time complexity">
+  <div class="cards">
+    <div class="card">
+      <h3>时间复杂度</h3>
+      <p class="k">计算工作量，随数据规模的增长趋势</p>
+      <p>课程的重点。</p>
+    </div>
+    <div class="card outline">
+      <h3>空间复杂度</h3>
+      <p class="k">运行时占用的内存</p>
+      <p>有时同样重要，要单独看。</p>
+    </div>
+  </div>
+</figure>
+
+<p>分析程序还有另一件事要先做：确认它是正确的，这要靠测试。正确性和复杂度是两件事，都要看。</p>
+
+</main>
+
+<script>
+(function(){
+  var NODES = ['B1','B2','B3','B4','B5'];
+  var STEPS = [
+    {queue:['B1'], order:[], indeg:{B1:0,B2:1,B3:1,B4:1,B5:1},
+     note:'开始时只有 B1 的入度为 0，把它放进队列。'},
+    {queue:['B4'], order:['B1'], indeg:{B1:0,B2:1,B3:1,B4:0,B5:1},
+     note:'取出 B1 放进结果。B1 指向 B4，B4 的入度减为 0，进入队列。'},
+    {queue:['B2','B5'], order:['B1','B4'], indeg:{B1:0,B2:0,B3:1,B4:0,B5:0},
+     note:'取出 B4。B4 同时指向 B2 和 B5，两者入度都变为 0，依次进入队列。'},
+    {queue:['B5','B3'], order:['B1','B4','B2'], indeg:{B1:0,B2:0,B3:0,B4:0,B5:0},
+     note:'取出 B2。B2 指向 B3，B3 的入度变为 0，进入队列。B5 仍在队列中。'},
+    {queue:['B3'], order:['B1','B4','B2','B5'], indeg:{B1:0,B2:0,B3:0,B4:0,B5:0},
+     note:'取出 B5。B5 没有出边，队列里只剩 B3。'},
+    {queue:[], order:['B1','B4','B2','B5','B3'], indeg:{B1:0,B2:0,B3:0,B4:0,B5:0},
+     note:'取出 B3，队列空了。五个点都在结果里，得到一个合法排法。'}
+  ];
+  var i = 0;
+  function $(id){ return document.getElementById(id); }
+  function chips(list, solid){
+    if (!list.length) return '<span class="empty">空</span>';
+    return list.map(function(v){
+      return '<span class="chip' + (solid ? ' solid' : '') + '">' + v + '</span>';
+    }).join('');
+  }
+  function render(){
+    var s = STEPS[i];
+    $('q').innerHTML = chips(s.queue, true);
+    $('o').innerHTML = chips(s.order, false);
+    $('d').innerHTML = NODES.map(function(n){
+      var v = s.indeg[n];
+      return '<div class="' + (v === 0 ? 'zero' : '') + '"><span>' + n + '</span><b>' + v + '</b></div>';
+    }).join('');
+    $('note').textContent = s.note;
+    $('idx').textContent = '第 ' + (i + 1) + ' / ' + STEPS.length + ' 步';
+    $('prev').disabled = i === 0;
+    $('next').disabled = i === STEPS.length - 1;
+  }
+  $('prev').addEventListener('click', function(){ if (i > 0) { i--; render(); } });
+  $('next').addEventListener('click', function(){ if (i < STEPS.length - 1) { i++; render(); } });
+  render();
+})();
+</script>
+</body>
+</html>

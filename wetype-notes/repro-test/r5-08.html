@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>“源力觉醒”开源校园行 · 浙江工业大学站 开场与致辞纪要</title>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --panel: #f1f5f9;
+      --panel-hover: #e2e8f0;
+      --text: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --divider: rgba(15, 23, 42, 0.07);
+      --accent: #0284c7;
+      --accent-soft: rgba(2, 132, 199, 0.10);
+      --accent-2: #0d9488;
+      --accent-2-soft: rgba(13, 148, 136, 0.10);
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.05);
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --radius-sm: 6px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b0f17;
+        --surface: #111827;
+        --panel: #1e293b;
+        --panel-hover: #283548;
+        --text: #f1f5f9;
+        --text-secondary: #cbd5e1;
+        --text-muted: #94a3b8;
+        --divider: rgba(241, 245, 249, 0.08);
+        --accent: #38bdf8;
+        --accent-soft: rgba(56, 189, 248, 0.14);
+        --accent-2: #2dd4bf;
+        --accent-2-soft: rgba(45, 212, 191, 0.14);
+        --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+        --shadow-md: 0 4px 20px rgba(0, 0, 0, 0.35);
+      }
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      font-size: 16px;
+      -webkit-font-smoothing: antialiased;
+      scroll-behavior: smooth;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      line-height: 1.6;
+      padding: 20px 16px 56px;
+      overflow-x: hidden;
+    }
+
+    .container {
+      max-width: 760px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    /* 通用卡片与面板 */
+    .card {
+      background: var(--surface);
+      border-radius: var(--radius-lg);
+      padding: 22px 24px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .section-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 1.05rem;
+      font-weight: 650;
+      color: var(--text);
+      letter-spacing: -0.01em;
+    }
+
+    .section-title i {
+      width: 18px;
+      height: 18px;
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .section-tag {
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: var(--text-muted);
+      background: var(--panel);
+      padding: 3px 9px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    /* Hero 头部 */
+    .hero {
+      padding: 24px;
+    }
+
+    .hero-kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+
+    .hero-kicker i {
+      width: 14px;
+      height: 14px;
+    }
+
+    .hero h1 {
+      font-size: 1.48rem;
+      font-weight: 700;
+      line-height: 1.3;
+      letter-spacing: -0.02em;
+      color: var(--text);
+      margin-bottom: 8px;
+    }
+
+    .hero-sub {
+      font-size: 0.92rem;
+      color: var(--text-secondary);
+      margin-bottom: 16px;
+    }
+
+    .meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--divider);
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    .meta-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .meta-item i {
+      width: 14px;
+      height: 14px;
+      color: var(--text-muted);
+    }
+
+    .meta-item strong {
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    /* 议程进度条 */
+    .agenda-bar {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-top: 16px;
+      background: var(--panel);
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+    }
+
+    .agenda-step {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .agenda-step.active {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .agenda-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      opacity: 0.35;
+      flex-shrink: 0;
+    }
+
+    .agenda-step.active .agenda-dot {
+      background: var(--accent);
+      opacity: 1;
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+
+    .agenda-step.next .agenda-dot {
+      background: var(--accent-2);
+      opacity: 0.7;
+    }
+
+    /* 响应式双栏 */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+
+    @media (min-width: 600px) {
+      .grid-2 {
+        grid-template-columns: 1fr 1fr;
+      }
+      .hero h1 {
+        font-size: 1.65rem;
+      }
+    }
+
+    /* SVG 容器 */
+    .svg-wrap {
+      width: 100%;
+      background: var(--panel);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      overflow: hidden;
+    }
+
+    .svg-wrap svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    /* 轻量级名录列表 */
+    .guest-group {
+      background: var(--panel);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+    }
+
+    .guest-group-title {
+      font-size: 0.8rem;
+      font-weight: 650;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .guest-group-title i {
+      width: 14px;
+      height: 14px;
+      color: var(--accent);
+    }
+
+    .guest-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .guest-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 10px;
+      font-size: 0.86rem;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--divider);
+    }
+
+    .guest-row:last-child {
+      padding-bottom: 0;
+      border-bottom: none;
+    }
+
+    .guest-role {
+      color: var(--text-secondary);
+      font-size: 0.82rem;
+    }
+
+    .guest-name {
+      font-weight: 650;
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    /* 双重视角切换器 */
+    .tabs {
+      display: inline-flex;
+      background: var(--panel);
+      padding: 4px;
+      border-radius: var(--radius-md);
+      gap: 4px;
+      margin-bottom: 16px;
+      width: 100%;
+    }
+
+    .tab-btn {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 0.86rem;
+      font-weight: 600;
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .tab-btn i {
+      width: 15px;
+      height: 15px;
+    }
+
+    .tab-btn[aria-selected="true"] {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .tab-btn[data-tone="univ"][aria-selected="true"] i {
+      color: var(--accent-2);
+    }
+
+    .tab-btn[data-tone="gov"][aria-selected="true"] i {
+      color: var(--accent);
+    }
+
+    .tab-panel {
+      display: none;
+      animation: fadeIn 0.2s ease;
+    }
+
+    .tab-panel.active {
+      display: block;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* 柔和重点块（禁止 border-left） */
+    .callout {
+      background: var(--panel);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      font-size: 0.86rem;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .callout i {
+      width: 16px;
+      height: 16px;
+      color: var(--accent);
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .callout.teal i {
+      color: var(--accent-2);
+    }
+
+    /* 细线时间轴/要点链 */
+    .timeline {
+      position: relative;
+      padding-left: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .timeline::before {
+      content: "";
+      position: absolute;
+      left: 5px;
+      top: 6px;
+      bottom: 6px;
+      width: 1.5px;
+      background: var(--divider);
+    }
+
+    .tl-item {
+      position: relative;
+    }
+
+    .tl-item::before {
+      content: "";
+      position: absolute;
+      left: -19px;
+      top: 7px;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 0 3px var(--surface);
+    }
+
+    .tl-item.teal::before {
+      background: var(--accent-2);
+    }
+
+    .tl-title {
+      font-size: 0.9rem;
+      font-weight: 650;
+      color: var(--text);
+      margin-bottom: 2px;
+    }
+
+    .tl-desc {
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+      line-height: 1.5;
+    }
+
+    /* 数据对比条 */
+    .metric-card {
+      background: var(--panel);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+    }
+
+    .metric-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 10px;
+    }
+
+    .metric-val {
+      font-size: 1.38rem;
+      font-weight: 750;
+      color: var(--text);
+      letter-spacing: -0.02em;
+    }
+
+    .metric-badge {
+      font-size: 0.78rem;
+      font-weight: 650;
+      color: var(--accent-2);
+      background: var(--accent-2-soft);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .bar-track {
+      height: 8px;
+      background: var(--surface);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 8px;
+    }
+
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      width: 83.4%;
+      transition: width 0.6s ease;
+    }
+
+    .metric-foot {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    /* 生态四象限矩阵 */
+    .eco-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+
+    @media (min-width: 600px) {
+      .eco-grid {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+
+    .eco-box {
+      background: var(--panel);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+    }
+
+    .eco-box-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.82rem;
+      font-weight: 650;
+      color: var(--text);
+      margin-bottom: 8px;
+    }
+
+    .eco-box-head i {
+      width: 14px;
+      height: 14px;
+      color: var(--accent);
+    }
+
+    .pill-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .pill {
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+      background: var(--surface);
+      padding: 3px 9px;
+      border-radius: var(--radius-sm);
+    }
+
+    /* 青年角色交互选择器 */
+    .role-selector {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .role-btn {
+      border: none;
+      background: var(--panel);
+      color: var(--text-secondary);
+      padding: 10px 8px;
+      border-radius: var(--radius-md);
+      cursor: pointer;
+      text-align: center;
+      font-size: 0.82rem;
+      font-weight: 600;
+      transition: all 0.16s ease;
+    }
+
+    .role-btn:hover {
+      background: var(--panel-hover);
+    }
+
+    .role-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .role-detail {
+      margin-top: 10px;
+      background: var(--panel);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+    }
+
+    .role-detail strong {
+      color: var(--text);
+    }
+
+    /* 页脚注记 */
+    .footer-note {
+      text-align: center;
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      padding-top: 6px;
+    }
+
+    /* SVG 文本适配 */
+    .svg-title { fill: var(--text); font-size: 12px; font-weight: 650; }
+    .svg-sub { fill: var(--text-secondary); font-size: 10.5px; font-weight: 500; }
+    .svg-muted { fill: var(--text-muted); font-size: 10px; }
+    .svg-node { fill: var(--surface); }
+    .svg-node-accent { fill: var(--accent-soft); }
+    .svg-node-teal { fill: var(--accent-2-soft); }
+    .svg-line { stroke: var(--text-muted); stroke-opacity: 0.35; stroke-width: 1.5; fill: none; }
+    .svg-line-accent { stroke: var(--accent); stroke-opacity: 0.65; stroke-width: 1.6; fill: none; }
+
+    @media (max-width: 520px) {
+      .agenda-bar {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .card {
+        padding: 18px 16px;
+      }
+      .role-selector {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <!-- 1. Hero 概览 -->
+    <header class="card hero">
+      <div class="hero-kicker">
+        <i data-lucide="terminal"></i>
+        <span>“源力觉醒”开源校园行 · 浙江工业大学站</span>
+      </div>
+      <h1>开源有声，青年有为：政产学研协同与杭州开源生态致辞纪要</h1>
+      <p class="hero-sub">
+        以高校开源人才培养与区域数字经济协同为核心，记录浙江工业大学屏峰校区开场组织架构、校方欢迎辞与杭州市经信局三点战略思考。
+      </p>
+
+      <div class="meta-strip">
+        <span class="meta-item"><i data-lucide="map-pin"></i><strong>地点：</strong>浙江工业大学屏峰校区</span>
+        <span class="meta-item"><i data-lucide="mic"></i><strong>主持：</strong>赵玉杰（浙工大）</span>
+        <span class="meta-item"><i data-lucide="users"></i><strong>致辞：</strong>范金（校方）、林云（市经信局）</span>
+      </div>
+
+      <div class="agenda-bar" aria-label="活动议程进度">
+        <div class="agenda-step active"><span class="agenda-dot"></span><span>01 开场与领导致辞</span></div>
+        <div class="agenda-step next"><span class="agenda-dot"></span><span>02 现场大合照</span></div>
+        <div class="agenda-step"><span class="agenda-dot"></span><span>03 专家产业分享</span></div>
+        <div class="agenda-step"><span class="agenda-dot"></span><span>04 交流协作闭幕</span></div>
+      </div>
+    </header>
+
+    <!-- 2. 组织架构拓扑与嘉宾名录 -->
+    <section class="card">
+      <div class="section-head">
+        <h2 class="section-title"><i data-lucide="network"></i><span>组织架构与出席嘉宾</span></h2>
+        <span class="section-tag">1 主办 · 3 承办 · 6 协办</span>
+      </div>
+
+      <div class="svg-wrap" style="margin-bottom: 14px;">
+        <svg viewBox="0 0 700 220" role="img" aria-label="活动三层组织架构图">
+          <!-- 连线 -->
+          <path d="M 350 48 L 350 72 M 130 72 L 570 72 M 130 72 L 130 88 M 350 72 L 350 88 M 570 72 L 570 88" class="svg-line-accent" />
+          <path d="M 350 132 L 350 152 M 120 152 L 580 152 M 120 152 L 120 166 M 350 152 L 350 166 M 580 152 L 580 166" class="svg-line" />
+
+          <!-- 主办层 -->
+          <rect x="240" y="10" width="220" height="38" rx="8" class="svg-node-accent" />
+          <text x="350" y="27" text-anchor="middle" class="svg-muted">主办单位</text>
+          <text x="350" y="41" text-anchor="middle" class="svg-title">杭州市经济和信息化局</text>
+
+          <!-- 承办层 -->
+          <rect x="30" y="88" width="200" height="44" rx="8" class="svg-node" />
+          <text x="130" y="106" text-anchor="middle" class="svg-muted">承办单位 · 高校</text>
+          <text x="130" y="122" text-anchor="middle" class="svg-title">浙工大计算机学院</text>
+
+          <rect x="250" y="88" width="200" height="44" rx="8" class="svg-node" />
+          <text x="350" y="106" text-anchor="middle" class="svg-muted">承办单位 · 质检院所</text>
+          <text x="350" y="122" text-anchor="middle" class="svg-title">省电子信息产品检验研究院</text>
+
+          <rect x="470" y="88" width="200" height="44" rx="8" class="svg-node" />
+          <text x="570" y="106" text-anchor="middle" class="svg-muted">承办单位 · 行业协会</text>
+          <text x="570" y="122" text-anchor="middle" class="svg-title">杭州市软件行业协会</text>
+
+          <!-- 协办层 -->
+          <rect x="20" y="166" width="205" height="44" rx="8" class="svg-node" />
+          <text x="122" y="184" text-anchor="middle" class="svg-sub">浙江省人工智能学院</text>
+          <text x="122" y="200" text-anchor="middle" class="svg-sub">杭州市计算机学会</text>
+
+          <rect x="245" y="166" width="210" height="44" rx="8" class="svg-node" />
+          <text x="350" y="184" text-anchor="middle" class="svg-sub">省信息产业质量协会</text>
+          <text x="350" y="200" text-anchor="middle" class="svg-sub">省科技服务业产业技术联盟</text>
+
+          <rect x="475" y="166" width="205" height="44" rx="8" class="svg-node" />
+          <text x="577" y="184" text-anchor="middle" class="svg-sub">省工业软件产业技术联盟</text>
+          <text x="577" y="200" text-anchor="middle" class="svg-sub">市基础与工业软件产业联盟</text>
+        </svg>
+      </div>
+
+      <div class="grid-2">
+        <div class="guest-group">
+          <div class="guest-group-title"><i data-lucide="landmark"></i><span>省市经信部门领导</span></div>
+          <div class="guest-list">
+            <div class="guest-row">
+              <span class="guest-role">杭州市经信局党组成员、副局长</span>
+              <span class="guest-name">林云（记作林允）</span>
+            </div>
+            <div class="guest-row">
+              <span class="guest-role">浙江省经信厅软件与生产服务业处副处长</span>
+              <span class="guest-name">王舒</span>
+            </div>
+            <div class="guest-row">
+              <span class="guest-role">杭州市经信局软件和信息服务业处副处长</span>
+              <span class="guest-name">沈辉</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="guest-group">
+          <div class="guest-group-title"><i data-lucide="graduation-cap"></i><span>浙工大计算机学院与企业代表</span></div>
+          <div class="guest-list">
+            <div class="guest-row">
+              <span class="guest-role">计算机学院党委书记</span>
+              <span class="guest-name">范金</span>
+            </div>
+            <div class="guest-row">
+              <span class="guest-role">计算机学院副院长 / 工会主席</span>
+              <span class="guest-name">陈鹏 · 高飞</span>
+            </div>
+            <div class="guest-row">
+              <span class="guest-role">参会产业与科研代表</span>
+              <span class="guest-name">华为·蚂蚁·网易·中控·宇树等</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. 双重视角核心致辞（交互切换） -->
+    <section class="card">
+      <div class="section-head">
+        <h2 class="section-title"><i data-lucide="git-compare"></i><span>双重视角：高校育人与政府战略</span></h2>
+        <span class="section-tag">点击切换致辞要点</span>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button class="tab-btn" role="tab" aria-selected="true" data-tab="gov" data-tone="gov">
+          <i data-lucide="building-2"></i>
+          <span>政府视角 · 林云副局长（三点思考）</span>
+        </button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="univ" data-tone="univ">
+          <i data-lucide="book-open"></i>
+          <span>高校视角 · 范金书记（学院实践）</span>
+        </button>
+      </div>
+
+      <!-- 面板 A：政府视角 -->
+      <div id="panel-gov" class="tab-panel active">
+        <div class="callout">
+          <i data-lucide="compass"></i>
+          <div>
+            <strong>校训共鸣：</strong>走进屏峰校区看到“厚德健行”校训，回忆 30 年前求学时光。开源已超越技术圈层，成为重塑全球科技竞争格局的关键力量。
+          </div>
+        </div>
+
+        <!-- 国家-省-市政策传导链 SVG -->
+        <div class="svg-wrap" style="margin-bottom: 14px;">
+          <svg viewBox="0 0 700 108" role="img" aria-label="国家省市三级开源政策传导链">
+            <path d="M 195 54 L 245 54 M 455 54 L 505 54" class="svg-line-accent" />
+            <polygon points="243,50 250,54 243,58" fill="var(--accent)" />
+            <polygon points="503,50 510,54 503,58" fill="var(--accent)" />
+
+            <rect x="15" y="16" width="180" height="76" rx="8" class="svg-node-accent" />
+            <text x="105" y="36" text-anchor="middle" class="svg-muted">国家顶层战略</text>
+            <text x="105" y="54" text-anchor="middle" class="svg-title">2026 世界 AI 大会</text>
+            <text x="105" y="72" text-anchor="middle" class="svg-sub">开源体系建设顶层规划</text>
+
+            <rect x="250" y="16" width="205" height="76" rx="8" class="svg-node" />
+            <text x="352" y="36" text-anchor="middle" class="svg-muted">省级实施路径</text>
+            <text x="352" y="54" text-anchor="middle" class="svg-title">浙江省经信厅等联合印发</text>
+            <text x="352" y="72" text-anchor="middle" class="svg-sub">实施意见明确支持开源活动</text>
+
+            <rect x="510" y="16" width="175" height="76" rx="8" class="svg-node" />
+            <text x="597" y="36" text-anchor="middle" class="svg-muted">市级产业落地</text>
+            <text x="597" y="54" text-anchor="middle" class="svg-title">杭州行动方案 + 政策</text>
+            <text x="597" y="72" text-anchor="middle" class="svg-sub">软信业专项政策强力支撑</text>
+          </svg>
+        </div>
+
+        <div class="timeline">
+          <div class="tl-item">
+            <div class="tl-title">一、为什么要开源？—— 三重战略定位</div>
+            <div class="tl-desc">驱动数字产业升级的核心力量、深化创新人才培养的重要载体、国家之间产业与技术竞争的战略支撑。</div>
+          </div>
+          <div class="tl-item">
+            <div class="tl-title">二、杭州开源有何优势？—— 体量与生态兼备</div>
+            <div class="tl-desc">中国软件名城，具备千亿级软信产业沃土；基础大模型、智能助手、开源社区与商业化标杆企业形成完整梯队。</div>
+          </div>
+          <div class="tl-item">
+            <div class="tl-title">三、为何选择浙江工业大学？—— 产业需求对接</div>
+            <div class="tl-desc">省级重点工业与软信人才高校，契合杭州打造“人工智能创新发展第一城”与“296X 先进制造业集群”目标，开放真实产业场景赋能育人。</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 面板 B：高校视角 -->
+      <div id="panel-univ" class="tab-panel">
+        <div class="callout teal">
+          <i data-lucide="sparkles"></i>
+          <div>
+            <strong>定位跃迁：</strong>开源正从“一项技术选择”走向“战略选择”，从“技术圈话题”变成“校园话题”，让企业与高校站上同一舞台。
+          </div>
+        </div>
+
+        <div class="timeline">
+          <div class="tl-item teal">
+            <div class="tl-title">育人理念：产教融合 · 科教融汇</div>
+            <div class="tl-desc">鼓励师生走出课堂、走进企业、走进开源社区，面向国家与产业真实需求开展科研与工程实践。</div>
+          </div>
+          <div class="tl-item teal">
+            <div class="tl-title">制度激励：评优评奖政策倾斜</div>
+            <div class="tl-desc">学院从评优评奖等政策层面，对师生在国内主流开源平台上做出的实质性贡献给予明确激励与支持。</div>
+          </div>
+          <div class="tl-item teal">
+            <div class="tl-title">校企协同：产业一线深度进驻</div>
+            <div class="tl-desc">华为、蚂蚁、网易、中控、宇树等企业及科研机构现场参与，一批高校开源软件成果已在主流平台发布。</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. 杭州开源产业体量与生态版图 -->
+    <section class="card">
+      <div class="section-head">
+        <h2 class="section-title"><i data-lucide="bar-chart-3"></i><span>杭州软信产业基座与开源生态版图</span></h2>
+        <span class="section-tag">中国软件名城</span>
+      </div>
+
+      <div class="metric-card" style="margin-bottom: 14px;">
+        <div class="metric-header">
+          <div>
+            <div style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 2px;">1–9 月杭州全市软信业营收</div>
+            <div class="metric-val">11,680 亿元</div>
+          </div>
+          <span class="metric-badge">同比增长 +13.2%</span>
+        </div>
+        <div class="bar-track" role="progressbar" aria-valuenow="83" aria-valuemin="0" aria-valuemax="100">
+          <div class="bar-fill"></div>
+        </div>
+        <div class="metric-foot">
+          <span>已完成全年预期约 83.4%</span>
+          <span>预计全年规模：<strong>1.4 万亿元</strong></span>
+        </div>
+      </div>
+
+      <div class="eco-grid">
+        <div class="eco-box">
+          <div class="eco-box-head"><i data-lucide="cpu"></i><span>基础开源大模型</span></div>
+          <div class="pill-wrap">
+            <span class="pill">DeepSeek</span>
+            <span class="pill">千问（Qwen）</span>
+          </div>
+        </div>
+        <div class="eco-box">
+          <div class="eco-box-head"><i data-lucide="bot"></i><span>开源模型智能助手</span></div>
+          <div class="pill-wrap">
+            <span class="pill">灵光</span>
+            <span class="pill">安泽儿</span>
+            <span class="pill">阿福（基于安泽儿）</span>
+          </div>
+        </div>
+        <div class="eco-box">
+          <div class="eco-box-head"><i data-lucide="layers"></i><span>开源社区与公共平台</span></div>
+          <div class="pill-wrap">
+            <span class="pill">魔搭社区（国内最大模型社区）</span>
+            <span class="pill">数搭社区（数据全链条）</span>
+            <span class="pill">之江天书</span>
+          </div>
+        </div>
+        <div class="eco-box">
+          <div class="eco-box-head"><i data-lucide="briefcase"></i><span>开源商业化标杆企业</span></div>
+          <div class="pill-wrap">
+            <span class="pill">华为</span>
+            <span class="pill">蚂蚁</span>
+            <span class="pill">中移杭州</span>
+            <span class="pill">安恒</span>
+            <span class="pill">飞智云</span>
+            <span class="pill">一云科技</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. 浙工大开源人才培养闭环与青年角色 -->
+    <section class="card">
+      <div class="section-head">
+        <h2 class="section-title"><i data-lucide="repeat"></i><span>浙工大产教融合闭环与青年角色</span></h2>
+        <span class="section-tag">一团队服务一企业</span>
+      </div>
+
+      <div class="svg-wrap">
+        <svg viewBox="0 0 700 130" role="img" aria-label="浙工大开源人才培养闭环路径">
+          <path d="M 155 58 L 185 58 M 325 58 L 355 58 M 495 58 L 525 58" class="svg-line-accent" />
+          <polygon points="183,54 190,58 183,62" fill="var(--accent)" />
+          <polygon points="353,54 360,58 353,62" fill="var(--accent)" />
+          <polygon points="523,54 530,58 523,62" fill="var(--accent)" />
+          <!-- 闭环回流线 -->
+          <path d="M 605 94 L 605 112 L 85 112 L 85 96" class="svg-line" stroke-dasharray="4 3" />
+          <polygon points="81,98 85,91 89,98" fill="var(--text-muted)" />
+
+          <rect x="15" y="22" width="140" height="70" rx="8" class="svg-node" />
+          <text x="85" y="45" text-anchor="middle" class="svg-muted">01 教学融入</text>
+          <text x="85" y="62" text-anchor="middle" class="svg-title">课程 · 教材 · 培训</text>
+          <text x="85" y="78" text-anchor="middle" class="svg-sub">开源理念进课堂</text>
+
+          <rect x="190" y="22" width="135" height="70" rx="8" class="svg-node-teal" />
+          <text x="257" y="45" text-anchor="middle" class="svg-muted">02 制度激励</text>
+          <text x="257" y="62" text-anchor="middle" class="svg-title">评优评奖支持</text>
+          <text x="257" y="78" text-anchor="middle" class="svg-sub">认可实质性贡献</text>
+
+          <rect x="360" y="22" width="135" height="70" rx="8" class="svg-node" />
+          <text x="427" y="45" text-anchor="middle" class="svg-muted">03 团队实战</text>
+          <text x="427" y="62" text-anchor="middle" class="svg-title">卓越工程师学院</text>
+          <text x="427" y="78" text-anchor="middle" class="svg-sub">一团队服务一企业</text>
+
+          <rect x="530" y="22" width="155" height="70" rx="8" class="svg-node-accent" />
+          <text x="607" y="45" text-anchor="middle" class="svg-muted">04 生态反哺</text>
+          <text x="607" y="62" text-anchor="middle" class="svg-title">主流社区发布</text>
+          <text x="607" y="78" text-anchor="middle" class="svg-sub">赋能 296X 产业集群</text>
+
+          <text x="350" y="125" text-anchor="middle" class="svg-muted">真实产业场景反哺教学与科研需求</text>
+        </svg>
+      </div>
+
+      <div class="role-selector" role="group" aria-label="青年学子开源三大角色">
+        <button class="role-btn active" data-role="practitioner">开源精神的践行者</button>
+        <button class="role-btn" data-role="contributor">开源成果的贡献者</button>
+        <button class="role-btn" data-role="builder">开源生态的建设者</button>
+      </div>
+      <div class="role-detail" id="role-detail">
+        <strong>践行者：</strong>在课程项目与日常开发中主动使用开源工具，理解开放、协作、共享的工程文化，完成从“消费者”到“参与者”的认知转变。
+      </div>
+    </section>
+
+    <footer class="footer-note">
+      整理自“源力觉醒”开源校园行浙江工业大学站现场纪要 · 保留客观事实并修正同音转写词条
+    </footer>
+  </main>
+
+  <script>
+    // 双重视角 Tab 切换
+    const tabBtns = document.querySelectorAll('.tab-btn');
+    const tabPanels = document.querySelectorAll('.tab-panel');
+    tabBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        tabBtns.forEach(b => b.setAttribute('aria-selected', b === btn ? 'true' : 'false'));
+        tabPanels.forEach(p => p.classList.toggle('active', p.id === `panel-${target}`));
+      });
+    });
+
+    // 青年角色详情切换
+    const roleData = {
+      practitioner: '<strong>践行者：</strong>在课程项目与日常开发中主动使用开源工具，理解开放、协作、共享的工程文化，完成从“消费者”到“参与者”的认知转变。',
+      contributor: '<strong>贡献者：</strong>立足专业所学，在国内主流开源平台上提交代码与文档等实质性贡献，依托学院评优评奖机制将技术热情转化为硬核成果。',
+      builder: '<strong>建设者：</strong>依托学生技术团队与“一团队服务一企业”机制，深入真实产业场景与 296X 先进制造业需求，成为开源生态的受益者与共建者。'
+    };
+    const roleBtns = document.querySelectorAll('.role-btn');
+    const roleDetail = document.getElementById('role-detail');
+    roleBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        roleBtns.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        roleDetail.innerHTML = roleData[btn.dataset.role];
+      });
+    });
+
+    if (window.lucide) {
+      lucide.createIcons();
+    }
+  </script>
+</body>
+</html>
