@@ -1,0 +1,816 @@
+<!DOCTYPE html><html lang="zh-CN" data-recap-state="ok"><head><script>(function () {
+  var RESIZE = 'voice-recorder:resize';
+  var MEASURE = 'voice-recorder:measure';
+  var SCROLL = 'voice-recorder:scroll';
+  var STATE_ATTRIBUTE = 'data-recap-state';
+  var DEFAULT_STATE = 'ok';
+  var MEASURE_FALLBACK_DELAY = 120;
+  var pending = false;
+  var pendingTimer = null;
+  var lastHeight = 0;
+  var lastBackgroundColor;
+  var raf = window.requestAnimationFrame
+    || window.webkitRequestAnimationFrame
+    || function (callback) { return setTimeout(callback, 16); };
+
+  function readState() {
+    try {
+      return document.documentElement.getAttribute(STATE_ATTRIBUTE) || DEFAULT_STATE;
+    } catch (error) {
+      return DEFAULT_STATE;
+    }
+  }
+
+  function isBlankColor(color) {
+    return !color || color === 'transparent' || /^rgba\([^)]*,\s*0\s*\)$/.test(color);
+  }
+
+  function readBackgroundColor() {
+    try {
+      var elements = [document.body, document.documentElement];
+      for (var i = 0; i < elements.length; i += 1) {
+        if (!elements[i]) continue;
+        var color = getComputedStyle(elements[i]).backgroundColor;
+        if (isBlankColor(color)) continue;
+        // 半透明色无法直接作为外层底色，交给现有主题默认色兜底。
+        if (/^rgba\(/.test(color) && !/,\s*1\s*\)$/.test(color)) return '';
+        return color;
+      }
+    } catch (error) {
+      // 取色失败不影响高度同步。
+    }
+    return '';
+  }
+
+  function measure() {
+    pending = false;
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+    var body = document.body;
+    if (!body) return;
+    var style = getComputedStyle(body);
+    var height = Math.ceil(Math.max(body.scrollHeight, body.offsetHeight)
+      + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0));
+    var backgroundColor = readBackgroundColor();
+    if (height <= 0 || (height === lastHeight && backgroundColor === lastBackgroundColor)) return;
+    lastHeight = height;
+    lastBackgroundColor = backgroundColor;
+    window.parent.postMessage({
+      type: RESIZE,
+      height: height,
+      backgroundColor: backgroundColor,
+      state: readState(),
+    }, '*');
+  }
+
+  function reportHeight() {
+    if (pending) return;
+    pending = true;
+    // rAF 在后台标签或被节流时可能长期不触发，用定时器兜底解锁，避免闩锁永久卡住。
+    pendingTimer = setTimeout(measure, MEASURE_FALLBACK_DELAY);
+    raf(measure);
+  }
+
+  window.addEventListener('message', function (event) {
+    if (event.source !== window.parent || !event.data || event.data.type !== MEASURE) return;
+    lastHeight = 0;
+    reportHeight();
+  });
+
+  function scrollToAnchor(hash) {
+    if (window.parent === window || !hash || hash.charAt(0) !== '#') return;
+    // 保留原生导航，直接读取浏览器选中的目标；ID 编码、旧式 name 和 :target 语义均由浏览器处理。
+    var target = document.querySelector(':target');
+    if (!target) {
+      var name = hash.slice(1);
+      try { name = decodeURIComponent(name); } catch (error) { /* 保留非标准编码的 ID。 */ }
+      if (name && name.toLowerCase() !== 'top') return;
+    }
+    if (target && !target.getClientRects().length) return;
+    // :target 或正文 hashchange 处理可能展开内容，先同步高度，避免父页按旧高度截断坐标。
+    measure();
+    // 使用正文文档坐标：原生导航可能先滚动旧尺寸的 iframe，全文扩高后内部滚动会归零。
+    var top = target ? target.getBoundingClientRect().top + (window.pageYOffset || 0) : 0;
+    if (target) top -= parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+    if (!isFinite(top)) return;
+    window.parent.postMessage({ type: SCROLL, top: Math.max(0, top) }, '*');
+  }
+
+  if (document.addEventListener) {
+    document.addEventListener('click', function (event) {
+      if (event.defaultPrevented || event.button !== 0
+        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var link = event.target;
+      while (link && (!link.tagName || link.tagName.toLowerCase() !== 'a')) link = link.parentNode;
+      if (!link || window.parent === window) return;
+      var previousURL = window.location.href;
+      // 捕获阶段只观察。等正文的 document/window 委托及默认动作完成后再检查是否被取消。
+      setTimeout(function () {
+        if (event.defaultPrevented || window.location.href !== previousURL || link.hasAttribute('download')) return;
+        var base = document.querySelector('base[target]');
+        var target = link.getAttribute('target') || (base && base.getAttribute('target'));
+        if (target && target.toLowerCase() !== '_self') return;
+        var href = link.href;
+        if (typeof href !== 'string' || href !== previousURL) return;
+        var separator = href.indexOf('#');
+        // 只补同一 URL 的重复点击；新的 fragment 由原生导航和 hashchange 处理。
+        if (separator >= 0) scrollToAnchor(href.slice(separator));
+      }, 0);
+    }, true);
+  }
+  window.addEventListener('hashchange', function () {
+    var href = window.location.href;
+    setTimeout(function () {
+      if (window.location.href !== href) return;
+      var separator = href.indexOf('#');
+      // location.hash 无法区分没有 fragment 和空 #；前者保留浏览器的历史位置恢复。
+      if (separator >= 0) scrollToAnchor(href.slice(separator));
+    }, 0);
+  });
+
+  function watchImages() {
+    var images = document.images || [];
+    for (var i = 0; i < images.length; i += 1) {
+      if (images[i].complete || !images[i].addEventListener) continue;
+      images[i].addEventListener('load', reportHeight);
+      images[i].addEventListener('error', reportHeight);
+    }
+  }
+
+  function observe() {
+    if (window.ResizeObserver) {
+      var sizeObserver = new ResizeObserver(reportHeight);
+      sizeObserver.observe(document.documentElement);
+      if (document.body) sizeObserver.observe(document.body);
+    }
+    if (window.MutationObserver) {
+      // 子树变化也要观察：未标注宽高的图片和异步样式都会改变正文高度。
+      new MutationObserver(reportHeight).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme'],
+        childList: true,
+        subtree: true,
+      });
+    }
+    if (window.matchMedia) {
+      var theme = window.matchMedia('(prefers-color-scheme: dark)');
+      if (theme.addEventListener) theme.addEventListener('change', reportHeight);
+      else if (theme.addListener) theme.addListener(reportHeight);
+    }
+    watchImages();
+    reportHeight();
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+      document.fonts.ready.then(reportHeight);
+    }
+  }
+
+  if (document.readyState === 'loading' && document.addEventListener) {
+    document.addEventListener('DOMContentLoaded', observe);
+  } else {
+    observe();
+  }
+  window.addEventListener('load', reportHeight);
+  window.addEventListener('resize', reportHeight);
+})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="content-status" content="substantive">
+<meta name="artifact-kind" content="mixed">
+<title>文档页设计优化清单</title>
+<style>
+:root{
+  --page-bg:#FBF6F9;
+  --surface:#FFFFFF;
+  --surface-2:#F8EEF4;
+  --text:#2C2230;
+  --muted:#6E5F76;
+  --border:#EBDDE7;
+  --border-strong:#D9C2D0;
+  --accent:#C7467F;
+  --accent-strong:#A83167;
+  --accent-soft:#F9E7F0;
+  --teal:#0E7C71;
+  --teal-soft:#E2F2EF;
+  --amber:#AD5F04;
+  --amber-soft:#FAEEDA;
+  --code-bg:#2B2130;
+  --on-accent:#FFFFFF;
+  --radius-lg:20px;
+  --font:-apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI","Noto Sans SC",sans-serif;
+  color-scheme:light dark;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --page-bg:#171219;
+    --surface:#221B26;
+    --surface-2:#2A2131;
+    --text:#F3ECF5;
+    --muted:#B4A4BF;
+    --border:#3A2F42;
+    --border-strong:#54435F;
+    --accent:#F08BB8;
+    --accent-strong:#F7A9CB;
+    --accent-soft:#3C2434;
+    --teal:#5BD0BF;
+    --teal-soft:#1D3A35;
+    --amber:#E9A94F;
+    --amber-soft:#3D3020;
+    --code-bg:#181119;
+    --on-accent:#2A1220;
+  }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background-color:var(--page-bg);color:var(--text);font-family:var(--font);font-size:15px;line-height:1.75}
+::selection{background:var(--accent-soft)}
+.wrap{max-width:840px;margin:0 auto;padding:34px 18px 72px}
+strong{font-weight:650;color:var(--text)}
+.k{color:var(--accent);font-weight:650}
+.kt{color:var(--teal);font-weight:650}
+.ka{color:var(--amber);font-weight:650}
+
+/* 头部 */
+.eyebrow{display:inline-flex;align-items:center;gap:9px;font-size:12px;font-weight:600;letter-spacing:2.5px;color:var(--muted)}
+.eyebrow::before{content:"";width:22px;height:4px;border-radius:999px;background:var(--accent)}
+h1{font-size:26px;line-height:1.3;margin:12px 0 8px;font-weight:700;letter-spacing:.3px}
+.mainline{font-size:14px;color:var(--muted);margin:0;max-width:640px}
+
+/* Part */
+.part{margin-top:36px}
+.part-head{display:flex;align-items:baseline;gap:10px;margin:0 2px 12px}
+.part-no{font-size:11px;font-weight:700;letter-spacing:2px;color:var(--accent);flex:none}
+.part-title{font-size:16px;font-weight:700}
+.part-head::after{content:"";flex:1;height:1px;background:var(--border);transform:translateY(-4px)}
+
+/* 模块卡片 */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px 20px 18px;margin-bottom:14px}
+.card h2{font-size:17px;font-weight:650;margin:0 0 8px;display:flex;align-items:center;gap:9px}
+.card h2::before{content:"";flex:none;width:16px;height:5px;border-radius:999px;background:var(--accent)}
+.card p{margin:8px 0}
+.points{margin:10px 0 2px;padding:0;list-style:none}
+.points li{position:relative;padding:0 0 10px 22px;margin:0}
+.points li::before{content:"";position:absolute;left:3px;top:11px;width:11px;height:4.5px;border-radius:999px;background:var(--accent);opacity:.7}
+.points li:last-child{padding-bottom:0}
+
+/* 图示容器 */
+figure{margin:16px 0 4px;background:var(--page-bg);border:1px solid var(--border);border-radius:14px;padding:14px}
+figcaption{font-size:12.5px;color:var(--muted);margin-top:10px;line-height:1.65}
+
+/* 分工关系图 */
+.flow{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap}
+.fnode{flex:1 1 140px;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:12px 12px;text-align:center}
+.frole{display:block;font-size:11px;letter-spacing:1.5px;color:var(--muted);font-weight:700;margin-bottom:2px}
+.fname{display:block;font-size:15px;font-weight:700}
+.fdesc{display:block;font-size:11.5px;color:var(--muted);margin-top:3px}
+.fnode.main{border-color:var(--accent);background:var(--accent-soft)}
+.fnode.main .fname{color:var(--accent-strong)}
+.fnode.sub{border-color:var(--teal);background:var(--teal-soft)}
+.fnode.sub .fname{color:var(--teal)}
+.farrow{display:flex;align-items:center;font-size:11.5px;color:var(--muted);white-space:nowrap;padding:0 2px}
+
+/* 风格对照 */
+.sa-grid{display:grid;grid-template-columns:44px 1fr 1fr;gap:8px 10px;align-items:center}
+.sa-head{display:contents}
+.sa-head span{font-size:11px;color:var(--muted);font-weight:700;letter-spacing:1px;text-align:center}
+.sa-head span:first-child{text-align:left}
+.sa-label{font-size:12px;color:var(--muted);font-weight:600}
+.sa-cell{display:flex;justify-content:center;align-items:center;min-height:46px;background:var(--surface);border-radius:10px;padding:8px 6px}
+.btn-now{font:500 12.5px/1 var(--font);color:var(--muted);background:var(--surface);border:1.5px solid var(--border-strong);border-radius:4px;padding:8px 13px}
+.btn-goal{font:600 12.5px/1 var(--font);color:var(--on-accent);background:var(--accent);border:none;border-radius:999px;padding:9px 18px}
+.card-now,.card-goal{width:100%;max-width:118px}
+.card-now{border:1.5px solid var(--border-strong);border-radius:5px;padding:10px 8px;background:var(--surface)}
+.card-goal{border:1px solid var(--border);border-radius:14px;padding:12px 8px;background:var(--surface);box-shadow:0 3px 12px rgba(199,70,127,.10)}
+.sk-mini{display:block;height:6px;border-radius:999px;background:var(--border);margin:5px auto 0}
+.sk-mini:first-child{margin-top:0}
+.stroke-now{width:100%;max-width:118px;height:36px;background:var(--surface);border:2px solid var(--border-strong);border-radius:5px;display:flex;align-items:center;justify-content:center}
+.stroke-now::before{content:"";width:58%;height:12px;border:1.5px solid var(--border-strong);border-radius:3px}
+.stroke-goal{width:100%;max-width:118px;height:36px;background:var(--surface);border:1px solid var(--border);border-radius:999px;display:flex;align-items:center;justify-content:center}
+.stroke-goal::before{content:"";width:58%;height:12px;border-radius:999px;background:var(--border)}
+.h-now{font-size:18px;font-weight:800}
+.h-goal{font-size:13.5px;font-weight:650}
+
+/* 配色示例 */
+.pal-demo{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px}
+.pd-h{font-size:14.5px;font-weight:700;color:var(--teal);margin:0 0 8px}
+.pd-list{list-style:none;margin:0 0 8px;padding:0}
+.pd-list li{display:flex;gap:8px;align-items:center;font-size:13.5px;padding:3px 0}
+.pd-num{flex:none;min-width:20px;height:20px;border-radius:999px;background:var(--amber-soft);color:var(--amber);font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center}
+.pd-p{font-size:13.5px;margin:0 0 10px}
+.pd-em{color:var(--accent);font-weight:650;background:var(--accent-soft);padding:0 5px;border-radius:6px}
+.pd-code{margin:0;background:var(--code-bg);border-radius:10px;padding:10px 14px;font-size:12.5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#E8DCEF;overflow-x:auto}
+.c-fn{color:#FF9FC6}.c-k{color:#8BE6CF}.c-n{color:#FFCF8A}
+.pal-swatches{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:12px}
+.sw{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted)}
+.sw i{width:16px;height:16px;border-radius:999px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.08)}
+
+/* 弹簧对比 */
+.sp-ctrl{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.sp-params{font-size:12px;color:var(--muted)}
+.sp-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.sp-panel{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:12px}
+.sp-title{font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:8px;display:flex;align-items:center;gap:6px}
+.sp-title i{width:8px;height:8px;border-radius:50%}
+.sp-title.spring i{background:var(--accent)}
+.sp-title.linear i{background:var(--border-strong)}
+.sp-slot{border-radius:10px;background:var(--page-bg);overflow:hidden}
+.sp-box{overflow:hidden}
+.skel{padding:10px 10px 6px}
+.sk-line{height:9px;border-radius:999px;background:var(--border);margin:9px 2px}
+.sk-row{display:flex;gap:6px;margin:10px 2px 4px;flex-wrap:wrap}
+.sk-chip{font-size:11px;padding:3px 10px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-weight:600}
+.sp-note{font-size:12px;color:var(--muted);margin-top:8px}
+.pill-btn{border:none;cursor:pointer;background:var(--accent);color:var(--on-accent);font:600 13.5px/1 var(--font);padding:10px 22px;border-radius:999px;transition:transform .25s cubic-bezier(.34,1.56,.64,1),background .2s}
+.pill-btn:hover{background:var(--accent-strong)}
+.pill-btn:active{transform:scale(.95)}
+.pill-btn.small{padding:7px 16px;font-size:12.5px;background:var(--surface);color:var(--accent);border:1px solid var(--border-strong)}
+@media (max-width:520px){.sp-grid{grid-template-columns:1fr}}
+
+/* 滑杆示例 */
+.sl-block{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px 16px;margin-bottom:12px}
+.sl-block.goal{border-color:var(--accent);background:var(--accent-soft)}
+.sl-label{font-size:12.5px;color:var(--muted);font-weight:600;margin-bottom:6px}
+.sl-block.goal .sl-label{color:var(--accent-strong)}
+.sl-ticks{display:flex;justify-content:space-between;font-size:10.5px;color:var(--muted);padding:0 2px;margin-bottom:0}
+.sl-readout{font-size:12.5px;color:var(--muted);margin-top:6px}
+.sl-readout b{color:var(--accent);font-variant-numeric:tabular-nums}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:28px;background:transparent;cursor:pointer;margin:2px 0 0;display:block}
+input[type=range]:focus{outline:none}
+input[type=range]:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:999px}
+input[type=range]::-webkit-slider-runnable-track{height:5px;border-radius:999px;background:var(--border)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:15px;height:15px;border-radius:50%;background:var(--surface);border:2px solid var(--accent);margin-top:-5px;box-shadow:0 1px 3px rgba(44,34,48,.18)}
+input[type=range]::-moz-range-track{height:5px;border-radius:999px;background:var(--border)}
+input[type=range]::-moz-range-thumb{width:15px;height:15px;border-radius:50%;background:var(--surface);border:2px solid var(--accent)}
+.sl-goal::-webkit-slider-runnable-track{height:12px;border-radius:999px;background:var(--border);background:linear-gradient(90deg,var(--accent) 0,var(--accent) var(--fill,30%),var(--border) var(--fill,30%),var(--border) 100%)}
+.sl-goal::-webkit-slider-thumb{width:48px;height:24px;border-radius:999px;background:var(--accent);border:none;margin-top:-6px;box-shadow:0 3px 10px rgba(168,49,103,.35)}
+.sl-goal::-moz-range-track{height:12px;border-radius:999px;background:var(--border)}
+.sl-goal::-moz-range-progress{height:12px;border-radius:999px;background:var(--accent)}
+.sl-goal::-moz-range-thumb{width:48px;height:24px;border-radius:999px;background:var(--accent);border:none}
+
+/* 光学中心拖动 */
+.oc-stage{position:relative;height:232px;background:var(--page-bg);border:1px solid var(--border);border-radius:14px;overflow:hidden;display:flex;align-items:center;justify-content:center;user-select:none;-webkit-user-select:none}
+.oc-cross{position:absolute;left:50%;top:50%;width:64px;height:64px;transform:translate(-50%,-50%);border:1.5px dashed var(--border-strong);border-radius:50%;opacity:.8;pointer-events:none}
+.oc-cross::before,.oc-cross::after{content:"";position:absolute;background:var(--border-strong);opacity:.6}
+.oc-cross::before{left:50%;top:-8px;bottom:-8px;width:1px}
+.oc-cross::after{top:50%;left:-8px;right:-8px;height:1px}
+.oc-glyph{font-size:86px;font-weight:600;line-height:1;color:var(--text);transition:color .25s;will-change:transform;pointer-events:none}
+.oc-stage.dragging .oc-glyph{color:var(--accent)}
+.oc-dot{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;background:var(--accent);border:3px solid var(--surface);box-shadow:0 2px 10px rgba(168,49,103,.4);cursor:grab;touch-action:none;padding:0;transform:translate(0,0);will-change:transform;z-index:2}
+.oc-dot:active{cursor:grabbing}
+.oc-hint{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);font-size:11.5px;color:var(--muted);background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:4px 12px;white-space:nowrap;transition:opacity .4s;pointer-events:none;max-width:92%;overflow:hidden;text-overflow:ellipsis}
+.oc-hint.hide{opacity:0}
+.oc-foot{display:flex;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap}
+
+/* 收口洞察 */
+.insight{margin-top:30px;background:var(--surface-2);border:1px solid var(--border);border-radius:14px;padding:14px 18px;font-size:13px;color:var(--muted);display:flex;gap:12px;align-items:flex-start}
+.insight-tag{flex:none;font-size:11px;font-weight:700;letter-spacing:1px;color:var(--accent);background:var(--accent-soft);border-radius:999px;padding:3px 11px;margin-top:3px}
+.insight p{margin:0}
+.insight strong{color:var(--text)}
+
+@media (max-width:400px){
+  .card{padding:16px 14px 14px}
+  figure{padding:12px 10px}
+  .oc-glyph{font-size:72px}
+}
+</style>
+<style id="recording-agent-mobile-safety">
+/* Component-name-agnostic mobile safety net.
+   Structural guarantees are expressed against CSS Grid/Flex behaviour and
+   generic attribute hooks rather than a fixed class vocabulary, so generating
+   models may invent component names freely for any recording type. */
+*, *::before, *::after { box-sizing: border-box; }
+html { width: 100%; min-width: 0; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { width: 100%; min-width: 0; margin: 0; overflow-wrap: break-word; }
+main, header, footer, nav, section, article, aside, figure, div, ul, ol, li, dl, dd, details { min-width: 0; }
+img, picture, video, canvas, svg { display: block; max-width: 100%; height: auto; }
+pre, code, kbd, samp { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, blockquote, figcaption { overflow-wrap: anywhere; }
+input, textarea, select, button { max-width: 100%; font: inherit; }
+/* Any table gets a scroll container by intent or by generic hook. */
+.table-scroll, .table-wrap, .matrix-wrap, [data-table-scroll], [data-scroll-x] {
+  max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+.table-scroll > table, .table-wrap > table, .matrix-wrap > table,
+[data-table-scroll] > table, [data-scroll-x] > table { margin: 0; }
+/* Numbered step rows: keep body copy out of the counter track. */
+.step-item, [data-step-item] { grid-template-columns: 32px minmax(0, 1fr) !important; }
+.step-item::before, [data-step-item]::before { grid-column: 1 !important; grid-row: 1 !important; }
+.step-item > :empty, [data-step-item] > :empty { display: none !important; }
+.step-item > *, [data-step-item] > * { grid-column: 2 !important; min-width: 0 !important; }
+.data-value, .metric-value, [data-value] { max-width: 100%; font-variant-numeric: tabular-nums; }
+/* A single surviving child of ANY grid spans the full row. Applied to every
+   element that declares a grid, so unknown component names are covered too. */
+[class*="grid"] > :only-child,
+[class*="board"] > :only-child,
+[class*="cluster"] > :only-child,
+[class*="row"] > :only-child,
+[class*="split"] > :only-child,
+[class*="cols"] > :only-child,
+[class*="columns"] > :only-child,
+[class*="layout"] > :only-child,
+[class*="panel"] > :only-child,
+[data-grid] > :only-child,
+[data-cols] > :only-child {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+}
+@media (max-width: 600px) {
+  body { font-size: 14.5px !important; line-height: 1.62 !important; }
+  :where(body > main, body > .report-shell, body > .report, body > .container, body > [data-shell]) {
+    width: calc(100% - 40px) !important;
+    max-width: 100% !important;
+    margin-inline: auto !important;
+  }
+  h1 { font-size: 29px !important; line-height: 1.22 !important; letter-spacing: 0 !important; }
+  h2 { font-size: 22px !important; line-height: 1.3 !important; letter-spacing: 0 !important; }
+  h3 { font-size: 16px !important; line-height: 1.42 !important; letter-spacing: 0 !important; }
+  /* Generic collapse: every multi-column grid becomes single column unless it
+     explicitly opts into staying paired (data-keep-columns) or is a table. */
+  [class*="grid"]:not([data-keep-columns]),
+  [class*="board"]:not([data-keep-columns]),
+  [class*="split"]:not([data-keep-columns]),
+  [class*="cols"]:not([data-keep-columns]),
+  [class*="columns"]:not([data-keep-columns]),
+  [class*="layout"]:not([data-keep-columns]),
+  [data-grid]:not([data-keep-columns]) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  /* Compact numeric clusters may stay two-up, but a trailing odd card must
+     span both columns so no empty half-row is left on narrow screens. */
+  [data-keep-columns] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  [data-keep-columns] > :last-child:nth-child(odd) { grid-column: 1 / -1 !important; }
+  [data-span-all], [data-value-kind="formula"], [data-value-kind="range"] { grid-column: 1 / -1 !important; }
+  /* Horizontal flows become vertical. */
+  [class*="flow"], [class*="chain"], [class*="timeline"] { flex-direction: column !important; }
+  [class*="arrow"] { transform: rotate(90deg); min-height: 16px !important; }
+  table { font-size: 12.5px; }
+  th, td { padding: 9px 8px !important; }
+  nav { max-width: 100%; }
+  nav[data-scrollable] { overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+  button, summary, [role="button"] { min-width: 44px; min-height: 44px; }
+  nav a { display: inline-flex; min-width: 44px; min-height: 44px; padding: 6px 10px !important; align-items: center; justify-content: center; font-size: 12.5px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+</style>
+<style id="recording-agent-first-viewport-safety">
+body > :first-child { margin-top: 0 !important; }
+:where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+  [class*="hero"], [class*="cover"], [data-hero]
+):first-child {
+  min-height: auto !important;
+  max-height: none !important;
+  margin-top: 0 !important;
+  padding-top: min(40px, 8vw) !important;
+}
+@media (max-width: 600px) {
+  :where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+    [class*="hero"], [class*="cover"], [data-hero]
+  ):first-child { padding-top: 20px !important; }
+}
+</style>
+<style id="repair-arrow-label-orientation-v1">repair-arrow-glyph{display:contents}@media(max-width:600px){[data-repair-arrow-label="al-0"]{transform:none!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important}}
+@media(max-width:600px){[data-repair-arrow-label="al-0"] repair-arrow-glyph{display:inline-block!important;transform:rotate(90deg)!important}}
+@media(max-width:600px){[data-repair-arrow-label="al-1"]{transform:none!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important}}
+@media(max-width:600px){[data-repair-arrow-label="al-1"] repair-arrow-glyph{display:inline-block!important;transform:rotate(90deg)!important}}</style></head>
+<body>
+<div class="wrap">
+
+  <header>
+    <span class="eyebrow">文档页 · 设计反馈</span>
+    <h1>文档页设计优化清单</h1>
+    <p class="mainline">形状、配色、动画、图形交互四个方面，逐项向主官网的风格与手感对齐。</p>
+  </header>
+
+  <section class="part">
+    <div class="part-head"><span class="part-no">PART 1</span><span class="part-title">执行安排</span></div>
+
+    <div class="card">
+      <h2>你当指引，Codex 执行</h2>
+      <ul class="points">
+        <li><strong>角色分工</strong>：你不作为执行官，而是以<span class="k">指引</span>身份，指导 Codex 落地这轮优化。</li>
+        <li><strong>继续两处优化</strong>：继续你之前的两处——多色配色与弹簧折叠动画。</li>
+        <li><strong>全量图形巡检</strong>：让 Codex 把所有图形都过一遍，能更形象就优化，但保持简洁。</li>
+        <li><strong>动画拆子任务</strong>：动画迁移可以让 Codex 派一个子代理专门负责。</li>
+      </ul>
+      <figure data-visual-id="delegation-flow" data-visual-title="执行分工：指引 → Codex → 子代理" data-visual-type="关系图" data-visual-relation="本人以指引身份指导 Codex 执行全部优化，动画迁移可由 Codex 派子代理承担" data-visual-source="你不作为执行官，作为指引，你来指导我的Codex来做这个…你可以让Codex派一个子代理来做">
+        <div class="flow">
+          <div class="fnode"><span class="frole">指引</span><span class="fname">你</span><span class="fdesc">定方向 · 把关手感</span></div>
+          <div class="farrow" data-repair-arrow-label="al-0">指导 <repair-arrow-glyph data-repair-arrow-glyph="al-0">→</repair-arrow-glyph></div>
+          <div class="fnode main"><span class="frole">执行</span><span class="fname">Codex</span><span class="fdesc">落地全部优化项</span></div>
+          <div class="farrow" data-repair-arrow-label="al-1">派子代理 <repair-arrow-glyph data-repair-arrow-glyph="al-1">→</repair-arrow-glyph></div>
+          <div class="fnode sub"><span class="frole">子任务</span><span class="fname">子代理</span><span class="fdesc">动画迁移</span></div>
+        </div>
+      </figure>
+    </div>
+  </section>
+
+  <section class="part">
+    <div class="part-head"><span class="part-no">PART 2</span><span class="part-title">风格与配色</span></div>
+
+    <div class="card">
+      <h2>形状回到主站语言</h2>
+      <p>现在的文档页和主官网不一致：<strong>按钮变方形、卡片圆角很小、描边偏多</strong>。逐项改回来：</p>
+      <ul class="points">
+        <li>按钮改回<span class="k">胶囊形或圆形</span>。</li>
+        <li>卡片圆角<strong>放大</strong>。</li>
+        <li>描边<strong>减少</strong>，不要这么多勾边。</li>
+        <li>正文中部分<strong>标题过大过抢眼</strong>，整体缩小一档。</li>
+      </ul>
+      <figure data-visual-id="style-alignment-demo" data-visual-title="视觉语言对齐：现在 → 目标" data-visual-type="对照图" data-visual-relation="方形按钮、小圆角卡片、多描边、过大标题，分别改为胶囊按钮、大圆角、少描边、缩小一档的标题" data-visual-source="按钮都变成方形了…要么胶囊形要么圆形…圆角也比较大，描边没有这么多…标题有点太大了">
+        <div class="sa-grid" data-grid="">
+          <div class="sa-head"><span></span><span>现在</span><span>目标</span></div>
+          <span class="sa-label">按钮</span>
+          <div class="sa-cell"><span class="btn-now">查看</span></div>
+          <div class="sa-cell"><span class="btn-goal">查看</span></div>
+          <span class="sa-label">卡片</span>
+          <div class="sa-cell"><div class="card-now"><i class="sk-mini" style="width:72%"></i><i class="sk-mini" style="width:48%"></i></div></div>
+          <div class="sa-cell"><div class="card-goal"><i class="sk-mini" style="width:72%"></i><i class="sk-mini" style="width:48%"></i></div></div>
+          <span class="sa-label">描边</span>
+          <div class="sa-cell"><div class="stroke-now"></div></div>
+          <div class="sa-cell"><div class="stroke-goal"></div></div>
+          <span class="sa-label">标题</span>
+          <div class="sa-cell"><span class="h-now">弹簧动画</span></div>
+          <div class="sa-cell"><span class="h-goal">弹簧动画</span></div>
+        </div>
+        <figcaption>「标题」一行指正文中偏大的正文标题——整体缩小一档，降低抢眼程度。</figcaption>
+      </figure>
+    </div>
+
+    <div class="card">
+      <h2>打破「字典式」配色</h2>
+      <p>正文通篇一种颜色，段落单调，容易读成字典。目标是<strong>有趣</strong>：在粉色之外配出好看的多色。</p>
+      <ul class="points">
+        <li>不止一种主题色：配一种和粉色搭得来的<span class="kt">强调色</span>做重点，需要时再加第三种<span class="ka">点缀色</span>。</li>
+        <li>分点、数字、小标题、着重强调、代码都可以上色丰富，<strong>代码颜色更亮</strong>。</li>
+      </ul>
+      <figure data-visual-id="palette-proposal" data-visual-title="文档多色配色示例（可调）" data-visual-type="配色示意图" data-visual-relation="以现有粉色为主色，另配强调色与点缀色用于重点、数字、小标题与代码，代码色更亮" data-visual-source="用另一种颜色和粉色搭配得当的颜色来进行重点，也可以再用第三种颜色…代码什么的都可以丰富，颜色代码可以亮一下">
+        <div class="pal-demo">
+          <div class="pd-h">2.1　弹簧参数怎么选</div>
+          <ul class="pd-list">
+            <li><span class="pd-num">1</span>先定 stiffness，决定回弹速度</li>
+            <li><span class="pd-num">2</span>再调 damping，控制过冲幅度</li>
+          </ul>
+          <p class="pd-p">阻尼偏低时会<b class="pd-em">明显回弹</b>，接近临界值更稳。</p>
+          <pre class="pd-code"><code><span class="c-fn">spring</span>({ <span class="c-k">stiffness</span>: <span class="c-n">200</span>, <span class="c-k">damping</span>: <span class="c-n">18</span> })</code></pre>
+        </div>
+        <div class="pal-swatches">
+          <div class="sw"><i style="background:#D6447C"></i><span>粉 · 现有主题</span></div>
+          <div class="sw"><i style="background:#0E7C71"></i><span>青 · 重点强调</span></div>
+          <div class="sw"><i style="background:#C77414"></i><span>琥珀 · 数字点缀</span></div>
+          <div class="sw"><i style="background:#FF9FC6"></i><span>亮粉 · 代码高亮</span></div>
+        </div>
+        <figcaption>示例文案与色值，可整体再调；用法：小标题用青、数字用琥珀、着重强调沿用粉、代码块内用亮色。</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="part">
+    <div class="part-head"><span class="part-no">PART 3</span><span class="part-title">动画手感</span></div>
+
+    <div class="card">
+      <h2>折叠展开补上动画</h2>
+      <p>左侧边栏、右侧大纲的展开收起，以及里面条目的折叠展开，现在<strong>都没有动画</strong>，显得生硬。这些动作都要补上<span class="k">丝滑的过渡</span>：</p>
+      <figure data-visual-id="spring-collapse-demo" data-visual-title="折叠展开：弹簧公式 vs 线性" data-visual-type="交互原型" data-visual-relation="同一折叠展开动作分别用弹簧公式与线性过渡驱动，对比收尾手感差异" data-visual-source="折叠和展开的时候都没有动画…希望有动画丝滑一点…像motion一样用里面的弹簧公式来实现动画">
+        <div class="sp-ctrl">
+          <button class="pill-btn" id="spToggle" type="button">播放折叠</button>
+          <span class="sp-params">弹簧示例：stiffness 200 · damping 18</span>
+        </div>
+        <div class="sp-grid" data-grid="">
+          <div class="sp-panel">
+            <div class="sp-title spring"><i></i>弹簧公式</div>
+            <div class="sp-slot"><div class="sp-box" id="spSpring">
+              <div class="skel">
+                <div class="sk-line" style="width:86%"></div>
+                <div class="sk-line" style="width:68%"></div>
+                <div class="sk-line" style="width:78%"></div>
+                <div class="sk-row"><span class="sk-chip">条目 A</span><span class="sk-chip">条目 B</span><span class="sk-chip">条目 C</span></div>
+              </div>
+            </div></div>
+            <div class="sp-note">收尾带一点自然回弹</div>
+          </div>
+          <div class="sp-panel">
+            <div class="sp-title linear"><i></i>线性过渡</div>
+            <div class="sp-slot"><div class="sp-box" id="spLinear">
+              <div class="skel">
+                <div class="sk-line" style="width:86%"></div>
+                <div class="sk-line" style="width:68%"></div>
+                <div class="sk-line" style="width:78%"></div>
+                <div class="sk-row"><span class="sk-chip">条目 A</span><span class="sk-chip">条目 B</span><span class="sk-chip">条目 C</span></div>
+              </div>
+            </div></div>
+            <div class="sp-note">匀速直线，无回弹</div>
+          </div>
+        </div>
+        <figcaption>同一次折叠两栏同步播放；弹簧参数为示例，正式以 Motion 弹簧公式与调参为准。</figcaption>
+      </figure>
+    </div>
+
+    <div class="card">
+      <h2>全站动画换成 Motion 弹簧</h2>
+      <p>动画引擎整体向 <span class="k">Motion</span> 看齐——另一个项目在用的动画引擎：用其中的<span class="k">弹簧公式</span>驱动动画，动效更自然。覆盖范围尽量全：网页里的动画<strong>全部接入</strong>，<strong>包括官网原来的部分</strong>。</p>
+    </div>
+  </section>
+
+  <section class="part">
+    <div class="part-head"><span class="part-no">PART 4</span><span class="part-title">图形与交互</span></div>
+
+    <div class="card">
+      <h2>图形收小，strength 换表述</h2>
+      <ul class="points">
+        <li><strong>占位过大</strong>：有些图形把上下文都挤掉了——缩小图形，边距也别留那么大。</li>
+        <li><strong>strength 图太抽象</strong>：换一种更直观的表述方式。</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2>滑杆改成胶囊形</h2>
+      <p>现在的拖动条<strong>手感不好，滑杆太小</strong>。改成<span class="k">胶囊形</span>、整体加大，上方可以放<strong>时间刻度条</strong>：</p>
+      <figure data-visual-id="capsule-slider-demo" data-visual-title="滑杆改形：小滑杆 → 胶囊滑杆" data-visual-type="交互原型" data-visual-relation="现有滑杆偏小难拖动，改为胶囊形加大尺寸，上方配时间刻度条" data-visual-source="拖动条手感不太好…滑杆太小了，这滑杆可以改成胶囊型，然后大一点上面可以放一些时间条">
+        <div class="sl-block">
+          <div class="sl-label">现在 · 小滑杆</div>
+          <input type="range" class="sl-now" min="0" max="60" value="18" aria-label="现有小滑杆示例">
+        </div>
+        <div class="sl-block goal">
+          <div class="sl-label">目标 · 胶囊滑杆 + 时间刻度</div>
+          <div class="sl-ticks"><span>0s</span><span>15s</span><span>30s</span><span>45s</span><span>60s</span></div>
+          <input type="range" class="sl-goal" id="slGoal" min="0" max="60" value="18" aria-label="胶囊滑杆示例">
+          <div class="sl-readout">当前进度 <b id="slVal">00:18</b> / 01:00</div>
+        </div>
+        <figcaption>示例为 0–60s 的时间轴滑杆，可直接拖动对比两次手感差异。</figcaption>
+      </figure>
+    </div>
+
+    <div class="card">
+      <h2>「光学中心」支持拖动</h2>
+      <p>"Move the optical center"那里也可以做成互动：把那个点做成<span class="k">真的可以拖动</span>：</p>
+      <figure data-visual-id="optical-center-drag" data-visual-title="光学中心拖动演示" data-visual-type="交互原型" data-visual-relation="点可被拖动并带动字形移动，验证 Move the optical center 的互动形态" data-visual-source="move the optical center这个地方…它那个点实际上是可以拖动的，做成可以拖动的">
+        <div class="oc-stage" id="ocStage">
+          <div class="oc-cross" aria-hidden="true"></div>
+          <div class="oc-glyph" id="ocGlyph">光</div>
+          <button class="oc-dot" id="ocDot" type="button" aria-label="拖动光学中心圆点"></button>
+          <span class="oc-hint" id="ocHint">拖动圆点，移动「光」的光学中心</span>
+        </div>
+        <div class="oc-foot">
+          <button class="pill-btn small" id="ocReset" type="button">复位</button>
+          <span class="sp-params">偏移量：<b id="ocRead">0, 0</b> px</span>
+        </div>
+        <figcaption>示意形态：拖动圆点，字形随之移动；实际在原「Move the optical center」演示上实现。</figcaption>
+      </figure>
+    </div>
+
+    <div class="card">
+      <h2>图标与互动再补一批</h2>
+      <p>现在<strong>图标太少</strong>，可互动的更少。让 Codex 把图标和互动形式都补起来：</p>
+      <ul class="points">
+        <li>标准：<span class="k">美观、简洁直观</span>，不是为了炫效果，要帮助用户理解。</li>
+        <li>保持现在的美观风格，不破坏整体。</li>
+      </ul>
+    </div>
+  </section>
+
+  <div class="insight">
+    <span class="insight-tag">收口</span>
+    <p>这轮意见指向同一件事：让文档页和主站<strong>手感一致</strong>。每处改动的判断标准是更统一、更自然，而不是单点更炫。</p>
+  </div>
+
+</div>
+
+<script>
+(function(){
+  /* 折叠展开：弹簧 vs 线性 */
+  var toggle = document.getElementById('spToggle');
+  var springBox = document.getElementById('spSpring');
+  var linearBox = document.getElementById('spLinear');
+  var skel = springBox.querySelector('.skel');
+  var maxH = 0, expanded = true, raf = null;
+  var s = { x: 1, v: 0 }, lastP = 1;
+
+  function clamp(v){ return Math.max(0, Math.min(1, v)); }
+  function setP(box, p){
+    p = Math.max(0, p);
+    box.style.height = (p * maxH) + 'px';
+    box.style.opacity = (0.25 + 0.75 * clamp(p)).toFixed(3);
+  }
+  function measure(){
+    springBox.style.height = 'auto';
+    linearBox.style.height = 'auto';
+    maxH = skel.offsetHeight;
+    var p = expanded ? 1 : 0;
+    [springBox.parentNode, linearBox.parentNode].forEach(function(sl){ sl.style.height = maxH + 'px'; });
+    s.x = p; s.v = 0; lastP = p;
+    setP(springBox, p); setP(linearBox, p);
+  }
+  function springStep(target, dt){
+    var k = 200, c = 18, m = 1, sub = 4, h = dt / sub;
+    for (var i = 0; i < sub; i++){
+      var F = -k * (s.x - target) - c * s.v;
+      s.v += F / m * h;
+      s.x += s.v * h;
+    }
+    return s.x;
+  }
+  function animate(target){
+    if (raf) cancelAnimationFrame(raf);
+    var t0 = performance.now(), dur = 460, start = lastP;
+    function frame(now){
+      var dt = Math.min(0.032, Math.max(0.001, (now - (frame._l || now - 16)) / 1000));
+      frame._l = now;
+      var ps = springStep(target, dt);
+      var el = Math.min(dur, now - t0);
+      var pl = target === 1 ? start + (1 - start) * (el / dur) : start * (1 - el / dur);
+      lastP = clamp(pl);
+      setP(springBox, ps); setP(linearBox, pl);
+      var sDone = Math.abs(s.x - target) < 0.002 && Math.abs(s.v) < 0.02;
+      var lDone = (target === 1 && pl >= 0.999) || (target === 0 && pl <= 0.001);
+      if (!sDone || !lDone){ raf = requestAnimationFrame(frame); }
+      else { s.x = target; s.v = 0; lastP = target; setP(springBox, target); setP(linearBox, target); raf = null; }
+    }
+    frame._l = undefined;
+    raf = requestAnimationFrame(frame);
+  }
+  toggle.addEventListener('click', function(){
+    expanded = !expanded;
+    toggle.textContent = expanded ? '播放折叠' : '播放展开';
+    animate(expanded ? 1 : 0);
+  });
+  window.addEventListener('resize', function(){ if (!raf) measure(); });
+  measure(); setTimeout(measure, 300);
+
+  /* 胶囊滑杆 */
+  var slGoal = document.getElementById('slGoal');
+  var slVal = document.getElementById('slVal');
+  function fmt(v){
+    var t = Math.round(v);
+    return ('0' + Math.floor(t / 60)).slice(-2) + ':' + ('0' + t % 60).slice(-2);
+  }
+  function updGoal(){
+    var v = +slGoal.value;
+    slVal.textContent = fmt(v);
+    slGoal.style.setProperty('--fill', (v / 60 * 100) + '%');
+  }
+  slGoal.addEventListener('input', updGoal);
+  updGoal();
+
+  /* 光学中心拖动 */
+  var stage = document.getElementById('ocStage');
+  var dot = document.getElementById('ocDot');
+  var glyph = document.getElementById('ocGlyph');
+  var hint = document.getElementById('ocHint');
+  var read = document.getElementById('ocRead');
+  var dx = 0, dy = 0, dragging = false, sx = 0, sy = 0;
+
+  function apply(){
+    dot.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+    glyph.style.transform = 'translate(' + (dx * 0.5) + 'px,' + (dy * 0.5) + 'px)';
+    read.textContent = Math.round(dx) + ', ' + Math.round(dy);
+  }
+  dot.addEventListener('pointerdown', function(e){
+    dragging = true;
+    sx = e.clientX - dx; sy = e.clientY - dy;
+    dot.style.transition = 'none';
+    glyph.style.transition = 'none';
+    try { dot.setPointerCapture(e.pointerId); } catch(err){}
+    stage.classList.add('dragging');
+    hint.classList.add('hide');
+    e.preventDefault();
+  });
+  dot.addEventListener('pointermove', function(e){
+    if (!dragging) return;
+    var r = stage.getBoundingClientRect();
+    var mx = Math.max(10, r.width / 2 - 26);
+    var my = Math.max(10, r.height / 2 - 26);
+    dx = Math.max(-mx, Math.min(mx, e.clientX - sx));
+    dy = Math.max(-my, Math.min(my, e.clientY - sy));
+    apply();
+  });
+  function endDrag(){
+    if (!dragging) return;
+    dragging = false;
+    stage.classList.remove('dragging');
+  }
+  dot.addEventListener('pointerup', endDrag);
+  dot.addEventListener('pointercancel', endDrag);
+  document.getElementById('ocReset').addEventListener('click', function(){
+    dx = 0; dy = 0;
+    var tr = 'transform .45s cubic-bezier(.3,1.5,.5,1)';
+    dot.style.transition = tr;
+    glyph.style.transition = tr;
+    apply();
+  });
+})();
+</script>
+
+<template id="share-cover"><svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#FBF6F9"></rect>
+  <rect x="72" y="72" width="368" height="368" rx="56" fill="#FFFFFF" stroke="#EBDDE7" stroke-width="2"></rect>
+  <path d="M176 168 a20 20 0 1 1 40 0 a20 20 0 1 1 40 0 a20 20 0 1 1 40 0 a20 20 0 1 1 40 0" fill="none" stroke="#0E7C71" stroke-width="10" stroke-linecap="round"></path>
+  <rect x="136" y="212" width="240" height="64" rx="32" fill="#D6447C"></rect>
+  <circle cx="170" cy="244" r="16" fill="#FFFFFF"></circle>
+  <rect x="136" y="312" width="240" height="14" rx="7" fill="#BFE0D8"></rect>
+  <rect x="136" y="342" width="168" height="14" rx="7" fill="#E5D3DE"></rect>
+</svg></template>
+
+</body></html>

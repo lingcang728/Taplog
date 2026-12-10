@@ -1,0 +1,1128 @@
+<!DOCTYPE html><html lang="zh-CN" data-recap-state="ok"><head><script>(function () {
+  var RESIZE = 'voice-recorder:resize';
+  var MEASURE = 'voice-recorder:measure';
+  var SCROLL = 'voice-recorder:scroll';
+  var STATE_ATTRIBUTE = 'data-recap-state';
+  var DEFAULT_STATE = 'ok';
+  var MEASURE_FALLBACK_DELAY = 120;
+  var pending = false;
+  var pendingTimer = null;
+  var lastHeight = 0;
+  var lastBackgroundColor;
+  var raf = window.requestAnimationFrame
+    || window.webkitRequestAnimationFrame
+    || function (callback) { return setTimeout(callback, 16); };
+
+  function readState() {
+    try {
+      return document.documentElement.getAttribute(STATE_ATTRIBUTE) || DEFAULT_STATE;
+    } catch (error) {
+      return DEFAULT_STATE;
+    }
+  }
+
+  function isBlankColor(color) {
+    return !color || color === 'transparent' || /^rgba\([^)]*,\s*0\s*\)$/.test(color);
+  }
+
+  function readBackgroundColor() {
+    try {
+      var elements = [document.body, document.documentElement];
+      for (var i = 0; i < elements.length; i += 1) {
+        if (!elements[i]) continue;
+        var color = getComputedStyle(elements[i]).backgroundColor;
+        if (isBlankColor(color)) continue;
+        // 半透明色无法直接作为外层底色，交给现有主题默认色兜底。
+        if (/^rgba\(/.test(color) && !/,\s*1\s*\)$/.test(color)) return '';
+        return color;
+      }
+    } catch (error) {
+      // 取色失败不影响高度同步。
+    }
+    return '';
+  }
+
+  function measure() {
+    pending = false;
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+    var body = document.body;
+    if (!body) return;
+    var style = getComputedStyle(body);
+    var height = Math.ceil(Math.max(body.scrollHeight, body.offsetHeight)
+      + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0));
+    var backgroundColor = readBackgroundColor();
+    if (height <= 0 || (height === lastHeight && backgroundColor === lastBackgroundColor)) return;
+    lastHeight = height;
+    lastBackgroundColor = backgroundColor;
+    window.parent.postMessage({
+      type: RESIZE,
+      height: height,
+      backgroundColor: backgroundColor,
+      state: readState(),
+    }, '*');
+  }
+
+  function reportHeight() {
+    if (pending) return;
+    pending = true;
+    // rAF 在后台标签或被节流时可能长期不触发，用定时器兜底解锁，避免闩锁永久卡住。
+    pendingTimer = setTimeout(measure, MEASURE_FALLBACK_DELAY);
+    raf(measure);
+  }
+
+  window.addEventListener('message', function (event) {
+    if (event.source !== window.parent || !event.data || event.data.type !== MEASURE) return;
+    lastHeight = 0;
+    reportHeight();
+  });
+
+  function scrollToAnchor(hash) {
+    if (window.parent === window || !hash || hash.charAt(0) !== '#') return;
+    // 保留原生导航，直接读取浏览器选中的目标；ID 编码、旧式 name 和 :target 语义均由浏览器处理。
+    var target = document.querySelector(':target');
+    if (!target) {
+      var name = hash.slice(1);
+      try { name = decodeURIComponent(name); } catch (error) { /* 保留非标准编码的 ID。 */ }
+      if (name && name.toLowerCase() !== 'top') return;
+    }
+    if (target && !target.getClientRects().length) return;
+    // :target 或正文 hashchange 处理可能展开内容，先同步高度，避免父页按旧高度截断坐标。
+    measure();
+    // 使用正文文档坐标：原生导航可能先滚动旧尺寸的 iframe，全文扩高后内部滚动会归零。
+    var top = target ? target.getBoundingClientRect().top + (window.pageYOffset || 0) : 0;
+    if (target) top -= parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+    if (!isFinite(top)) return;
+    window.parent.postMessage({ type: SCROLL, top: Math.max(0, top) }, '*');
+  }
+
+  if (document.addEventListener) {
+    document.addEventListener('click', function (event) {
+      if (event.defaultPrevented || event.button !== 0
+        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var link = event.target;
+      while (link && (!link.tagName || link.tagName.toLowerCase() !== 'a')) link = link.parentNode;
+      if (!link || window.parent === window) return;
+      var previousURL = window.location.href;
+      // 捕获阶段只观察。等正文的 document/window 委托及默认动作完成后再检查是否被取消。
+      setTimeout(function () {
+        if (event.defaultPrevented || window.location.href !== previousURL || link.hasAttribute('download')) return;
+        var base = document.querySelector('base[target]');
+        var target = link.getAttribute('target') || (base && base.getAttribute('target'));
+        if (target && target.toLowerCase() !== '_self') return;
+        var href = link.href;
+        if (typeof href !== 'string' || href !== previousURL) return;
+        var separator = href.indexOf('#');
+        // 只补同一 URL 的重复点击；新的 fragment 由原生导航和 hashchange 处理。
+        if (separator >= 0) scrollToAnchor(href.slice(separator));
+      }, 0);
+    }, true);
+  }
+  window.addEventListener('hashchange', function () {
+    var href = window.location.href;
+    setTimeout(function () {
+      if (window.location.href !== href) return;
+      var separator = href.indexOf('#');
+      // location.hash 无法区分没有 fragment 和空 #；前者保留浏览器的历史位置恢复。
+      if (separator >= 0) scrollToAnchor(href.slice(separator));
+    }, 0);
+  });
+
+  function watchImages() {
+    var images = document.images || [];
+    for (var i = 0; i < images.length; i += 1) {
+      if (images[i].complete || !images[i].addEventListener) continue;
+      images[i].addEventListener('load', reportHeight);
+      images[i].addEventListener('error', reportHeight);
+    }
+  }
+
+  function observe() {
+    if (window.ResizeObserver) {
+      var sizeObserver = new ResizeObserver(reportHeight);
+      sizeObserver.observe(document.documentElement);
+      if (document.body) sizeObserver.observe(document.body);
+    }
+    if (window.MutationObserver) {
+      // 子树变化也要观察：未标注宽高的图片和异步样式都会改变正文高度。
+      new MutationObserver(reportHeight).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme'],
+        childList: true,
+        subtree: true,
+      });
+    }
+    if (window.matchMedia) {
+      var theme = window.matchMedia('(prefers-color-scheme: dark)');
+      if (theme.addEventListener) theme.addEventListener('change', reportHeight);
+      else if (theme.addListener) theme.addListener(reportHeight);
+    }
+    watchImages();
+    reportHeight();
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+      document.fonts.ready.then(reportHeight);
+    }
+  }
+
+  if (document.readyState === 'loading' && document.addEventListener) {
+    document.addEventListener('DOMContentLoaded', observe);
+  } else {
+    observe();
+  }
+  window.addEventListener('load', reportHeight);
+  window.addEventListener('resize', reportHeight);
+})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="content-status" content="substantive">
+<title>以专家为主体的可用性评价方法</title>
+<meta name="artifact-kind" content="mixed">
+<style>
+:root{
+  color-scheme: light dark;
+  --page-bg:#f5f7f9;
+  --surface:#ffffff;
+  --surface-2:#eef3f7;
+  --text:#1b2430;
+  --muted:#5c6877;
+  --accent:#0e7490;
+  --on-accent:#ffffff;
+  --accent-soft:#e2eff4;
+  --border:#dde3ea;
+  --warn:#b45309;
+  --warn-soft:#fbf0dd;
+  --ok:#1a7f4b;
+  --ok-soft:#e2f3e9;
+  --kbd:#f3f6f9;
+  --dot:rgba(14,116,144,.30);
+  --shadow:0 8px 24px rgba(23,32,42,.10);
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  --theme-font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --page-bg:#10161d;
+    --surface:#18212b;
+    --surface-2:#1e2a36;
+    --text:#e7edf3;
+    --muted:#9aa7b6;
+    --accent:#4cc6da;
+    --on-accent:#06252b;
+    --accent-soft:#12333c;
+    --border:#2b3743;
+    --warn:#e2a34e;
+    --warn-soft:#332a1a;
+    --ok:#5fc489;
+    --ok-soft:#16301f;
+    --kbd:#232f3b;
+    --dot:rgba(76,198,218,.20);
+    --shadow:0 8px 24px rgba(0,0,0,.45);
+  }
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{color-scheme:light dark}
+body{
+  font-family:var(--theme-font);
+  background-color:var(--page-bg);
+  color:var(--text);
+  font-size:15px;
+  line-height:1.75;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:880px;margin:0 auto;padding:0 18px 70px}
+b,strong{font-weight:650}
+button{font-family:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* ---------- header ---------- */
+.hero{position:relative;padding:52px 0 6px}
+.hero::before{
+  content:"";position:absolute;top:52px;right:0;width:210px;height:140px;z-index:-1;
+  background-image:radial-gradient(var(--dot) 1.5px,transparent 1.6px);
+  background-size:16px 16px;opacity:.55;pointer-events:none;
+  -webkit-mask-image:radial-gradient(closest-side,#000,transparent);
+  mask-image:radial-gradient(closest-side,#000,transparent);
+}
+.kicker{display:inline-flex;align-items:center;gap:9px;font-size:12px;letter-spacing:.16em;font-weight:700;color:var(--accent)}
+.kicker::before{content:"";width:22px;height:2px;background:var(--accent);border-radius:1px}
+h1{font-size:clamp(25px,4.6vw,34px);line-height:1.32;margin:12px 0 10px;font-weight:700;letter-spacing:.01em}
+.lede{color:var(--muted);max-width:660px;font-size:15px}
+.goal-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:15px}
+.goal-chips span{font-size:12.5px;font-weight:600;color:var(--accent);background:var(--accent-soft);border:1px solid var(--border);border-radius:999px;padding:4px 13px}
+
+/* ---------- part & module ---------- */
+.part{display:flex;align-items:center;gap:12px;margin:46px 0 4px}
+.part .tag{font-size:11px;font-weight:700;letter-spacing:.12em;color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:2px 11px;white-space:nowrap}
+.part h2{font-size:19px;font-weight:700;white-space:nowrap}
+.part::after{content:"";flex:1;height:1px;background:var(--border)}
+.mod{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:22px 22px 20px;margin:16px 0}
+.mod>h3{font-size:17.5px;font-weight:700;margin-bottom:9px;display:flex;align-items:center;gap:10px}
+.mod>h3::before{content:"";flex:none;width:4px;height:16px;border-radius:2px;background:var(--accent)}
+.mod p{margin:8px 0}
+.sub{color:var(--muted);font-size:13.2px;line-height:1.7}
+.good{color:var(--ok);font-weight:650}
+.bad{color:var(--warn);font-weight:650}
+
+/* ---------- figure base ---------- */
+figure.fig{margin:14px 0 4px}
+figure.fig>figcaption{font-size:12.3px;color:var(--muted);margin-top:10px;line-height:1.65}
+
+/* ---------- timeline (case) ---------- */
+.tl-item{position:relative;padding:0 0 16px 28px}
+.tl-item::before{content:"";position:absolute;left:7px;top:18px;bottom:-2px;width:2px;background:var(--border)}
+.tl-item:last-child{padding-bottom:2px}
+.tl-item:last-child::before{display:none}
+.tl-dot{position:absolute;left:0;top:5px;width:14px;height:14px;border-radius:50%;background:var(--accent-soft);border:2.5px solid var(--accent)}
+.tl-item b{font-size:14.5px}
+.tl-item p{font-size:13px;color:var(--muted);margin:2px 0 0;line-height:1.6}
+.tl-item.hot .tl-dot{border-color:var(--warn);background:var(--warn-soft)}
+.tl-item.hot b{color:var(--warn)}
+
+/* ---------- method tree ---------- */
+.tree-root{width:max-content;max-width:100%;margin:0 auto;padding:7px 20px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-weight:700;font-size:14px;border:1px solid var(--accent)}
+.tree-link{width:2px;height:14px;background:var(--border);margin:0 auto}
+.branches{display:grid;grid-template-columns:1fr 1fr;gap:12px;position:relative;margin-top:0}
+.branches::before{content:"";position:absolute;top:-14px;left:25%;right:25%;height:2px;background:var(--border)}
+.branch{position:relative;border:1px solid var(--border);border-radius:12px;padding:14px 15px 10px;background:var(--surface-2)}
+.branch::before{content:"";position:absolute;top:-14px;left:50%;width:2px;height:14px;background:var(--border)}
+.branch>h4{font-size:14px;color:var(--accent);font-weight:700;margin-bottom:3px}
+.branch>.bd{font-size:12.3px;color:var(--muted);margin-bottom:8px}
+.branch ul{list-style:none}
+.branch li{border-top:1px dashed var(--border);padding:8px 0 7px}
+.branch li b{display:block;font-size:13.5px}
+.branch li span{display:block;font-size:12.3px;color:var(--muted);line-height:1.55}
+@media (max-width:640px){
+  .branches{grid-template-columns:1fr}
+  .branches::before,.branch::before,.tree-link{display:none}
+  .tree-root{margin:0 0 10px}
+}
+
+/* ---------- heuristic grid ---------- */
+.hgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.hcard{border:1px solid var(--border);background:var(--surface-2);border-radius:10px;padding:11px 13px}
+.hcard .n{font-family:var(--mono);font-size:11.5px;color:var(--accent);font-weight:700;letter-spacing:.06em}
+.hcard b{display:block;font-size:14px;margin:2px 0 3px}
+.hcard p{font-size:12.6px;color:var(--muted);margin:0;line-height:1.6}
+@media (max-width:640px){.hgrid{grid-template-columns:1fr}}
+
+/* ---------- count bars ---------- */
+.cnt{display:grid;gap:14px}
+.cnt-group>.cg-label{font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:7px;letter-spacing:.04em}
+.bar-row{display:grid;grid-template-columns:74px 1fr 96px;gap:10px;align-items:center;margin-top:6px}
+.bar-row .who{font-size:12.5px;color:var(--muted)}
+.bar-track{height:14px;border-radius:7px;background:var(--surface-2);border:1px solid var(--border);overflow:hidden}
+.bar-fill{height:100%;border-radius:7px;background:var(--accent)}
+.bar-fill.dim{opacity:.55}
+.bar-row .val{font-size:12px;font-weight:600;text-align:right}
+.bar-row .val.w{color:var(--warn)}
+
+/* ---------- numbered step flow ---------- */
+.flow{display:flex;flex-wrap:wrap;gap:10px}
+.fstep{flex:1 1 170px;min-width:155px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:11px 13px}
+.fstep .fn{display:inline-flex;width:20px;height:20px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-size:11.5px;font-weight:700;align-items:center;justify-content:center;margin-bottom:6px}
+.fstep b{display:block;font-size:13.5px}
+.fstep p{font-size:12.4px;color:var(--muted);margin:2px 0 0;line-height:1.55}
+.fstep.out{background:var(--accent-soft);border-color:var(--accent)}
+.fstep.out .fn{background:var(--accent);color:var(--on-accent)}
+.fstep.out b{color:var(--accent)}
+
+/* ---------- two-col pros/cons ---------- */
+.twocol{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tcol{border-radius:10px;padding:12px 14px;font-size:13.4px}
+.tcol b{display:block;margin-bottom:3px;font-size:13.5px}
+.tcol.p-ok{background:var(--ok-soft)}
+.tcol.p-ok b{color:var(--ok)}
+.tcol.p-warn{background:var(--warn-soft)}
+.tcol.p-warn b{color:var(--warn)}
+@media (max-width:640px){.twocol{grid-template-columns:1fr}}
+
+/* ---------- checklist demo ---------- */
+.check-demo{border:1px dashed var(--border);border-radius:12px;padding:14px;background:var(--surface-2)}
+.check-demo label{display:block;font-size:12px;color:var(--muted);font-weight:600;margin-top:8px}
+.check-demo select,.check-demo input{width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-size:13.2px;margin-top:4px}
+.sbtn{padding:8px 16px;border-radius:9px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:13px;font-weight:600;cursor:pointer;transition:opacity .15s}
+.sbtn:disabled{opacity:.4;cursor:default}
+.sbtn.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.sbtn.pri:not(:disabled):active{transform:translateY(1px)}
+.ck-list{list-style:none;margin-top:12px}
+.ck-list li{position:relative;border:1px solid var(--border);background:var(--surface);border-radius:9px;padding:9px 44px 9px 11px;margin-top:8px;font-size:12.7px}
+.ck-list li b{display:block;color:var(--accent);font-size:12.8px}
+.ck-list li span{display:block;color:var(--muted);line-height:1.55;margin-top:1px}
+.ck-list li em{display:block;font-style:normal;margin-top:2px}
+.ck-list li>i{position:absolute;top:9px;right:10px;font-style:normal;font-size:10.5px;font-weight:700;color:var(--accent);background:var(--accent-soft);border-radius:999px;padding:1px 8px}
+
+/* ---------- CW question cards ---------- */
+.qgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.q{border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:10px;padding:12px 14px;background:var(--surface-2)}
+.q b{font-size:14px}
+.q p{font-size:12.6px;color:var(--muted);margin:3px 0 0;line-height:1.6}
+.verdict{margin-top:12px;background:var(--warn-soft);border:1px solid var(--warn);border-radius:10px;padding:10px 14px;font-size:13.3px;color:var(--warn);font-weight:600}
+@media (max-width:640px){.qgrid{grid-template-columns:1fr}}
+
+/* ---------- mock app UI ---------- */
+.cw-panels{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:640px){.cw-panels{grid-template-columns:1fr}}
+.cw-panel{border:1px solid var(--border);border-radius:11px;padding:13px;background:var(--surface-2)}
+.cw-label{font-size:12.5px;font-weight:700;color:var(--accent);margin-bottom:9px}
+.mockbar{display:flex;gap:2px;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:4px;font-size:13px;position:relative}
+.mockbar>span{padding:5px 11px;border-radius:6px}
+.mock-dd{cursor:pointer;user-select:none}
+.mock-dd.open{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.mock-menu{display:none;position:absolute;top:calc(100% + 4px);left:0;background:var(--surface);border:1px solid var(--border);border-radius:8px;box-shadow:var(--shadow);min-width:150px;z-index:6;padding:4px}
+.mock-dd.open .mock-menu{display:block}
+.mock-menu span{display:block;padding:7px 12px;border-radius:6px;font-size:12.8px;cursor:default;white-space:nowrap}
+.mock-menu .hot{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.palette{display:flex;flex-wrap:wrap;gap:6px;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:6px;font-size:12.8px}
+.palette span{padding:6px 13px;border-radius:7px;background:var(--kbd);border:1px solid var(--border)}
+.palette .first{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:700}
+.cw-find{font-size:12.8px;line-height:1.62;border-radius:8px;padding:9px 11px;margin-top:10px}
+.cw-find.warn{background:var(--warn-soft);color:var(--warn)}
+.cw-find.ok{background:var(--ok-soft);color:var(--ok)}
+
+/* ---------- GOMS diagram ---------- */
+.goms{display:flex;flex-direction:column;align-items:center}
+.gnode{background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:9px 16px;text-align:center;max-width:100%}
+.gnode b{font-size:13.5px;font-family:var(--mono);color:var(--accent)}
+.gnode p{font-size:12.4px;color:var(--muted);margin:1px 0 0}
+.glink{width:2px;height:13px;background:var(--border)}
+.gsel{background:var(--surface);border:1px dashed var(--accent)}
+.gmethods{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.gops{background:var(--accent-soft);border-color:var(--accent)}
+.gops p.ops{margin-top:5px}
+
+/* ---------- operator keycaps ---------- */
+.op{display:inline-block;font-family:var(--mono);font-size:12.5px;font-weight:700;background:var(--kbd);border:1px solid var(--border);border-bottom-width:3px;border-radius:7px;padding:1px 9px;color:var(--text)}
+.op.m{color:var(--warn);border-color:var(--warn)}
+.op.big{display:inline-flex;flex-direction:column;align-items:center;padding:8px 13px;margin:3px 5px 3px 0}
+.op.big small{font-family:var(--theme-font);font-size:10.8px;color:var(--muted);font-weight:500;margin-top:2px;white-space:nowrap}
+.op.del{opacity:.45;text-decoration:line-through}
+.opgroup{display:inline-flex;align-items:center;gap:5px;border:1px dashed var(--border);border-radius:10px;padding:5px 9px;margin:3px 6px 3px 0;vertical-align:top}
+.opgroup i{font-style:normal;font-size:11.5px;color:var(--muted);font-weight:600}
+.oprow{margin:6px 0}
+
+/* ---------- table ---------- */
+.tscroll{overflow-x:auto}
+table.ktable{border-collapse:collapse;width:100%;min-width:470px;font-size:13.2px}
+.ktable th{text-align:left;font-size:12px;color:var(--muted);font-weight:700;letter-spacing:.05em;padding:7px 10px;border-bottom:1.5px solid var(--border)}
+.ktable td{padding:9px 10px;border-bottom:1px solid var(--border);vertical-align:top;line-height:1.6}
+.ktable tr:last-child td{border-bottom:none}
+
+/* ---------- stepper ---------- */
+.stepper{border:1px solid var(--border);border-radius:12px;background:var(--surface-2);padding:16px}
+.stage{display:none}
+.stage.on{display:block}
+.stage-title{font-size:13px;font-weight:700;color:var(--accent);margin-bottom:9px}
+.stage p{font-size:13.2px;line-height:1.65}
+.stage .oprow{margin:8px 0 2px}
+.del-demo>div{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:8px}
+.del-demo em{font-style:normal;font-size:12.2px;color:var(--muted);margin-left:8px}
+.bigtime{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-top:6px}
+.bigtime b{font-family:var(--mono);font-size:32px;color:var(--warn);font-weight:700}
+.bigtime span{font-size:13.2px;color:var(--muted)}
+.step-ctl{display:flex;gap:8px;margin-top:15px;align-items:center}
+.step-dots{display:flex;gap:5px;margin-left:auto;align-items:center}
+.step-dots .dot{width:8px;height:8px;border-radius:50%;background:var(--border);transition:background .2s}
+.step-dots .dot.on{background:var(--accent)}
+.step-num{font-size:11.5px;color:var(--muted);font-family:var(--mono)}
+
+/* ---------- fitts ---------- */
+.formula{font-family:var(--mono);font-size:16px;font-weight:600;text-align:center;border:1px dashed var(--border);border-radius:10px;padding:12px 10px;margin-top:12px;background:var(--surface-2)}
+.formula small{display:block;font-family:var(--theme-font);font-size:12px;color:var(--muted);font-weight:400;margin-top:4px}
+.takeaways{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.tk{font-size:12.5px;font-weight:600;border-radius:999px;padding:4px 13px}
+.tk.w{background:var(--warn-soft);color:var(--warn)}
+.tk.g{background:var(--ok-soft);color:var(--ok)}
+.fit-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:640px){.fit-pair{grid-template-columns:1fr}}
+.fit-opt{border:1px solid var(--border);border-radius:11px;padding:13px;background:var(--surface-2)}
+.fit-mock{background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:15px;display:flex;justify-content:center;gap:14px;align-items:flex-start}
+.toolbtn{display:inline-flex;flex-direction:column;align-items:center;gap:5px;padding:9px 12px;border-radius:8px;border:1px solid var(--accent);background:var(--accent-soft)}
+.toolbtn.solo{border-color:var(--border);background:var(--kbd);padding:9px 14px}
+.ico{width:22px;height:20px;border-radius:4px;background:var(--kbd);border:1.5px solid var(--muted);position:relative}
+.toolbtn.solo .ico{background:var(--surface-2)}
+.ico::before{content:"";position:absolute;top:-5px;left:3px;width:10px;height:5px;border-radius:2px 3px 0 0;background:var(--muted);border:1.5px solid var(--muted);border-bottom:none}
+.toolbtn em{font-style:normal;font-size:11px;font-weight:600}
+.fit-cap{font-size:12.4px;color:var(--muted);margin-top:9px;line-height:1.6}
+.screenmock{border:1px solid var(--border);border-radius:9px;overflow:hidden;background:var(--surface)}
+.gapzone{height:22px;background:repeating-linear-gradient(45deg,var(--warn-soft) 0 6px,transparent 6px 12px);display:flex;align-items:center;justify-content:center;font-size:10.5px;color:var(--warn);font-weight:600;border-bottom:1px dashed var(--warn)}
+.floatmenu{display:flex;gap:15px;padding:7px 13px;font-size:11.5px;border-bottom:1px solid var(--border)}
+.edgemenu{display:flex;gap:15px;padding:7px 13px;font-size:11.5px;background:var(--accent-soft);color:var(--accent);font-weight:600;border-bottom:1px solid var(--accent);align-items:center}
+.edgemenu .inf{margin-left:auto;font-size:10.5px;border:1px solid var(--accent);border-radius:999px;padding:1px 8px;white-space:nowrap}
+.mbody{padding:12px 13px;display:grid;gap:7px}
+.mbody span{height:6px;border-radius:3px;background:var(--kbd)}
+.rc-note{border-left:3px solid var(--accent);background:var(--surface-2);border-radius:0 10px 10px 0;padding:11px 15px;font-size:13.3px;margin-top:12px}
+
+/* ---------- paint exercise ---------- */
+.paint{border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--surface);margin-top:12px}
+.paint-bar{height:30px;background:var(--surface-2);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 12px;font-size:11.5px;color:var(--muted);gap:6px}
+.paint-bar i{width:9px;height:9px;border-radius:50%;background:var(--border);font-style:normal}
+.paint-body{position:relative;height:132px}
+.zone{position:absolute;top:0;bottom:0;pointer-events:none}
+#zoneEff{left:56px;width:202px;background:var(--accent-soft);opacity:.6;transition:left .3s ease}
+#zoneEff.edge{left:0}
+#zoneDead{left:0;width:56px;border-right:1.5px dashed var(--warn);background:repeating-linear-gradient(45deg,var(--warn-soft) 0 6px,transparent 6px 12px)}
+.paint-icons{position:absolute;top:11px;display:grid;grid-template-columns:repeat(8,20px);gap:4px;padding:6px;border:1px dashed var(--border);border-radius:8px;background:var(--surface);transition:left .3s ease;z-index:2}
+.paint-icons.float{left:56px}
+.paint-icons.edge{left:0;border-radius:0 8px 8px 0;border-left:none}
+.picon{width:20px;height:20px;border-radius:5px;background:var(--kbd);border:1px solid var(--border)}
+.paint-lines{position:absolute;right:16px;top:26px;display:grid;gap:8px}
+.paint-lines span{display:block;width:110px;height:7px;border-radius:4px;background:var(--kbd)}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:10px;overflow:hidden;margin-top:13px}
+.seg button{padding:7px 15px;font-size:12.8px;font-weight:600;background:var(--surface);border:none;color:var(--muted);cursor:pointer}
+.seg button.on{background:var(--accent-soft);color:var(--accent)}
+#paintNote{font-size:13px;color:var(--muted);margin-top:10px;line-height:1.65}
+
+/* ---------- ml features ---------- */
+.feat{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:640px){.feat{grid-template-columns:1fr}}
+.feat>div{border:1px solid var(--border);border-radius:10px;padding:11px 13px;background:var(--surface-2);font-size:12.8px;color:var(--muted);line-height:1.65}
+.feat b{display:block;color:var(--accent);font-size:13px;margin-bottom:2px}
+
+/* ---------- exp design ---------- */
+.expd{display:flex;align-items:stretch;gap:12px;flex-wrap:wrap}
+.xbox{flex:1 1 230px;border:1px solid var(--accent);background:var(--accent-soft);border-radius:10px;padding:11px 14px}
+.xbox b{display:block;font-size:13px;color:var(--accent)}
+.xbox p{font-size:12.6px;margin:2px 0 0;color:var(--muted)}
+.xarrow{align-self:center;font-size:20px;color:var(--muted);font-weight:700}
+.yboxes{flex:1 1 150px;display:grid;gap:6px;align-content:center}
+.ybox{border:1px solid var(--border);border-radius:8px;padding:6px 12px;background:var(--surface-2);font-size:12.8px;font-weight:600}
+
+/* ---------- pick list ---------- */
+.pick-row{display:grid;grid-template-columns:1.15fr 1fr;gap:10px;padding:9px 2px;border-bottom:1px dashed var(--border);align-items:center}
+.pick-row:last-of-type{border-bottom:none}
+.pick-row .when{color:var(--muted);font-size:13.2px}
+.pick-row .what{font-weight:650;font-size:13.2px}
+@media (max-width:520px){.pick-row{grid-template-columns:1fr;gap:1px;padding:9px 2px}}
+
+/* ---------- practice & insight ---------- */
+.blist{list-style:none;margin-top:6px}
+.blist li{position:relative;padding:4px 0 4px 20px;font-size:13.6px;line-height:1.65}
+.blist li::before{content:"";position:absolute;left:3px;top:14px;width:7px;height:7px;border-radius:2px;background:var(--accent);opacity:.75}
+.insight{background:var(--surface-2);border-left:3px solid var(--accent);border-radius:0 12px 12px 0;padding:14px 18px;margin:22px 0 8px}
+.insight .ilabel{font-size:11px;font-weight:700;letter-spacing:.14em;color:var(--accent);margin-bottom:5px}
+.insight p{font-size:13.4px;color:var(--muted);line-height:1.75}
+.insight b{color:var(--text)}
+</style>
+<style id="recording-agent-mobile-safety">
+/* Component-name-agnostic mobile safety net.
+   Structural guarantees are expressed against CSS Grid/Flex behaviour and
+   generic attribute hooks rather than a fixed class vocabulary, so generating
+   models may invent component names freely for any recording type. */
+*, *::before, *::after { box-sizing: border-box; }
+html { width: 100%; min-width: 0; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { width: 100%; min-width: 0; margin: 0; overflow-wrap: break-word; }
+main, header, footer, nav, section, article, aside, figure, div, ul, ol, li, dl, dd, details { min-width: 0; }
+img, picture, video, canvas, svg { display: block; max-width: 100%; height: auto; }
+pre, code, kbd, samp { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, blockquote, figcaption { overflow-wrap: anywhere; }
+input, textarea, select, button { max-width: 100%; font: inherit; }
+/* Any table gets a scroll container by intent or by generic hook. */
+.table-scroll, .table-wrap, .matrix-wrap, [data-table-scroll], [data-scroll-x] {
+  max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+.table-scroll > table, .table-wrap > table, .matrix-wrap > table,
+[data-table-scroll] > table, [data-scroll-x] > table { margin: 0; }
+/* Numbered step rows: keep body copy out of the counter track. */
+.step-item, [data-step-item] { grid-template-columns: 32px minmax(0, 1fr) !important; }
+.step-item::before, [data-step-item]::before { grid-column: 1 !important; grid-row: 1 !important; }
+.step-item > :empty, [data-step-item] > :empty { display: none !important; }
+.step-item > *, [data-step-item] > * { grid-column: 2 !important; min-width: 0 !important; }
+.data-value, .metric-value, [data-value] { max-width: 100%; font-variant-numeric: tabular-nums; }
+/* A single surviving child of ANY grid spans the full row. Applied to every
+   element that declares a grid, so unknown component names are covered too. */
+[class*="grid"] > :only-child,
+[class*="board"] > :only-child,
+[class*="cluster"] > :only-child,
+[class*="row"] > :only-child,
+[class*="split"] > :only-child,
+[class*="cols"] > :only-child,
+[class*="columns"] > :only-child,
+[class*="layout"] > :only-child,
+[class*="panel"] > :only-child,
+[data-grid] > :only-child,
+[data-cols] > :only-child {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+}
+@media (max-width: 600px) {
+  body { font-size: 14.5px !important; line-height: 1.62 !important; }
+  :where(body > main, body > .report-shell, body > .report, body > .container, body > [data-shell]) {
+    width: calc(100% - 40px) !important;
+    max-width: 100% !important;
+    margin-inline: auto !important;
+  }
+  h1 { font-size: 29px !important; line-height: 1.22 !important; letter-spacing: 0 !important; }
+  h2 { font-size: 22px !important; line-height: 1.3 !important; letter-spacing: 0 !important; }
+  h3 { font-size: 16px !important; line-height: 1.42 !important; letter-spacing: 0 !important; }
+  /* Generic collapse: every multi-column grid becomes single column unless it
+     explicitly opts into staying paired (data-keep-columns) or is a table. */
+  [class*="grid"]:not([data-keep-columns]),
+  [class*="board"]:not([data-keep-columns]),
+  [class*="split"]:not([data-keep-columns]),
+  [class*="cols"]:not([data-keep-columns]),
+  [class*="columns"]:not([data-keep-columns]),
+  [class*="layout"]:not([data-keep-columns]),
+  [data-grid]:not([data-keep-columns]) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  /* Compact numeric clusters may stay two-up, but a trailing odd card must
+     span both columns so no empty half-row is left on narrow screens. */
+  [data-keep-columns] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  [data-keep-columns] > :last-child:nth-child(odd) { grid-column: 1 / -1 !important; }
+  [data-span-all], [data-value-kind="formula"], [data-value-kind="range"] { grid-column: 1 / -1 !important; }
+  /* Horizontal flows become vertical. */
+  [class*="flow"], [class*="chain"], [class*="timeline"] { flex-direction: column !important; }
+  [class*="arrow"] { transform: rotate(90deg); min-height: 16px !important; }
+  table { font-size: 12.5px; }
+  th, td { padding: 9px 8px !important; }
+  nav { max-width: 100%; }
+  nav[data-scrollable] { overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+  button, summary, [role="button"] { min-width: 44px; min-height: 44px; }
+  nav a { display: inline-flex; min-width: 44px; min-height: 44px; padding: 6px 10px !important; align-items: center; justify-content: center; font-size: 12.5px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+</style>
+<style id="recording-agent-first-viewport-safety">
+body > :first-child { margin-top: 0 !important; }
+:where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+  [class*="hero"], [class*="cover"], [data-hero]
+):first-child {
+  min-height: auto !important;
+  max-height: none !important;
+  margin-top: 0 !important;
+  padding-top: min(40px, 8vw) !important;
+}
+@media (max-width: 600px) {
+  :where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+    [class*="hero"], [class*="cover"], [data-hero]
+  ):first-child { padding-top: 20px !important; }
+}
+</style>
+<style id="rigid-flex-row-v1">@media (max-width:767px){body > div:nth-child(1) > div:nth-child(4) > h2:nth-child(2){white-space:normal!important;flex-shrink:1!important;min-width:0!important;overflow-wrap:anywhere!important}
+body > div:nth-child(1) > div:nth-child(4)::after{margin-left:-12px!important;clip-path:inset(0 0 0 12px)!important}}
+@media (max-width:767px){body > div:nth-child(1) > div:nth-child(11) > h2:nth-child(2){white-space:normal!important;flex-shrink:1!important;min-width:0!important;overflow-wrap:anywhere!important}
+body > div:nth-child(1) > div:nth-child(11)::after{margin-left:-12px!important;clip-path:inset(0 0 0 12px)!important}}</style></head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <span class="kicker">人机交互 · 可用性评价</span>
+    <h1>以专家为主体的可用性评价方法</h1>
+    <p class="lede">找不到合适的用户、或者用户测试费用太高时，评价可以交给专家，也可以交给预测模型——前者审查设计找问题，后者直接把完成任务的时间算出来。</p>
+    <div class="goal-chips">
+      <span>能描述并选用各类专家评价方式</span>
+      <span>能用 GOMS / KLM 完成评价</span>
+    </div>
+  </header>
+
+  <section class="mod">
+    <h3>24 小时与三个按钮</h3>
+    <p>1995 年，尼尔森为一家公司的网站改版做评估：站上有 <b>3 个按钮</b>待定是否开发，他只有 <b>24 小时</b>给出建议——来不及找用户做测试，于是采用基于 GOMS 的专家评价，估算每个按钮的时间成本。</p>
+    <figure class="fig" data-visual-id="case-1995-flow" data-visual-title="1995 年改版案例流程" data-visual-type="流程示意图" data-visual-relation="时间紧、无用户测试条件下用 GOMS 估算按钮的时间成本：多一个无人使用的按钮年损失约 50 万美元，最终只加 1 个" data-visual-source="只有24个小时来做出建议……生产力损失大概有50万美金……决定只增加一个">
+      <div class="tl">
+        <div class="tl-item"><span class="tl-dot"></span><div><b>网站改版，3 个按钮待定</b><p>开发前需要决定要不要加</p></div></div>
+        <div class="tl-item"><span class="tl-dot"></span><div><b>只剩 24 小时</b><p>来不及招募用户做测试</p></div></div>
+        <div class="tl-item"><span class="tl-dot"></span><div><b>改用专家评价</b><p>基于 GOMS 估算按钮带来的时间成本</p></div></div>
+        <div class="tl-item hot"><span class="tl-dot"></span><div><b>多一个没人用的按钮 ≈ 一年 50 万美元</b><p>用户哪怕不用，也会看一眼、想一下要不要用——折算一年的生产力损失</p></div></div>
+        <div class="tl-item"><span class="tl-dot"></span><div><b>结论：只增加 1 个按钮</b><p>用估算而非实测，一天内完成了取舍</p></div></div>
+      </div>
+    </figure>
+  </section>
+
+  <section class="mod">
+    <h3>两类方法全景</h3>
+    <figure class="fig" data-visual-id="eval-methods-tree" data-visual-title="专家评价方法分类" data-visual-type="分类结构图" data-visual-relation="评价分 Inspection（审查产品、出报告与建议）与 Models（建模预测）两类；前者含启发式评价与认知、多元走查，后者含 GOMS/KLM 与菲茨定律" data-visual-source="主要有两大类，一种叫做 inspection，还有一个就是 models……一个是 gms model，还有一个是菲茨定律">
+      <div class="tree-root">以专家为主体的可用性评价</div>
+      <div class="tree-link"></div>
+      <div class="branches" data-grid="">
+        <div class="branch">
+          <h4>Inspection · 审查类</h4>
+          <p class="bd">专家审查做好的产品，输出问题报告与可行建议</p>
+          <ul>
+            <li><b>启发式评价</b><span>对照准则逐条核查</span></li>
+            <li><b>认知走查</b><span>模拟新用户首次使用，考察易学性</span></li>
+            <li><b>多元走查</b><span>专家＋设计师等多角色，先独立后讨论</span></li>
+          </ul>
+        </div>
+        <div class="branch">
+          <h4>Models · 预测模型</h4>
+          <p class="bd">建立模型做预测，无需用户参与，费用更低</p>
+          <ul>
+            <li><b>GOMS / KLM</b><span>预测完成任务所需的时间</span></li>
+            <li><b>菲茨定律</b><span>预测指向、点击目标的时间</span></li>
+          </ul>
+        </div>
+      </div>
+    </figure>
+  </section>
+
+  <div class="part"><span class="tag">Part A</span><h2>Inspection：专家审查</h2></div>
+
+  <section class="mod">
+    <h3>启发式评价：十条准则</h3>
+    <p>专家遵从一定准则，逐条判断当前设计是否违背——这就是启发式评价。尼尔森在 20 世纪 90 年代，从 <b>249 个可用性问题</b>中提炼出这 <b>10 条准则</b>。最好请兼具领域知识与可用性理论知识的专家，评价会更全面。</p>
+    <p>配套的检查表文件写清了每条准则的含义与用法：逐条核对系统，记录违背之处和修改建议（recommendation）。</p>
+    <figure class="fig" data-visual-id="heuristics-ten-grid" data-visual-title="启发式十条准则总览" data-visual-type="准则清单图" data-visual-relation="十条准则各自针对一类可用性问题，从状态可见到帮助文档覆盖使用全过程" data-visual-source="他有十条准则……从原来发现的249个统计问题里面提炼出来……识别而非回忆……帮助用户诊断恢复错误">
+      <div class="hgrid" data-grid="">
+        <div class="hcard"><span class="n">01</span><b>系统状态可见</b><p>通过及时反馈，让用户随时知道发生了什么；否则容易误操作。</p></div>
+        <div class="hcard"><span class="n">02</span><b>贴近真实世界</b><p>说用户的语言、匹配其认知：给孩子的软件别堆术语；垃圾桶图标像真垃圾桶，一看就懂。</p></div>
+        <div class="hcard"><span class="n">03</span><b>用户控制与自由</b><p>误操作要有明显的"紧急出口"：能撤销、能取消。</p></div>
+        <div class="hcard"><span class="n">04</span><b>一致性与标准</b><p>同一概念从头到尾一个说法；遵循惯例：播放键就是三角形，反着设计用户别扭。</p></div>
+        <div class="hcard"><span class="n">05</span><b>错误预防</b><p>用约束让人不易犯错；危险操作前反馈确认"确实要这么做吗"——最好从根上避免。</p></div>
+        <div class="hcard"><span class="n">06</span><b>识别而非回忆</b><p>人认得出，却很难凭空回忆全部；选项可见、帮助随取，如 Excel 输入函数名即提示参数。</p></div>
+        <div class="hcard"><span class="n">07</span><b>灵活与高效</b><p>提供快捷方式等多样路径，熟练用户做事更快——完成任务的时间是可用性指标。</p></div>
+        <div class="hcard"><span class="n">08</span><b>美观与极简</b><p>如无必要勿增信息，降低信息负载；美观也能抬升满意度。</p></div>
+        <div class="hcard"><span class="n">09</span><b>帮助诊断与恢复错误</b><p>报错要讲清出了什么问题、怎么改，别只甩一个"404"；提示要显眼、就近。</p></div>
+        <div class="hcard"><span class="n">10</span><b>帮助与文档</b><p>用户总有不熟的地方，帮助文档要能被及时、方便地搜到。</p></div>
+      </div>
+    </figure>
+  </section>
+
+  <section class="mod">
+    <h3>评审流程与专家数量</h3>
+    <p>通常 <b>5 位专家</b>就够：实验表明约能发现 <b>75%–80%</b> 的问题；请 15 位发现率没高多少，费用却要翻倍。课上建议同学之间互当专家练手。</p>
+    <figure class="fig" data-visual-id="expert-count-tradeoff" data-visual-title="专家数量与收益对比" data-visual-type="对比条形图" data-visual-relation="5 位专家可发现 75%~80% 的问题；15 位发现率略高但费用翻倍，收益递减" data-visual-source="五个专家评审的就可以发现75%~80%的问题……请了15个专家其实也没有高太多，但是你的费用就会翻倍">
+      <div class="cnt">
+        <div class="cnt-group">
+          <div class="cg-label">发现问题比例</div>
+          <div class="bar-row" data-grid=""><span class="who">5 位专家</span><div class="bar-track"><div class="bar-fill" style="width:78%"></div></div><span class="val">75%–80%</span></div>
+          <div class="bar-row" data-grid=""><span class="who">15 位专家</span><div class="bar-track"><div class="bar-fill dim" style="width:87%"></div></div><span class="val">略更高</span></div>
+        </div>
+        <div class="cnt-group">
+          <div class="cg-label">评审费用</div>
+          <div class="bar-row" data-grid=""><span class="who">5 位专家</span><div class="bar-track"><div class="bar-fill" style="width:50%"></div></div><span class="val">×1</span></div>
+          <div class="bar-row" data-grid=""><span class="who">15 位专家</span><div class="bar-track"><div class="bar-fill dim" style="width:100%"></div></div><span class="val w">×2 翻倍</span></div>
+        </div>
+      </div>
+      <figcaption>发现率条长为示意，15 位专家的具体数值讲中未给出；费用对比按"翻倍"标注。</figcaption>
+    </figure>
+    <figure class="fig" data-visual-id="heuristic-process-flow" data-visual-title="启发式评审三步流程" data-visual-type="流程示意图" data-visual-relation="先向专家说明任务，各专家独立评审 1~2 小时，最后汇总去重并按严重程度排序决定先改什么" data-visual-source="开始的时候简单解释一下要干什么……每个专家独立完成评价，大概花一到两个小时……大家坐在一起讨论，要有重要性的程序">
+      <div class="flow">
+        <div class="fstep"><span class="fn">1</span><b>说明任务</b><p>开场向专家解释要评什么、怎么评</p></div>
+        <div class="fstep"><span class="fn">2</span><b>独立评审</b><p>每位专家 1–2 小时；可先粗看系统再细查，按 10 条准则逐条记录问题与建议</p></div>
+        <div class="fstep"><span class="fn">3</span><b>汇总定级</b><p>集体讨论、去重，并按严重程度排优先级——影响大的先改，使用少的靠后</p></div>
+      </div>
+    </figure>
+  </section>
+
+  <section class="mod">
+    <h3>优点、局限与弥补</h3>
+    <div class="twocol" data-grid="">
+      <div class="tcol p-ok"><b>优点</b>系统成型早期就能发现一批重要问题，先解决掉再交给用户测试；比大规模用户测试便宜得多。</div>
+      <div class="tcol p-warn"><b>局限</b>没有真实用户参与，实际使用中的关键问题可能漏掉；专家可能缺乏领域知识、看得浅，还有自身偏见。</div>
+    </div>
+    <p class="sub">这些盲区只能靠后续的用户测试来弥补。</p>
+  </section>
+
+  <section class="mod">
+    <h3>动手：填写检查记录单</h3>
+    <p class="sub">检查表的用法：选一条准则 → 找到违背之处 → 写下修改建议。下面可以试一试（示例操作，仅在本页内生效）。</p>
+    <figure class="fig" data-visual-id="heuristic-checklist-demo" data-visual-title="启发式检查记录单原型" data-visual-type="交互原型" data-visual-relation="按检查表用法：选准则、记录违背位置与修改建议，形成逐条核对清单" data-visual-source="针对每一个准则去列出来系统中间是不是有违背这个准则的地方……recommendation可以写下来你的建议">
+      <div class="check-demo">
+        <label for="ckHeur">准则</label>
+        <select id="ckHeur">
+          <option>01 · 系统状态可见</option>
+          <option>02 · 贴近真实世界</option>
+          <option>03 · 用户控制与自由</option>
+          <option>04 · 一致性与标准</option>
+          <option>05 · 错误预防</option>
+          <option>06 · 识别而非回忆</option>
+          <option>07 · 灵活与高效</option>
+          <option>08 · 美观与极简</option>
+          <option selected="">09 · 帮助诊断与恢复错误</option>
+          <option>10 · 帮助与文档</option>
+        </select>
+        <label for="ckPos">问题位置</label>
+        <input id="ckPos" type="text" placeholder="如：表单页 · 提交后">
+        <label for="ckDesc">问题描述</label>
+        <input id="ckDesc" type="text" placeholder="如：报错是顶部一行小字，找不到错在哪">
+        <label for="ckRec">修改建议</label>
+        <input id="ckRec" type="text" placeholder="如：在出错字段旁显眼提示">
+        <div style="margin-top:12px"><button class="sbtn pri" id="ckAdd" type="button">＋ 添加记录</button></div>
+        <ul class="ck-list" id="ckList">
+          <li class="sample"><i>示例</i><b>09 · 帮助诊断与恢复错误</b><span>表单页 · 报错是顶部一行小字，页面也不回滚，找不到错在哪</span><em>建议：在出错字段旁显眼提示，并定位到该字段</em></li>
+        </ul>
+      </div>
+    </figure>
+  </section>
+
+  <section class="mod">
+    <h3>认知走查：四问定易学性</h3>
+    <p>认知走查盯的是<b>新手第一次使用</b>：由专家替用户把系统走一遍，考察易学性。设计师提供原型和使用场景；专家要先了解用户画像——年龄、计算机水平、经历，否则不知道"替谁"在走。每看一个界面，回答四个问题：</p>
+    <figure class="fig" data-visual-id="cw-four-questions" data-visual-title="认知走查的四个问题" data-visual-type="问题清单图" data-visual-relation="专家每见一个界面回答 4 个问题，任一为 No 即说明易学性不好、设计需要更改" data-visual-source="专家他去考虑4种問題……如果哪一个問題只要有一个問題回答的结果是no的话，那么这个设计呢就需要进行一定的更改">
+      <div class="qgrid" data-grid="">
+        <div class="q"><b>① 会尝试取得正确结果吗</b><p>用户是否明白：这一步操作对完成总体目标有用</p></div>
+        <div class="q"><b>② 能找到正确的操作吗</b><p>所需控件（如那个按钮）能否很快发现，并知道要点它</p></div>
+        <div class="q"><b>③ 能把操作和结果对上吗</b><p>按了这个，就得到预期的那个——两者关联清晰</p></div>
+        <div class="q"><b>④ 能看到朝目标推进吗</b><p>操作确认后，界面是否显示出朝最终目标的进展</p></div>
+      </div>
+      <div class="verdict">只要有一问答 No → 设计需要修改，易学性不佳</div>
+    </figure>
+    <p class="sub">多元走查是它的变种：评审团队除专家外还有设计师等角色，先各自独立评审，再讨论汇总成一份报告。</p>
+  </section>
+
+  <section class="mod">
+    <h3>案例走查：UML 入口难找</h3>
+    <p class="sub">任务：创建简单 UML 图——Student 类，带两个子类 MathMajor、CSMajor。步骤预先写明，专家以指定用户身份逐界面走查、记录"所做＋所想"。点开下面菜单体验第 1 步的发现过程：</p>
+    <figure class="fig" data-visual-id="cw-uml-example" data-visual-title="UML 案例走查发现" data-visual-type="交互原型" data-visual-relation="第 1 步入口藏在 database 下拉菜单中，专家找了很久才发现，暴露易学性问题；第 2 步 class 排在菜单第一位，做法合理" data-visual-source="找了半了这个专家才发现这边有个database……你可以highlight出来……他把uml放在第一个也是非常合理的">
+      <div class="cw-panels" data-grid="">
+        <div class="cw-panel">
+          <div class="cw-label">第 1 步 · 进入 UML 模式</div>
+          <div class="mockbar">
+            <span>File</span><span>Edit</span>
+            <span class="mock-dd" id="umlDb">Database ▾
+              <span class="mock-menu" id="umlMenu">
+                <span>连接数据库…</span>
+                <span>新建查询</span>
+                <span class="hot">UML 图表…</span>
+              </span>
+            </span>
+            <span>Tools</span>
+          </div>
+          <p class="cw-find warn">问题：要画 UML，入口却藏在 Database 菜单里——专家找了半天才找到。建议：突出显示该入口，或位置上移。</p>
+        </div>
+        <div class="cw-panel">
+          <div class="cw-label">第 2 步 · 添加类</div>
+          <div class="palette">
+            <span class="first">Class</span><span>Interface</span><span>Association</span><span>Note</span>
+          </div>
+          <p class="cw-find ok">做得好：第一步就是建 class，菜单把它排在第一位——与目标吻合。好的地方也要记录。</p>
+        </div>
+      </div>
+    </figure>
+    <p class="sub">不是每个界面都有问题；把每一步做了什么、想了什么写下来，结论才可查证。</p>
+  </section>
+
+  <div class="part"><span class="tag">Part B</span><h2>Predictive Models：预测模型</h2></div>
+
+  <section class="mod">
+    <h3>GOMS：从目标到操作</h3>
+    <p>GOMS 用四个要素描述任务：目标（Goal）经由<b>选择规则</b>确定方法（Method），方法再分解成物理或认知层面的操作符（Operator）。</p>
+    <figure class="fig" data-visual-id="goms-components" data-visual-title="GOMS 四要素结构" data-visual-type="结构示意图" data-visual-relation="目标经由选择规则确定方法，方法分解为物理或认知层面的操作符序列" data-visual-source="G呢是我们要完成的这个目标……用这个select它去决定在什么情况底下我用哪种方式……这个method它要把它分解成……一个一个的操作">
+      <div class="goms">
+        <div class="gnode"><b>G · Goal</b><p>要完成的事：比如"联系一个人"</p></div>
+        <div class="glink"></div>
+        <div class="gnode gsel"><b>S · Selection</b><p>选择规则决定当下用哪种方式</p></div>
+        <div class="glink"></div>
+        <div class="gmethods">
+          <div class="gnode"><b>Method A</b><p>写信</p></div>
+          <div class="gnode"><b>Method B</b><p>打电话</p></div>
+        </div>
+        <div class="glink"></div>
+        <div class="gnode gops"><b>O · Operators</b><p class="ops"><span class="op">按一次键</span> <span class="op">移动指针</span> <span class="op">想一想</span> …</p><p>分解到物理 / 认知层面的基本操作</p></div>
+      </div>
+    </figure>
+  </section>
+
+  <section class="mod">
+    <h3>KLM：把时间算出来</h3>
+    <p>KLM（击键层面模型）是 GOMS 最经典的模型：把任务拆成操作符，各操作符时间相加，就是<b>预测的完成时间</b>——一个定量模型。它假设熟练用户、无操作失误。KLM 主要面向键盘操作；手机触屏有对应变体（finger 层面的模型），思路相同。</p>
+    <figure class="fig" data-visual-id="klm-operator-table" data-visual-title="KLM 操作符与时间" data-visual-type="操作符表" data-visual-relation="六类操作符各有含义与典型时长，任务时间为各操作符时间之和；P 的时间由菲茨定律估算" data-visual-source="K呢是按一下那个键盘上的键……P……指向对象的时间……H就是把这个就位这个时间……M……想一下我下一步到底要干什么……RT……和你的算法呀系统的反应速度相关">
+      <div class="tscroll">
+        <table class="ktable">
+          <thead><tr><th>操作符</th><th>含义</th><th>时间口径</th></tr></thead>
+          <tbody>
+            <tr><td><span class="op">K</span></td><td>按一次键盘键或屏幕按钮</td><td>随熟练程度而异：熟练打字员约 55 键/分钟；不熟练者明显更慢；Shift、Ctrl 等键更短</td></tr>
+            <tr><td><span class="op">P</span></td><td>把指针移到目标对象上</td><td>由菲茨定律计算</td></tr>
+            <tr><td><span class="op">B</span></td><td>按一下鼠标按键</td><td>—</td></tr>
+            <tr><td><span class="op">H</span></td><td>手在键盘、鼠标之间移动就位</td><td>—</td></tr>
+            <tr><td><span class="op m">M</span></td><td>心理准备：想一下下一步做什么</td><td>同一认知单元内的多余 M 可删减</td></tr>
+            <tr><td><span class="op">R(T)</span></td><td>等待系统响应</td><td>取决于算法与系统反应速度，按 T 计</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figcaption>任务时间 = 各操作符时间之和。</figcaption>
+    </figure>
+  </section>
+
+  <section class="mod">
+    <h3>案例：录一个保密号要多久</h3>
+    <p>旧版成绩登录界面：输入 <b>6 位保密号</b>，正确则逐份录入成绩——每输一个分数要按回车或 Tab 才能输下一个，30 份录完按保存、换下一袋；保密号错误会弹窗要求重输。用 KLM 一步步算"输入一次保密号"的时间：</p>
+    <figure class="fig" data-visual-id="klm-score-entry-demo" data-visual-title="成绩录入 KLM 计时" data-visual-type="交互原型" data-visual-relation="把录入流程分解为操作符，按规则 0 加 M、按删减规则去 M 后求和，预测输一次 6 位保密号约 7.55 秒，判定需重新设计" data-visual-source="先把手移到鼠标上……指到这个保密号来……把mental的时间加进去……串起来就得到了7.55秒……就需要去重新设计">
+      <div class="stepper">
+        <div id="klmStages">
+          <div class="stage">
+            <div class="stage-title">① 列出物理操作串</div>
+            <div class="oprow">
+              <span class="op big">H<small>手就位</small></span><span class="op big">P<small>指向保密号框</small></span><span class="op big">K<small>点击</small></span><span class="op big">K<small>×6 键入号码</small></span>
+            </div>
+            <p class="sub">后续的录分、保存步骤同法分解。</p>
+          </div>
+          <div class="stage">
+            <div class="stage-title">② 规则 0：先把 M 全插上</div>
+            <div class="oprow">
+              <span class="op big">H<small>手就位</small></span><span class="op big m">M<small>想</small></span><span class="op big">P<small>指向</small></span>
+              <span class="opgroup"><span class="op big m">M</span><span class="op big">K</span><i>×7</i></span>
+            </div>
+            <p class="sub">每个 K 前、选命令的 P 前都先加一个"想一下"。</p>
+          </div>
+          <div class="stage">
+            <div class="stage-title">③ 按删减规则去掉多余的 M</div>
+            <div class="del-demo">
+              <div><span class="op">P</span><span class="op m del">M</span><span class="op">K</span><span class="op" style="border:none;background:none">→</span><span class="op">P</span><span class="op">K</span><em>指针移过去就是为了点：M 删</em></div>
+              <div><span class="op m">M</span><span class="op">K</span><span class="op m del">M</span><span class="op">K</span><span class="op m del">M</span><span class="op">K</span><span class="op m del">M</span><span class="op">K</span><span class="op m del">M</span><span class="op">K</span><span class="op m del">M</span><span class="op">K</span><span class="op" style="border:none;background:none">→</span><span class="op m">M</span><span class="op">K</span><span class="op">K</span><span class="op">K</span><span class="op">K</span><span class="op">K</span><span class="op">K</span><em>6 位号＝一个认知单元：只留第一个 M</em></div>
+            </div>
+            <p class="sub">另有规则：认知单元收尾的多余分隔键、命令终结符前的 M 也删。</p>
+          </div>
+          <div class="stage">
+            <div class="stage-title">④ 得到删减后的操作串（示意）</div>
+            <div class="oprow">
+              <span class="op big">H<small>手就位</small></span><span class="op big m">M<small>想</small></span><span class="op big">P<small>指向</small></span><span class="op big">K<small>点击</small></span><span class="op big m">M<small>想</small></span><span class="opgroup"><span class="op big">K</span><i>×6</i></span>
+            </div>
+          </div>
+          <div class="stage">
+            <div class="stage-title">⑤ 各操作符时间求和</div>
+            <div class="bigtime"><b>≈ 7.55 秒</b><span>仅输入一次 6 位保密号的预测时间</span></div>
+          </div>
+        </div>
+        <div class="step-ctl">
+          <button class="sbtn" id="klmPrev" type="button">上一步</button>
+          <button class="sbtn pri" id="klmNext" type="button">下一步</button>
+          <div class="step-dots" id="klmDots"></div>
+          <span class="step-num" id="klmStepNum"></span>
+        </div>
+      </div>
+    </figure>
+    <p><b class="bad">结论：仅输一个保密号就要约 7.55 秒——太长，该环节需要重新设计。</b>改版后再用 KLM 复算，时间明显缩短；还可以用用户测试对比"实际用时 vs 预测时间"，验证效率确实提升。</p>
+    <p class="sub">同一方法也可用来比较多种备选设计：把每种方式的操作串写出来、算出时间，特别长的方案可以直接淘汰——不必把每种设计都做出来再测。开头那个按钮案例，正是用这套估算说服了"不加按钮"。</p>
+  </section>
+
+  <section class="mod">
+    <h3>菲茨定律：大小 × 距离</h3>
+    <p>菲茨定律（1954 年）给出<b>点击时间与目标大小、距离的函数关系</b>：距离越远、目标越小，点到它花的时间越长。直觉类比：汽车的刹车踏板做得比油门大——紧急情况必须一脚踩到，安全相关的目标要更大、更好命中。移动端按钮的大小同样有依据可算，不是随意定的。KLM 里的 P（指向时间）就是用它算出来的。</p>
+    <figure class="fig" data-visual-id="fitts-law-intro" data-visual-title="菲茨定律：大小、距离与指向时间" data-visual-type="概念示意图" data-visual-relation="指向时间随目标变小、变远而增加；刹车踏板比油门大是典型应用" data-visual-source="点击这个设备的时间和这个设备它的大小以及……设备的距离……刹车做的大些……你要能踩到">
+      <svg viewBox="0 0 640 218" role="img" aria-label="菲茨定律示意：从起点到目标的距离 D 与目标大小 S 决定点击时间" style="width:100%;height:auto;display:block">
+        <circle cx="80" cy="140" r="9" fill="var(--text)"></circle>
+        <text x="80" y="176" text-anchor="middle" font-size="12.5" fill="var(--muted)">起点</text>
+        <line x1="97" y1="140" x2="432" y2="140" stroke="var(--muted)" stroke-width="1.6" stroke-dasharray="6 5"></line>
+        <path d="M432,134 L446,140 L432,146 Z" fill="var(--muted)"></path>
+        <text x="268" y="122" text-anchor="middle" font-size="13.5" fill="var(--muted)">D · 距离</text>
+        <rect x="452" y="98" width="118" height="84" rx="10" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="2"></rect>
+        <line x1="472" y1="106" x2="472" y2="174" stroke="var(--accent)" stroke-width="2"></line>
+        <line x1="466" y1="106" x2="478" y2="106" stroke="var(--accent)" stroke-width="2"></line>
+        <line x1="466" y1="174" x2="478" y2="174" stroke="var(--accent)" stroke-width="2"></line>
+        <text x="484" y="146" font-size="14" font-weight="700" fill="var(--accent)">S</text>
+        <text x="511" y="204" text-anchor="middle" font-size="12.5" fill="var(--muted)">目标（大小 S）</text>
+      </svg>
+      <div class="takeaways">
+        <span class="tk w">距离越远 → 时间越长</span>
+        <span class="tk g">目标越大 → 时间越短</span>
+      </div>
+      <div class="formula">T = a + b · log₂ ( D / S + 1 )<small>a、b 为经验常数，由实验测得</small></div>
+    </figure>
+  </section>
+
+  <section class="mod">
+    <h3>实例：图标、菜单与右键</h3>
+    <figure class="fig" data-visual-id="fitts-interface-examples" data-visual-title="菲茨定律的界面实例对比" data-visual-type="对比示意图" data-visual-relation="图标加文字面积更大且含义清楚；苹果菜单贴住屏幕上边缘等效面积极大，点击快于 Windows 悬浮菜单；右键菜单距离为零但可见性差" data-visual-source="面积比较大，我就比较容易点中……它不可能超出它这一块小红字的范围……右键一按，马上它就出来了……如果他不熟他就不知道">
+      <div class="fit-pair" data-grid="">
+        <div class="fit-opt">
+          <div class="fit-mock"><div class="toolbtn solo"><span class="ico"></span></div></div>
+          <p class="fit-cap"><span class="bad">仅图标：</span>面积小、含义要猜——要点准更费时</p>
+        </div>
+        <div class="fit-opt">
+          <div class="fit-mock"><div class="toolbtn"><span class="ico"></span><em>打开文件</em></div></div>
+          <p class="fit-cap"><span class="good">图标＋文字：</span>面积更大、含义直观——更容易点中，新建/打开也能分清</p>
+        </div>
+      </div>
+      <div class="fit-pair" style="margin-top:12px" data-grid="">
+        <div class="fit-opt">
+          <div class="screenmock">
+            <div class="gapzone">向上甩出 → 落空</div>
+            <div class="floatmenu"><span>File</span><span>Edit</span><span>View</span><span>Data</span></div>
+            <div class="mbody"><span></span><span></span><span></span></div>
+          </div>
+          <p class="fit-cap"><span class="bad">Windows 悬浮菜单：</span>离屏幕顶有空隙，菜单条只有一小条，必须精确移入</p>
+        </div>
+        <div class="fit-opt">
+          <div class="screenmock">
+            <div class="edgemenu"><span>Apple</span><span>File</span><span>Edit</span><span class="inf">贴边 · 面积≈∞</span></div>
+            <div class="mbody"><span></span><span></span><span></span></div>
+          </div>
+          <p class="fit-cap"><span class="good">贴住屏幕上边缘的菜单：</span>鼠标快速甩上去不会越界，等效面积近似无穷大——同样距离下点击更快</p>
+        </div>
+      </div>
+    </figure>
+    <div class="rc-note">
+      <b>右键菜单的两面：</b><span class="good">菲茨角度极佳</span>——菜单出现在光标处，距离 ≈ 0，一按即出（对比：移到顶部菜单再找"打印"的路径长得多）；<span class="bad">但可见性差</span>——功能平时看不到，不按右键就不知道有，不熟的用户用不上。同一个设计，在不同准则下可能一好一差。
+    </div>
+  </section>
+
+  <section class="mod">
+    <h3>练习：图标栏提速</h3>
+    <p><b>题目：</b>画板工具栏两行共 16 个图标，每个 15×15；不能改图标大小，也不能把图标组从屏幕最左边缘移走。怎么让点击更快？</p>
+    <p class="sub">大小和起点距离都动不了——能动的只剩"有效面积"：让屏幕边缘替图标把面积续上。切换看看：</p>
+    <figure class="fig" data-visual-id="fitts-icon-exercise" data-visual-title="工具栏图标点击提速练习" data-visual-type="交互原型" data-visual-relation="图标大小固定、不能移离最左边缘，把图标贴住屏幕边缘使水平方向有效面积近似无穷大，点击更快" data-visual-source="16 icons each with dimensions of 15 BY 15……不能改变大小……不能把它从这个最左边移走……它的面积这边都无穷的扩大了">
+      <div class="paint">
+        <div class="paint-bar"><i></i><i></i><span>画板</span></div>
+        <div class="paint-body">
+          <div class="zone" id="zoneEff"></div>
+          <div class="zone" id="zoneDead"></div>
+          <div class="paint-icons float" id="paintIcons" data-grid="">
+            <div class="picon"></div><div class="picon"></div><div class="picon"></div><div class="picon"></div><div class="picon"></div><div class="picon"></div><div class="picon"></div><div class="picon"></div>
+            <div class="picon"></div><div class="picon"></div><div class="picon"></div><div class="picon"></div><div class="picon"></div><div class="picon"></div><div class="picon"></div><div class="picon"></div>
+          </div>
+          <div class="paint-lines"><span></span><span></span><span></span></div>
+        </div>
+      </div>
+      <div class="seg" id="fitSeg">
+        <button type="button" data-mode="float" class="on">悬浮（现状）</button>
+        <button type="button" data-mode="edge">贴住左边缘</button>
+      </div>
+      <p id="paintNote">现状：图标组离左边缘还有一段空隙。鼠标向左甩出屏幕就落空——每个图标只有 15×15 的一小块有效区域，必须精确瞄准。</p>
+    </figure>
+    <p><b>做法：把图标组贴住屏幕最左边缘。</b>鼠标向左甩出屏幕也不会越界，水平方向的有效面积近似无穷大——大小没变、图标组也没离开最左边缘，符合全部限制。</p>
+  </section>
+
+  <section class="mod">
+    <h3>延伸：机器学习预测用时</h3>
+    <p>经典模型之外，现在也可以训练模型来预测"这个网页设计下，用户完成任务要多久"。一个网页效率预测系统的做法：</p>
+    <div class="feat" data-grid="">
+      <div><b>网页特征</b>操作次数、站点结构、对象数与页数，以及背景色、前景色、饱和度等视觉效果</div>
+      <div><b>用户特征</b>年龄、性别、对网页内容的熟悉程度、上网时长</div>
+    </div>
+    <p>用这些数据训练后即可预测任务用时——例如预测出 <b>22.43 秒</b>；该模型准确率不到 90%，仍有优化空间。用法同样是"先模型、后测试"：预测明显过长，说明界面多半有问题，再有针对性地做用户测试。</p>
+  </section>
+
+  <div class="part"><span class="tag">Part C</span><h2>延伸与总结</h2></div>
+
+  <section class="mod">
+    <h3>论文延伸：专家 vs 众包</h3>
+    <p>一篇论文讨论了成本问题：请 5 位专家评审费用高；可否改请约 <b>100 位有设计理论经验、但并非专家的新手</b>，用众包方式评审——费用更低。论文值得读的地方：完整的评审流程、实验设计，以及对结果的分析。</p>
+    <figure class="fig" data-visual-id="crowd-experiment-design" data-visual-title="众包评价实验变量设计" data-visual-type="实验变量图" data-visual-relation="以评审平台（专家 vs 众包新手）为自变量，比较找到的问题、费用、时间三个因变量" data-visual-source="中变量就是进行测试的平台……一个是找到的问题，一个它的费用，一个它这个时间">
+      <div class="expd">
+        <div class="xbox"><b>自变量 · 评审平台</b><p>5 位专家 vs 约 100 位众包新手</p></div>
+        <div class="xarrow">→</div>
+        <div class="yboxes">
+          <div class="ybox">找到的问题</div>
+          <div class="ybox">费用</div>
+          <div class="ybox">时间</div>
+        </div>
+      </div>
+      <figcaption>因变量 Y = F(X)；评价对象为三种网站。HA0 与 HA1 成对、一正一反：假设两类评审在上述三方面均不同。</figcaption>
+    </figure>
+    <p>拿到大量评审报告后，按下面的流程处理，才能得到真正的问题清单：</p>
+    <figure class="fig" data-visual-id="report-analysis-flow" data-visual-title="评价报告分析流程" data-visual-type="流程示意图" data-visual-relation="报告先编码并拆成原子问题，剔除伪问题后抽象归并去重，生成可用性检查报告" data-visual-source="先编码……拆开变成原子问题……false positive problems也要排除掉……相似问题抽象……生成可用性检查报告">
+      <div class="flow">
+        <div class="fstep"><span class="fn">1</span><b>编码</b><p>给报告中的问题统一编号，便于处理</p></div>
+        <div class="fstep"><span class="fn">2</span><b>拆成原子问题</b><p>整段文字可能混着多个问题，逐一拆开</p></div>
+        <div class="fstep"><span class="fn">3</span><b>剔除伪问题</b><p>false positive：解决了也无助可用性</p></div>
+        <div class="fstep"><span class="fn">4</span><b>抽象归并</b><p>相似问题向上抽象、合并同类</p></div>
+        <div class="fstep"><span class="fn">5</span><b>去重</b><p>删掉重复项</p></div>
+        <div class="fstep out"><span class="fn">✓</span><b>可用性检查报告</b><p>真正存在的问题清单</p></div>
+      </div>
+    </figure>
+  </section>
+
+  <section class="mod">
+    <h3>方法选用与落地要求</h3>
+    <div class="pick-row" data-grid=""><span class="when">找不到合适用户 / 用户测试太贵</span><span class="what">专家作评价主体（Inspection 类）</span></div>
+    <div class="pick-row" data-grid=""><span class="when">全面"撒网"，找各类问题</span><span class="what">启发式评价（通常 5 位专家）</span></div>
+    <div class="pick-row" data-grid=""><span class="when">新手第一次用、考察易学性</span><span class="what">认知走查（每个界面答四问）</span></div>
+    <div class="pick-row" data-grid=""><span class="when">预测熟练、无差错操作的完成时间</span><span class="what">GOMS / KLM（移动端用触屏变体）</span></div>
+    <div class="pick-row" data-grid=""><span class="when">评估指向、点击快慢，定控件大小与位置</span><span class="what">菲茨定律</span></div>
+    <div class="pick-row" data-grid=""><span class="when">想要更贴合自身场景的预测</span><span class="what">按需检索其他模型，或尝试机器学习预测</span></div>
+    <ul class="blist">
+      <li>做评价时同学之间互当专家，把十条准则逐条过一遍、留下记录；</li>
+      <li>认知走查要写清每一步"所做＋所想"与发现，让结果可查证，不能只写一句"我用了认知走查"；</li>
+      <li>用户测试同样要描述清楚测试任务、过程与指标；</li>
+      <li>课后读"专家 vs 众包"论文，学习其评价过程、实验设计与报告分析流程。</li>
+    </ul>
+  </section>
+
+  <div class="insight">
+    <div class="ilabel">贯穿全讲的一条主线</div>
+    <p>专家评价和预测模型的价值在<b>早</b>与<b>省</b>：在用户测试之前，用启发式撒网排雷、用走查保易学性、用模型算时间，先把明显不可行的设计排除掉；但真实用户的使用问题、专家的知识局限与偏见，仍要靠用户测试兜底——1995 年那个案例里，尼尔森在 GOMS 估算之外也做了十多次用户测试。两类方法配合使用，而不是二选一。</p>
+  </div>
+
+</div>
+
+<script>
+(function(){
+  /* UML dropdown */
+  var db=document.getElementById('umlDb'),menu=document.getElementById('umlMenu');
+  if(db&&menu){
+    db.addEventListener('click',function(e){e.stopPropagation();menu.classList.toggle('open');});
+    document.addEventListener('click',function(){menu.classList.remove('open');});
+  }
+  /* checklist demo */
+  var ckSel=document.getElementById('ckHeur'),ckPos=document.getElementById('ckPos'),
+      ckDesc=document.getElementById('ckDesc'),ckRec=document.getElementById('ckRec'),
+      ckList=document.getElementById('ckList'),ckAdd=document.getElementById('ckAdd');
+  if(ckAdd&&ckList){
+    ckAdd.addEventListener('click',function(){
+      var li=document.createElement('li');
+      var b=document.createElement('b');b.textContent=ckSel.value;
+      var s=document.createElement('span');s.textContent=(ckPos.value.trim()||'位置待填')+' · '+(ckDesc.value.trim()||'问题描述待填');
+      var em=document.createElement('em');em.textContent='建议：'+(ckRec.value.trim()||'待填');
+      li.appendChild(b);li.appendChild(s);li.appendChild(em);
+      ckList.appendChild(li);
+      ckPos.value='';ckDesc.value='';ckRec.value='';
+    });
+  }
+  /* KLM stepper */
+  var stages=[].slice.call(document.querySelectorAll('#klmStages .stage'));
+  var dotsWrap=document.getElementById('klmDots'),prev=document.getElementById('klmPrev'),
+      next=document.getElementById('klmNext'),num=document.getElementById('klmStepNum');
+  if(stages.length&&dotsWrap&&prev&&next&&num){
+    var cur=0;
+    stages.forEach(function(){var d=document.createElement('span');d.className='dot';dotsWrap.appendChild(d);});
+    function show(i){
+      cur=Math.max(0,Math.min(stages.length-1,i));
+      stages.forEach(function(s,k){s.classList.toggle('on',k===cur);});
+      [].forEach.call(dotsWrap.children,function(d,k){d.classList.toggle('on',k<=cur);});
+      prev.disabled=(cur===0);next.disabled=(cur===stages.length-1);
+      num.textContent=(cur+1)+' / '+stages.length;
+    }
+    prev.addEventListener('click',function(){show(cur-1);});
+    next.addEventListener('click',function(){show(cur+1);});
+    show(0);
+  }
+  /* paint exercise toggle */
+  var segBtns=[].slice.call(document.querySelectorAll('#fitSeg button'));
+  var tb=document.getElementById('paintIcons'),ze=document.getElementById('zoneEff'),
+      zd=document.getElementById('zoneDead'),pn=document.getElementById('paintNote');
+  if(segBtns.length&&tb&&ze&&zd&&pn){
+    var notes={
+      float:'现状：图标组离左边缘还有一段空隙。鼠标向左甩出屏幕就落空——每个图标只有 15×15 的一小块有效区域，必须精确瞄准。',
+      edge:'改进：图标组贴住屏幕最左边缘。鼠标向左甩出屏幕也不会越界——水平方向的有效面积近似无穷大，点击明显变快。'
+    };
+    segBtns.forEach(function(b){
+      b.addEventListener('click',function(){
+        segBtns.forEach(function(x){x.classList.toggle('on',x===b);});
+        var m=b.getAttribute('data-mode');
+        tb.classList.toggle('float',m==='float');
+        tb.classList.toggle('edge',m==='edge');
+        ze.classList.toggle('edge',m==='edge');
+        zd.style.display=(m==='float')?'block':'none';
+        pn.textContent=notes[m];
+      });
+    });
+  }
+})();
+</script>
+
+<template id="share-cover"><svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#f5f7f9"></rect>
+  <rect x="86" y="112" width="286" height="248" rx="20" fill="#ffffff" stroke="#dde3ea" stroke-width="4"></rect>
+  <path d="M86 132 a20 20 0 0 1 20 -20 h246 a20 20 0 0 1 20 20 v26 h-286 z" fill="#e2eff4"></path>
+  <circle cx="112" cy="135" r="8" fill="#0e7490"></circle>
+  <circle cx="136" cy="135" r="8" fill="#8fbfcd"></circle>
+  <circle cx="160" cy="135" r="8" fill="#dde3ea"></circle>
+  <rect x="112" y="188" width="210" height="13" rx="6.5" fill="#dde3ea"></rect>
+  <rect x="112" y="219" width="156" height="13" rx="6.5" fill="#dde3ea"></rect>
+  <rect x="112" y="250" width="188" height="13" rx="6.5" fill="#dde3ea"></rect>
+  <rect x="112" y="281" width="128" height="13" rx="6.5" fill="#dde3ea"></rect>
+  <rect x="112" y="312" width="172" height="13" rx="6.5" fill="#dde3ea"></rect>
+  <circle cx="298" cy="262" r="88" fill="#ffffff" fill-opacity="0.88" stroke="#0e7490" stroke-width="15"></circle>
+  <line x1="362" y1="328" x2="416" y2="384" stroke="#0e7490" stroke-width="24" stroke-linecap="round"></line>
+  <rect x="232" y="244" width="132" height="17" rx="8.5" fill="#0e7490"></rect>
+  <rect x="232" y="274" width="92" height="11" rx="5.5" fill="#8fbfcd"></rect>
+</svg></template>
+
+
+</body></html>

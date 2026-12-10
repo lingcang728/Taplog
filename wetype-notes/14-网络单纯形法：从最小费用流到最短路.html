@@ -1,0 +1,695 @@
+<!DOCTYPE html><html lang="zh-CN" data-recap-state="ok"><head><script>(function () {
+  var RESIZE = 'voice-recorder:resize';
+  var MEASURE = 'voice-recorder:measure';
+  var SCROLL = 'voice-recorder:scroll';
+  var STATE_ATTRIBUTE = 'data-recap-state';
+  var DEFAULT_STATE = 'ok';
+  var MEASURE_FALLBACK_DELAY = 120;
+  var pending = false;
+  var pendingTimer = null;
+  var lastHeight = 0;
+  var lastBackgroundColor;
+  var raf = window.requestAnimationFrame
+    || window.webkitRequestAnimationFrame
+    || function (callback) { return setTimeout(callback, 16); };
+
+  function readState() {
+    try {
+      return document.documentElement.getAttribute(STATE_ATTRIBUTE) || DEFAULT_STATE;
+    } catch (error) {
+      return DEFAULT_STATE;
+    }
+  }
+
+  function isBlankColor(color) {
+    return !color || color === 'transparent' || /^rgba\([^)]*,\s*0\s*\)$/.test(color);
+  }
+
+  function readBackgroundColor() {
+    try {
+      var elements = [document.body, document.documentElement];
+      for (var i = 0; i < elements.length; i += 1) {
+        if (!elements[i]) continue;
+        var color = getComputedStyle(elements[i]).backgroundColor;
+        if (isBlankColor(color)) continue;
+        // 半透明色无法直接作为外层底色，交给现有主题默认色兜底。
+        if (/^rgba\(/.test(color) && !/,\s*1\s*\)$/.test(color)) return '';
+        return color;
+      }
+    } catch (error) {
+      // 取色失败不影响高度同步。
+    }
+    return '';
+  }
+
+  function measure() {
+    pending = false;
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+    var body = document.body;
+    if (!body) return;
+    var style = getComputedStyle(body);
+    var height = Math.ceil(Math.max(body.scrollHeight, body.offsetHeight)
+      + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0));
+    var backgroundColor = readBackgroundColor();
+    if (height <= 0 || (height === lastHeight && backgroundColor === lastBackgroundColor)) return;
+    lastHeight = height;
+    lastBackgroundColor = backgroundColor;
+    window.parent.postMessage({
+      type: RESIZE,
+      height: height,
+      backgroundColor: backgroundColor,
+      state: readState(),
+    }, '*');
+  }
+
+  function reportHeight() {
+    if (pending) return;
+    pending = true;
+    // rAF 在后台标签或被节流时可能长期不触发，用定时器兜底解锁，避免闩锁永久卡住。
+    pendingTimer = setTimeout(measure, MEASURE_FALLBACK_DELAY);
+    raf(measure);
+  }
+
+  window.addEventListener('message', function (event) {
+    if (event.source !== window.parent || !event.data || event.data.type !== MEASURE) return;
+    lastHeight = 0;
+    reportHeight();
+  });
+
+  function scrollToAnchor(hash) {
+    if (window.parent === window || !hash || hash.charAt(0) !== '#') return;
+    // 保留原生导航，直接读取浏览器选中的目标；ID 编码、旧式 name 和 :target 语义均由浏览器处理。
+    var target = document.querySelector(':target');
+    if (!target) {
+      var name = hash.slice(1);
+      try { name = decodeURIComponent(name); } catch (error) { /* 保留非标准编码的 ID。 */ }
+      if (name && name.toLowerCase() !== 'top') return;
+    }
+    if (target && !target.getClientRects().length) return;
+    // :target 或正文 hashchange 处理可能展开内容，先同步高度，避免父页按旧高度截断坐标。
+    measure();
+    // 使用正文文档坐标：原生导航可能先滚动旧尺寸的 iframe，全文扩高后内部滚动会归零。
+    var top = target ? target.getBoundingClientRect().top + (window.pageYOffset || 0) : 0;
+    if (target) top -= parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+    if (!isFinite(top)) return;
+    window.parent.postMessage({ type: SCROLL, top: Math.max(0, top) }, '*');
+  }
+
+  if (document.addEventListener) {
+    document.addEventListener('click', function (event) {
+      if (event.defaultPrevented || event.button !== 0
+        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var link = event.target;
+      while (link && (!link.tagName || link.tagName.toLowerCase() !== 'a')) link = link.parentNode;
+      if (!link || window.parent === window) return;
+      var previousURL = window.location.href;
+      // 捕获阶段只观察。等正文的 document/window 委托及默认动作完成后再检查是否被取消。
+      setTimeout(function () {
+        if (event.defaultPrevented || window.location.href !== previousURL || link.hasAttribute('download')) return;
+        var base = document.querySelector('base[target]');
+        var target = link.getAttribute('target') || (base && base.getAttribute('target'));
+        if (target && target.toLowerCase() !== '_self') return;
+        var href = link.href;
+        if (typeof href !== 'string' || href !== previousURL) return;
+        var separator = href.indexOf('#');
+        // 只补同一 URL 的重复点击；新的 fragment 由原生导航和 hashchange 处理。
+        if (separator >= 0) scrollToAnchor(href.slice(separator));
+      }, 0);
+    }, true);
+  }
+  window.addEventListener('hashchange', function () {
+    var href = window.location.href;
+    setTimeout(function () {
+      if (window.location.href !== href) return;
+      var separator = href.indexOf('#');
+      // location.hash 无法区分没有 fragment 和空 #；前者保留浏览器的历史位置恢复。
+      if (separator >= 0) scrollToAnchor(href.slice(separator));
+    }, 0);
+  });
+
+  function watchImages() {
+    var images = document.images || [];
+    for (var i = 0; i < images.length; i += 1) {
+      if (images[i].complete || !images[i].addEventListener) continue;
+      images[i].addEventListener('load', reportHeight);
+      images[i].addEventListener('error', reportHeight);
+    }
+  }
+
+  function observe() {
+    if (window.ResizeObserver) {
+      var sizeObserver = new ResizeObserver(reportHeight);
+      sizeObserver.observe(document.documentElement);
+      if (document.body) sizeObserver.observe(document.body);
+    }
+    if (window.MutationObserver) {
+      // 子树变化也要观察：未标注宽高的图片和异步样式都会改变正文高度。
+      new MutationObserver(reportHeight).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme'],
+        childList: true,
+        subtree: true,
+      });
+    }
+    if (window.matchMedia) {
+      var theme = window.matchMedia('(prefers-color-scheme: dark)');
+      if (theme.addEventListener) theme.addEventListener('change', reportHeight);
+      else if (theme.addListener) theme.addListener(reportHeight);
+    }
+    watchImages();
+    reportHeight();
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+      document.fonts.ready.then(reportHeight);
+    }
+  }
+
+  if (document.readyState === 'loading' && document.addEventListener) {
+    document.addEventListener('DOMContentLoaded', observe);
+  } else {
+    observe();
+  }
+  window.addEventListener('load', reportHeight);
+  window.addEventListener('resize', reportHeight);
+})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="content-status" content="substantive">
+<title>网络单纯形法：从最小费用流到最短路</title>
+<meta name="artifact-kind" content="doc">
+<style>
+:root{
+  --page-bg:#f3f5f9; --card-bg:#ffffff; --fig-bg:#f8fafc;
+  --text:#1f2937; --muted:#64748b; --accent:#2563eb; --accent-soft:#e8effd;
+  --border:#e2e8f0; --good:#15803d; --good-soft:#e7f6ec;
+  --bad:#dc2626; --bad-soft:#fdecec; --amber:#b45309; --amber-soft:#fdf3e3;
+  --radius:12px;
+  --font:-apple-system,"PingFang SC","Segoe UI","Noto Sans SC","Microsoft YaHei",sans-serif;
+  color-scheme:light dark;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --page-bg:#0e1420; --card-bg:#151d2e; --fig-bg:#101828;
+    --text:#e2e8f0; --muted:#8fa0b8; --accent:#7aa2f7; --accent-soft:#1c2946;
+    --border:#28324a; --good:#4ade80; --good-soft:#15301f;
+    --bad:#f87171; --bad-soft:#3a1a1c; --amber:#fbbf24; --amber-soft:#332712;
+  }
+}
+html,body{background-color:var(--page-bg);color:var(--text);font-family:var(--font);margin:0;}
+.layout{max-width:860px;margin:0 auto;padding:28px 16px 72px;}
+.hero{padding:8px 4px 4px;}
+.kicker{font-size:12px;font-weight:700;letter-spacing:.14em;color:var(--accent);margin:0 0 8px;}
+h1{font-size:clamp(25px,5vw,35px);line-height:1.3;margin:0 0 10px;}
+.lede{font-size:15px;line-height:1.8;color:var(--muted);margin:0;max-width:42em;}
+.part{margin-top:46px;}
+.part-tag{font-size:12px;font-weight:700;letter-spacing:.14em;color:var(--accent);margin:0 0 4px;}
+.part-title{font-size:21px;margin:0 0 4px;line-height:1.4;}
+.module{background:var(--card-bg);border:1px solid var(--border);border-radius:var(--radius);padding:20px 18px;margin-top:18px;}
+.module h3{font-size:17px;margin:0 0 10px;padding-left:11px;border-left:3px solid var(--accent);line-height:1.4;}
+.module p{font-size:14.5px;line-height:1.8;margin:0 0 8px;}
+.module p:last-child{margin-bottom:0;}
+.hl{color:var(--accent);font-weight:600;}
+.figrow{display:flex;gap:14px;flex-wrap:wrap;margin-top:6px;}
+.figrow figure{flex:1 1 250px;}
+figure{margin:14px 0 0;background:var(--fig-bg);border:1px solid var(--border);border-radius:10px;padding:12px 12px 10px;min-width:0;}
+figcaption{font-size:12.5px;color:var(--muted);margin-top:8px;line-height:1.65;}
+.figscroll{overflow-x:auto;-webkit-overflow-scrolling:touch;}
+svg{display:block;width:100%;height:auto;}
+.edge-tree{stroke:var(--accent);stroke-width:3;stroke-linecap:round;fill:none;}
+.edge-non{stroke-width:2.5;stroke-dasharray:7 5;fill:none;stroke-linecap:round;}
+.edge-non.low{stroke:var(--muted);}
+.edge-non.up{stroke:var(--amber);}
+.hit{stroke:transparent;stroke-width:22;cursor:pointer;}
+.nlabel{font-size:11px;fill:var(--muted);text-anchor:middle;paint-order:stroke;stroke:var(--fig-bg);stroke-width:4px;font-weight:600;}
+.node-c{fill:var(--card-bg);stroke:var(--accent);stroke-width:2;}
+.node-src{fill:var(--accent);}
+.node-t{font-size:12px;fill:var(--text);text-anchor:middle;dominant-baseline:central;font-weight:600;}
+.node-t.src{fill:#ffffff;}
+.figtext{font-size:11.5px;fill:var(--muted);text-anchor:middle;}
+.figtext.acc{fill:var(--accent);font-weight:700;}
+.figtext.amb{fill:var(--amber);font-weight:700;}
+.figtext.left{text-anchor:start;}
+.mk-a{fill:var(--accent);} .mk-m{fill:var(--muted);} .mk-w{fill:var(--amber);} .mk-g{fill:var(--good);}
+.tbl{width:100%;border-collapse:collapse;font-size:13.5px;}
+.tbl th,.tbl td{padding:8px 10px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top;line-height:1.6;}
+.tbl thead th{color:var(--muted);font-weight:600;font-size:12px;white-space:nowrap;}
+.tbl tbody th{font-weight:600;white-space:nowrap;}
+td.ok{background:var(--good-soft);color:var(--good);}
+td.no{color:var(--muted);}
+.mark{font-weight:700;margin-right:4px;}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin:10px 0 2px;}
+.legend span{display:inline-flex;align-items:center;gap:7px;}
+.lg-tree{width:26px;height:0;border-top:3px solid var(--accent);border-radius:2px;}
+.lg-non{width:26px;height:0;border-top:2.5px dashed var(--muted);}
+.lg-up{width:26px;height:0;border-top:2.5px dashed var(--amber);}
+.panel{margin-top:12px;padding:10px 13px;background:var(--accent-soft);border-radius:8px;font-size:13.5px;line-height:1.75;min-height:3.4em;}
+.chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;}
+.chip{background:var(--fig-bg);border:1px solid var(--border);border-radius:8px;padding:8px 12px;font-size:13px;line-height:1.55;}
+.chip.warn{background:var(--amber-soft);border-color:var(--amber);color:var(--amber);font-weight:600;}
+.chip.good{background:var(--good-soft);border-color:var(--good);color:var(--good);font-weight:600;}
+.ar{color:var(--muted);font-weight:700;}
+.tl{position:relative;margin-top:12px;}
+.tl-item{position:relative;padding:0 0 18px 20px;border-left:2px solid var(--border);}
+.tl-item:last-child{padding-bottom:2px;}
+.tl-item::before{content:"";position:absolute;left:-8px;top:3px;width:12px;height:12px;border-radius:50%;background:var(--accent);border:2px solid var(--card-bg);}
+.tl-item.deg::before{background:var(--amber);}
+.tl-item.fin::before{background:var(--good);}
+.tl-h{font-size:14.5px;font-weight:700;margin-bottom:3px;}
+.tl-item p{font-size:13.5px;color:var(--muted);line-height:1.7;margin:0;}
+.loop{list-style:none;margin:12px 0 0;padding:0;}
+.loop li{display:flex;gap:12px;align-items:flex-start;padding:9px 0;border-bottom:1px dashed var(--border);font-size:14px;line-height:1.65;}
+.loop li:last-child{border-bottom:none;}
+.ln{flex:0 0 24px;height:24px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-size:12.5px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:1px;}
+.loop-exit{font-size:13px;color:var(--good);margin-top:8px;}
+.insight{margin-top:22px;background:var(--accent-soft);border:1px solid var(--border);border-radius:var(--radius);padding:16px 18px;}
+.insight .kicker{margin-bottom:6px;}
+.insight p{font-size:14px;line-height:1.85;margin:0;}
+</style>
+<style id="recording-agent-mobile-safety">
+/* Component-name-agnostic mobile safety net.
+   Structural guarantees are expressed against CSS Grid/Flex behaviour and
+   generic attribute hooks rather than a fixed class vocabulary, so generating
+   models may invent component names freely for any recording type. */
+*, *::before, *::after { box-sizing: border-box; }
+html { width: 100%; min-width: 0; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { width: 100%; min-width: 0; margin: 0; overflow-wrap: break-word; }
+main, header, footer, nav, section, article, aside, figure, div, ul, ol, li, dl, dd, details { min-width: 0; }
+img, picture, video, canvas, svg { display: block; max-width: 100%; height: auto; }
+pre, code, kbd, samp { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, blockquote, figcaption { overflow-wrap: anywhere; }
+input, textarea, select, button { max-width: 100%; font: inherit; }
+/* Any table gets a scroll container by intent or by generic hook. */
+.table-scroll, .table-wrap, .matrix-wrap, [data-table-scroll], [data-scroll-x] {
+  max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+.table-scroll > table, .table-wrap > table, .matrix-wrap > table,
+[data-table-scroll] > table, [data-scroll-x] > table { margin: 0; }
+/* Numbered step rows: keep body copy out of the counter track. */
+.step-item, [data-step-item] { grid-template-columns: 32px minmax(0, 1fr) !important; }
+.step-item::before, [data-step-item]::before { grid-column: 1 !important; grid-row: 1 !important; }
+.step-item > :empty, [data-step-item] > :empty { display: none !important; }
+.step-item > *, [data-step-item] > * { grid-column: 2 !important; min-width: 0 !important; }
+.data-value, .metric-value, [data-value] { max-width: 100%; font-variant-numeric: tabular-nums; }
+/* A single surviving child of ANY grid spans the full row. Applied to every
+   element that declares a grid, so unknown component names are covered too. */
+[class*="grid"] > :only-child,
+[class*="board"] > :only-child,
+[class*="cluster"] > :only-child,
+[class*="row"] > :only-child,
+[class*="split"] > :only-child,
+[class*="cols"] > :only-child,
+[class*="columns"] > :only-child,
+[class*="layout"] > :only-child,
+[class*="panel"] > :only-child,
+[data-grid] > :only-child,
+[data-cols] > :only-child {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+}
+@media (max-width: 600px) {
+  body { font-size: 14.5px !important; line-height: 1.62 !important; }
+  :where(body > main, body > .report-shell, body > .report, body > .container, body > [data-shell]) {
+    width: calc(100% - 40px) !important;
+    max-width: 100% !important;
+    margin-inline: auto !important;
+  }
+  h1 { font-size: 29px !important; line-height: 1.22 !important; letter-spacing: 0 !important; }
+  h2 { font-size: 22px !important; line-height: 1.3 !important; letter-spacing: 0 !important; }
+  h3 { font-size: 16px !important; line-height: 1.42 !important; letter-spacing: 0 !important; }
+  /* Generic collapse: every multi-column grid becomes single column unless it
+     explicitly opts into staying paired (data-keep-columns) or is a table. */
+  [class*="grid"]:not([data-keep-columns]),
+  [class*="board"]:not([data-keep-columns]),
+  [class*="split"]:not([data-keep-columns]),
+  [class*="cols"]:not([data-keep-columns]),
+  [class*="columns"]:not([data-keep-columns]),
+  [class*="layout"]:not([data-keep-columns]),
+  [data-grid]:not([data-keep-columns]) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  /* Compact numeric clusters may stay two-up, but a trailing odd card must
+     span both columns so no empty half-row is left on narrow screens. */
+  [data-keep-columns] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  [data-keep-columns] > :last-child:nth-child(odd) { grid-column: 1 / -1 !important; }
+  [data-span-all], [data-value-kind="formula"], [data-value-kind="range"] { grid-column: 1 / -1 !important; }
+  /* Horizontal flows become vertical. */
+  [class*="flow"], [class*="chain"], [class*="timeline"] { flex-direction: column !important; }
+  [class*="arrow"] { transform: rotate(90deg); min-height: 16px !important; }
+  table { font-size: 12.5px; }
+  th, td { padding: 9px 8px !important; }
+  nav { max-width: 100%; }
+  nav[data-scrollable] { overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+  button, summary, [role="button"] { min-width: 44px; min-height: 44px; }
+  nav a { display: inline-flex; min-width: 44px; min-height: 44px; padding: 6px 10px !important; align-items: center; justify-content: center; font-size: 12.5px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+</style>
+<style id="recording-agent-first-viewport-safety">
+body > :first-child { margin-top: 0 !important; }
+:where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+  [class*="hero"], [class*="cover"], [data-hero]
+):first-child {
+  min-height: auto !important;
+  max-height: none !important;
+  margin-top: 0 !important;
+  padding-top: min(40px, 8vw) !important;
+}
+@media (max-width: 600px) {
+  :where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+    [class*="hero"], [class*="cover"], [data-hero]
+  ):first-child { padding-top: 20px !important; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+
+<header class="hero">
+  <p class="kicker">图优化 · 线性规划专题</p>
+  <h1>网络单纯形法：从最小费用流到最短路</h1>
+  <p class="lede">用一棵生成树表示基本解，沿环送流、逐轮换基，直到没有可改进的弧；最短路问题也可以写成同款最小费用流，复用整套迭代。</p>
+</header>
+
+<section class="part">
+  <p class="part-tag">PART 1</p>
+  <h2 class="part-title">最小费用流与基本解</h2>
+
+  <div class="module">
+    <h3>问题设定：流量界与净流量</h3>
+    <p>每条弧的流量必须停在<span class="hl">下界与上界之间</span>；每个节点满足净流量约束：<span class="hl">流入 − 流出 = 给定净流量</span>。例题中源点净流出 6 单位、汇点净流入 6 单位，后续每次调整都要保住这条约束。</p>
+    <div class="figrow">
+      <figure data-visual-id="flow-bounds" data-visual-title="弧流量上下界与树弧判定" data-visual-type="示意条" data-visual-relation="流量严格处于上下界之间的弧可作为树弧（基本），停在任一界的弧为非基本弧" data-visual-source="design of this link should be between the lower and the upper perception limit; basic if the flow is strictly between">
+        <svg viewBox="0 0 360 112" role="img" aria-label="弧流量界示意">
+          <rect x="54" y="14" width="252" height="18" rx="4" fill="none" stroke="var(--border)" stroke-width="1.5"></rect>
+          <line x1="54" y1="8" x2="54" y2="38" stroke="var(--muted)" stroke-width="2"></line>
+          <line x1="306" y1="8" x2="306" y2="38" stroke="var(--muted)" stroke-width="2"></line>
+          <line x1="180" y1="7" x2="180" y2="39" stroke="var(--accent)" stroke-width="3.5"></line>
+          <text x="54" y="55" class="figtext">下界</text>
+          <text x="180" y="55" class="figtext acc">流量（界内）</text>
+          <text x="306" y="55" class="figtext">上界</text>
+          <rect x="54" y="70" width="252" height="13" rx="4" fill="none" stroke="var(--border)" stroke-width="1.5" stroke-dasharray="5 4"></rect>
+          <line x1="54" y1="64" x2="54" y2="90" stroke="var(--amber)" stroke-width="3.5"></line>
+          <line x1="306" y1="64" x2="306" y2="90" stroke="var(--amber)" stroke-width="3.5"></line>
+          <text x="180" y="105" class="figtext">停在任一界 → 非基本弧</text>
+        </svg>
+        <figcaption>上：流量处于界内，可作树弧；下：流量停在下界或上界的弧为非基本弧。</figcaption>
+      </figure>
+      <figure data-visual-id="net-flow-node" data-visual-title="节点的净流量约束" data-visual-type="示意小图" data-visual-relation="节点流入与流出之差必须等于给定净流量，例题源点为 −6、汇点为 +6" data-visual-source="net flow constraint that the amount of flow coming in the link should be minus the flow going out">
+        <svg viewBox="0 0 250 112" role="img" aria-label="净流量示意">
+          <defs>
+            <marker id="nfm" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" class="mk-m"></path></marker>
+          </defs>
+          <line x1="14" y1="55" x2="96" y2="55" stroke="var(--muted)" stroke-width="2.5" marker-end="url(#nfm)"></line>
+          <text x="50" y="42" class="figtext">流入</text>
+          <circle cx="125" cy="55" r="22" fill="none" stroke="var(--accent)" stroke-width="2"></circle>
+          <line x1="150" y1="55" x2="234" y2="55" stroke="var(--muted)" stroke-width="2.5" marker-end="url(#nfm)"></line>
+          <text x="196" y="42" class="figtext">流出</text>
+          <text x="125" y="103" class="figtext">净流量 b = 流入 − 流出</text>
+        </svg>
+        <figcaption>例题：源点 b = −6，汇点 b = +6。</figcaption>
+      </figure>
+    </div>
+  </div>
+
+  <div class="module">
+    <h3>基本解 = 一棵生成树</h3>
+    <p>基本解中，流量<span class="hl">严格处于上下界之间的弧组成生成树</span>（n−1 条、连接全部节点），其余弧停在某一界上，是非基本弧。节点价格和检验数都沿这棵树计算，枢轴换基也就是换树。</p>
+    <div class="legend">
+      <span><i class="lg-tree"></i>树弧（界内，共 6 条）</span>
+      <span><i class="lg-non"></i>非基本 · 停在下界</span>
+      <span><i class="lg-up"></i>非基本 · 停在上界</span>
+    </div>
+    <figure data-visual-id="basic-tree" data-visual-title="基本解：树弧与非基本弧" data-visual-type="交互网络图" data-visual-relation="n−1 条界内树弧构成生成树即基本解，其余弧停在界上为非基本，点击可查看并切换所在界" data-visual-source="the basic solution is basic if the flow is strictly between the upper and lower limit; sometimes we will need to add some arc">
+      <div class="figscroll">
+        <svg id="treeSvg" viewBox="0 0 660 350" style="min-width:560px" role="img" aria-label="生成树与非基本弧交互示意"></svg>
+      </div>
+      <div id="treePanel" class="panel"></div>
+      <figcaption>示意网络（7 节点、10 条弧，树含 n−1 = 6 条）。点击弧查看状态；虚线弧每点一次，在「停在下界 / 上界」间切换。例题各轮的具体划分见下方时间线。</figcaption>
+    </figure>
+  </div>
+
+  <div class="module">
+    <h3>节点价格与检验数</h3>
+    <p>先把一个<span class="hl">参考节点的价格设为 0</span>——设哪个节点、设多大都不影响结果，例题取起点为 0 只是自然。其余价格沿树弧用 Bellman 方程累加：</p>
+    <figure data-visual-id="bellman-potentials" data-visual-title="Bellman 方程：沿树弧累加节点价格" data-visual-type="链式示意" data-visual-relation="参考节点价格设 0，沿树弧成本累加得下一节点价格：0+4=4，4+8=12，12+7=19" data-visual-source="the node price is the price from N1 plus the cost to go, so zero plus four; we have to set one of these node prices to constant">
+      <div class="figscroll">
+        <svg viewBox="0 0 640 130" style="min-width:520px" role="img" aria-label="节点价格累加链">
+          <defs>
+            <marker id="bma" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" class="mk-a"></path></marker>
+          </defs>
+          <line x1="98" y1="60" x2="218" y2="60" stroke="var(--accent)" stroke-width="2.5" marker-end="url(#bma)"></line>
+          <line x1="278" y1="60" x2="398" y2="60" stroke="var(--accent)" stroke-width="2.5" marker-end="url(#bma)"></line>
+          <line x1="458" y1="60" x2="558" y2="60" stroke="var(--accent)" stroke-width="2.5" marker-end="url(#bma)"></line>
+          <text x="160" y="40" class="figtext">c = 4</text>
+          <text x="340" y="40" class="figtext">c = 8</text>
+          <text x="510" y="40" class="figtext">c = 7</text>
+          <circle cx="70" cy="60" r="24" class="node-c"></circle><text x="70" y="60" class="node-t">N1</text>
+          <circle cx="250" cy="60" r="24" class="node-c"></circle><text x="250" y="60" class="node-t">N3</text>
+          <circle cx="430" cy="60" r="24" class="node-c"></circle><text x="430" y="60" class="node-t">N6</text>
+          <circle cx="590" cy="60" r="24" class="node-c"></circle><text x="590" y="60" class="node-t">N7</text>
+          <text x="70" y="114" class="figtext acc">π = 0</text>
+          <text x="250" y="114" class="figtext acc">π = 4</text>
+          <text x="430" y="114" class="figtext acc">π = 12</text>
+          <text x="590" y="114" class="figtext acc">π = 19</text>
+        </svg>
+      </div>
+      <figcaption>π<sub>头</sub> = π<sub>尾</sub> + c，只沿树弧累加；价格随换基每轮重算。</figcaption>
+    </figure>
+    <p>每条弧的<span class="hl">检验数 r = c + π<sub>尾</sub> − π<sub>头</sub></span>，含义是：这条弧增 1 单位流，目标值变化多少。树弧的 r 恒为 0——价格本来就是沿它们算出来的。非基本弧是否值得调整，取决于<span class="hl">检验数符号 × 弧停在哪个界</span>：</p>
+    <figure data-visual-id="reduced-cost-signs" data-visual-title="检验数符号与界的配对读法" data-visual-type="对照矩阵" data-visual-relation="负检验数在下界、正检验数在上界才可改进；另一侧组合不改进，上界减流的目标变化为 −r" data-visual-source="negative and the flow is on the uplink, we can only reduce; on the lower capacity, negative reduced cost means increase improves">
+      <div class="figscroll">
+        <table class="tbl">
+          <thead><tr><th>检验数 \ 弧所在界</th><th>停在下界（只能增流）</th><th>停在上界（只能减流）</th></tr></thead>
+          <tbody>
+            <tr><th>负</th><td class="ok"><span class="mark">✓</span>增流可改进，每单位目标降 |r|</td><td class="no">减流使目标变化 −r &gt; 0，不改进</td></tr>
+            <tr><th>正</th><td class="no">增流使目标 +r，不改进</td><td class="ok"><span class="mark">✓</span>减流可改进，每单位目标降 r</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figcaption>目标变化量：下界增流为 r×Δ，上界减流为 −r×Δ。</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="part">
+  <p class="part-tag">PART 2</p>
+  <h2 class="part-title">例题迭代：6 单位流的求解过程</h2>
+
+  <div class="module">
+    <h3>沿环送流，阻塞弧定步长</h3>
+    <p>选中改进弧后，沿它在树中形成的<span class="hl">环</span>送 Δ 单位：入弧增流，环上树弧交替增、减，各节点净流量不变。但 Δ 不能无限大——<span class="hl">第一根到达界的弧限定步长</span>，它离开生成树，入弧顶替进树。例题第一轮：把一条流量为 4 的弧减到 3 时，必须同步调整环上其他弧，否则违反净流量约束；结果一条流量仅为 1 的弧先把步长卡在 1。</p>
+    <figure data-visual-id="cycle-adjust" data-visual-title="沿环调整流量与阻塞弧" data-visual-type="环流示意" data-visual-relation="沿环送 Δ 单位时环上弧交替增减，最先到界的阻塞弧限制 Δ 并出基" data-visual-source="if we decrease the one here, we have to increase the one here... the current flow is one that means that we cannot produce more than one">
+      <div class="figscroll">
+        <svg viewBox="0 0 640 300" style="min-width:520px" role="img" aria-label="沿环送流示意">
+          <defs>
+            <marker id="cma" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" class="mk-a"></path></marker>
+            <marker id="cmm" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" class="mk-m"></path></marker>
+          </defs>
+          <line x1="360" y1="250" x2="108" y2="163" stroke="var(--accent)" stroke-width="2.5" stroke-dasharray="8 6" marker-end="url(#cma)"></line>
+          <text x="225" y="235" class="figtext acc">入弧（非基本）+Δ</text>
+          <line x1="106" y1="152" x2="348" y2="64" stroke="var(--muted)" stroke-width="2.5" marker-end="url(#cmm)"></line>
+          <text x="222" y="80" class="figtext">增流 +Δ</text>
+          <line x1="360" y1="244" x2="360" y2="90" stroke="var(--amber)" stroke-width="4.5" marker-end="url(#cmm)"></line>
+          <text x="392" y="140" class="figtext amb left">减流 −Δ</text>
+          <text x="392" y="162" class="figtext amb left">阻塞弧：最先到界，限定 Δ</text>
+          <circle cx="100" cy="160" r="20" class="node-c"></circle><text x="100" y="160" class="node-t">a</text>
+          <circle cx="360" cy="60" r="20" class="node-c"></circle><text x="360" y="60" class="node-t">b</text>
+          <circle cx="360" cy="250" r="20" class="node-c"></circle><text x="360" y="250" class="node-t">c</text>
+        </svg>
+      </div>
+      <figcaption>阻塞弧也可能是先到上界的增流弧；减流弧有多条时，取允许量最小者。</figcaption>
+    </figure>
+  </div>
+
+  <div class="module">
+    <h3>退化枢轴：Δ = 0 也换基</h3>
+    <p>有时环上一条减流弧的流量<span class="hl">已经是 0</span>，一步也送不动：Δ = 0，流量与目标值都不变。但入弧进树、零流弧出树，<span class="hl">基本解仍然更新</span>——这不影响继续迭代。</p>
+    <figure data-visual-id="degenerate-pivot" data-visual-title="退化枢轴：零流弧阻塞整个环" data-visual-type="流程示意" data-visual-relation="环上零流减流弧使 Δ=0，无流量变化、目标不变，但入弧与出弧仍完成基交换" data-visual-source="the current flow on the link prevents us from sending any flow; we can still update the basic solution even though we don't send any flow">
+      <div class="chips">
+        <span class="chip warn">环上一条减流弧流量已是 0</span><span class="ar">→</span>
+        <span class="chip">Δ = 0，不送流</span><span class="ar">→</span>
+        <span class="chip">目标值不变</span><span class="ar">→</span>
+        <span class="chip good">仍换基：入弧进树，零流弧出树</span>
+      </div>
+    </figure>
+  </div>
+
+  <div class="module">
+    <h3>迭代全程：从 17 到最优</h3>
+    <p>每一轮重算价格与检验数、选弧、送流、换基，目标值逐轮下降：</p>
+    <figure data-visual-id="iteration-timeline" data-visual-title="迭代枢轴全过程" data-visual-type="步骤时间线" data-visual-relation="从目标值 17 起，经送流枢轴与退化枢轴（Δ=0 目标不变），直至无非基本弧可改进达到最优" data-visual-source="a new function value will be under the 17; we can iteratively improve the solution; we send two units and reduce cost was three">
+      <div class="tl">
+        <div class="tl-item"><div class="tl-h">初始基本解 · 目标值 17</div><p>树含 6 条弧，另有 4 条非基本弧停在界上；检查发现存在改进方向。</p></div>
+        <div class="tl-item"><div class="tl-h">枢轴 1 · 送 1 单位</div><p>沿环送流时，一条流量仅为 1 的减流弧最先到下界，把步长限定为 1；换基，目标值下降。</p></div>
+        <div class="tl-item deg"><div class="tl-h">枢轴 2 · 退化，Δ = 0</div><p>环上一条减流弧流量已是 0，一步送不动：目标值不变，仅完成换基。</p></div>
+        <div class="tl-item"><div class="tl-h">枢轴 3 · 送 2 单位</div><p>入弧检验数 −3、方向为增流，上界容量 2 限定步长；送 2 单位，目标值下降 3×2 = 6。</p></div>
+        <div class="tl-item fin"><div class="tl-h">终轮检验 · 达到最优</div><p>重算价格与检验数后，4 条非基本弧均无改进方向，迭代停止。</p></div>
+      </div>
+    </figure>
+    <p style="margin-top:10px">目标值不必逐项累加流量×成本再求和——<span class="hl">直接用「旧值 − 检验数 × 送流量」即可</span>。</p>
+  </div>
+
+  <div class="module">
+    <h3>终轮检验：四条弧都无处可去</h3>
+    <figure data-visual-id="final-rc-check" data-visual-title="最优性检验：终轮非基本弧检验数" data-visual-type="对照表" data-visual-relation="终轮 4 条非基本弧按检验数与界的组合均无改进方向，净流 6 满足，达到最优" data-visual-source="we cannot find a better solution by decreasing or increasing the flow on any of the numbers; the net flow of six is fulfilled">
+      <div class="figscroll">
+        <table class="tbl">
+          <thead><tr><th>非基本弧</th><th>检验数</th><th>所在界</th><th>核对结论</th></tr></thead>
+          <tbody>
+            <tr><td>N2–N4</td><td>正</td><td>下界</td><td>增流更差，又不能减流 → 无改进</td></tr>
+            <tr><td>N4–N6</td><td>正（10+10−12 = 8）</td><td>下界</td><td>增流更差 → 无改进</td></tr>
+            <tr><td>N2–N5</td><td>负</td><td>上界</td><td>只能减流，目标反升 → 无改进</td></tr>
+            <tr><td>N5–N7</td><td>−3（5+11−19）</td><td>上界</td><td>只能减流，每单位 +3 → 无改进</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figcaption>检验数按 r = c + π<sub>尾</sub> − π<sub>头</sub> 计算，括号内为计算式。</figcaption>
+    </figure>
+    <p>四条弧都没有改进方向，当前基本解<span class="hl">最优</span>：6 单位流量全部从源点送达，汇点净流入 6，各节点净流量约束逐点满足。</p>
+  </div>
+
+  <div class="module">
+    <h3>算法循环小结</h3>
+    <figure data-visual-id="simplex-loop" data-visual-title="网络单纯形法的迭代循环" data-visual-type="流程图" data-visual-relation="定价、检验、选弧、沿环送流、换基五步循环，无改进弧即最优" data-visual-source="we can iteratively improve the solution by identifying non-basic arcs, sending flow and then changing the basic solution">
+      <ol class="loop">
+        <li><span class="ln">1</span><span><strong>定价</strong>：参考节点价格设 0，沿树弧用 Bellman 方程累加其余价格</span></li>
+        <li><span class="ln">2</span><span><strong>检验</strong>：计算非基本弧的检验数（树弧恒为 0）</span></li>
+        <li><span class="ln">3</span><span><strong>判断</strong>：按「符号 × 所在界」寻找改进弧</span></li>
+        <li><span class="ln">4</span><span><strong>送流</strong>：沿环送 Δ 至阻塞弧，目标变化 = 检验数 × Δ</span></li>
+        <li><span class="ln">5</span><span><strong>换基</strong>：阻塞弧出树、入弧进树，回到第 1 步</span></li>
+      </ol>
+      <p class="loop-exit">第 3 步若无改进弧 → 当前解最优，迭代终止。</p>
+    </figure>
+  </div>
+</section>
+
+<section class="part">
+  <p class="part-tag">PART 3</p>
+  <h2 class="part-title">最短路：最小费用流的特例</h2>
+
+  <div class="module">
+    <h3>建模：源点送 5 单位，各点收 1 单位</h3>
+    <p>把「从源点到每个节点各走一条最短路」写成流：源点净流 <span class="hl">−5</span>（送出 5 单位），其余 5 个节点各 <span class="hl">+1</span>（各收 1 单位）；每条边容量上界设 <span class="hl">5</span>——总量只有 5，不会超出。求解后，每单位的流各自走上最短路，所以同一条边可能承载多于一单位的流。</p>
+    <figure data-visual-id="sp-formulation" data-visual-title="最短路的最小费用流建模" data-visual-type="网络示意" data-visual-relation="源点净流 −5、其余节点各 +1、边上界 5，各单位流沿树路径输送，可沿非基本弧改进" data-visual-source="we assign minus five and one for each... set an upper capacity restriction of five... the unit flow will be sent takes the shortest path">
+      <div class="figscroll">
+        <svg viewBox="0 0 640 280" style="min-width:560px" role="img" aria-label="最短路建模网络">
+          <line x1="80" y1="140" x2="240" y2="60" class="edge-tree"></line>
+          <line x1="80" y1="140" x2="240" y2="220" class="edge-tree"></line>
+          <line x1="240" y1="220" x2="410" y2="220" class="edge-tree"></line>
+          <line x1="410" y1="220" x2="410" y2="60" class="edge-tree"></line>
+          <line x1="410" y1="60" x2="560" y2="140" class="edge-tree"></line>
+          <line x1="240" y1="220" x2="410" y2="60" class="edge-non low"></line>
+          <text x="150" y="86" class="figtext">6</text>
+          <text x="152" y="206" class="figtext">2</text>
+          <text x="325" y="244" class="figtext">6</text>
+          <text x="428" y="145" class="figtext left">3</text>
+          <text x="497" y="86" class="figtext">4</text>
+          <circle cx="80" cy="140" r="22" class="node-src"></circle><text x="80" y="140" class="node-t src">N1</text>
+          <circle cx="240" cy="60" r="22" class="node-c"></circle><text x="240" y="60" class="node-t">N2</text>
+          <circle cx="240" cy="220" r="22" class="node-c"></circle><text x="240" y="220" class="node-t">N3</text>
+          <circle cx="410" cy="60" r="22" class="node-c"></circle><text x="410" y="60" class="node-t">N4</text>
+          <circle cx="410" cy="220" r="22" class="node-c"></circle><text x="410" y="220" class="node-t">N5</text>
+          <circle cx="560" cy="140" r="22" class="node-c"></circle><text x="560" y="140" class="node-t">N6</text>
+          <text x="80" y="192" class="figtext acc">b = −5</text>
+          <text x="240" y="24" class="figtext">b = +1</text>
+          <text x="240" y="262" class="figtext">b = +1</text>
+          <text x="410" y="24" class="figtext">b = +1</text>
+          <text x="410" y="262" class="figtext">b = +1</text>
+          <text x="560" y="186" class="figtext">b = +1</text>
+        </svg>
+      </div>
+      <figcaption>实线为一棵生成树（基本解），虚线为非基本弧；边上数字为成本，每条边容量上界 u = 5。</figcaption>
+    </figure>
+    <p>例：某个基本解把送往某节点的流沿树路径输送，费用 2+6+3；改走 <span class="hl">N1→N3→N4</span>（虚线弧）明显更省——说明该解尚未最优。沿树算出的节点价格依次为 0、6、2、8、11、15。</p>
+  </div>
+
+  <div class="module">
+    <h3>大网络靠计算，不靠目测</h3>
+    <p>小网络可以目测基本解是否最优；换成真实规模的交通网络——例如 <span class="hl">5000 个节点、15000 条边</span>——目测不可行，只能照旧计算节点价格和检验数来判断。最短路是图优化中最基础的问题之一，解法很多；把它建成最小费用流、用网络单纯形迭代，是其中一种。</p>
+  </div>
+
+  <div class="insight">
+    <p class="kicker">关键联系</p>
+    <p>网络单纯形就是单纯形法在网络上的特化：基本解对应一棵生成树，检验数对应沿环增减流的单位收益，一次枢轴就是沿环送流并让阻塞弧出基。最短路只是最小费用流的特例——按单位需求建模，即可复用同一套迭代；而最小费用流正是图优化中的核心问题。</p>
+  </div>
+</section>
+
+</div>
+
+<script>
+(function(){
+  var NS='http://www.w3.org/2000/svg';
+  var nodes={1:[70,175],2:[205,70],3:[205,280],4:[345,60],5:[345,290],6:[475,175],7:[600,175]};
+  var tree=[[1,2],[1,3],[2,4],[3,6],[4,5],[6,7]];
+  var non=[[2,5,'low'],[3,4,'up'],[4,6,'up'],[5,7,'low']];
+  var svg=document.getElementById('treeSvg');
+  var panel=document.getElementById('treePanel');
+  function mk(t,a){var e=document.createElementNS(NS,t);for(var k in a){e.setAttribute(k,a[k]);}return e;}
+  function txt(x,y,s,cls){var t=mk('text',{x:x,y:y,'text-anchor':'middle','class':cls});t.textContent=s;return t;}
+  function setPanel(kind,a,b,state){
+    if(kind==='tree'){
+      panel.innerHTML='<strong>N'+a+'–N'+b+'</strong> · 树弧：流量处于上下界之间，属于生成树（共 n−1 = 6 条）。节点价格沿树弧累加；树弧的检验数恒为 0。';
+    }else{
+      panel.innerHTML='<strong>N'+a+'–N'+b+'</strong> · 非基本弧，停在<strong>'+(state==='low'?'下界':'上界')+'</strong>：只能'+(state==='low'?'增流':'减流')+'。是否可改进取决于检验数符号（见对照矩阵）。';
+    }
+  }
+  tree.forEach(function(e){
+    var p=nodes[e[0]],q=nodes[e[1]];
+    var l=mk('line',{x1:p[0],y1:p[1],x2:q[0],y2:q[1],'class':'edge-tree'});
+    var h=mk('line',{x1:p[0],y1:p[1],x2:q[0],y2:q[1],'class':'hit'});
+    svg.appendChild(l);svg.appendChild(h);
+    h.addEventListener('click',function(){setPanel('tree',e[0],e[1]);});
+  });
+  non.forEach(function(e){
+    var p=nodes[e[0]],q=nodes[e[1]];
+    var l=mk('line',{x1:p[0],y1:p[1],x2:q[0],y2:q[1],'class':'edge-non '+e[2]});
+    var t=txt((p[0]+q[0])/2,(p[1]+q[1])/2,e[2]==='low'?'下界':'上界','nlabel');
+    var h=mk('line',{x1:p[0],y1:p[1],x2:q[0],y2:q[1],'class':'hit'});
+    svg.appendChild(l);svg.appendChild(t);svg.appendChild(h);
+    h.addEventListener('click',function(){
+      e[2]=(e[2]==='low')?'up':'low';
+      l.setAttribute('class','edge-non '+e[2]);
+      t.textContent=(e[2]==='low')?'下界':'上界';
+      setPanel('non',e[0],e[1],e[2]);
+    });
+  });
+  for(var id in nodes){
+    var p=nodes[id];
+    svg.appendChild(mk('circle',{cx:p[0],cy:p[1],r:21,'class':'node-c'}));
+    svg.appendChild(txt(p[0],p[1],'N'+id,'node-t'));
+  }
+  panel.innerHTML='点击任意弧查看状态；虚线弧每点一次，在「停在下界 / 上界」之间切换。';
+})();
+</script>
+
+<template id="share-cover"><svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#f3f5f9"></rect>
+  <g stroke="#2563eb" stroke-width="6" stroke-linecap="round" fill="none">
+    <line x1="256" y1="256" x2="256" y2="116"></line>
+    <line x1="256" y1="256" x2="136" y2="326"></line>
+    <line x1="256" y1="256" x2="376" y2="186"></line>
+    <line x1="256" y1="116" x2="136" y2="186"></line>
+    <line x1="136" y1="326" x2="256" y2="396"></line>
+    <line x1="256" y1="396" x2="376" y2="326"></line>
+  </g>
+  <g stroke="#94a3b8" stroke-width="3.5" stroke-dasharray="11 9" stroke-linecap="round" fill="none">
+    <line x1="256" y1="116" x2="376" y2="186"></line>
+    <line x1="136" y1="186" x2="256" y2="396"></line>
+  </g>
+  <circle cx="256" cy="256" r="21" fill="#2563eb"></circle>
+  <g fill="#ffffff" stroke="#2563eb" stroke-width="4">
+    <circle cx="256" cy="116" r="18"></circle>
+    <circle cx="136" cy="186" r="18"></circle>
+    <circle cx="136" cy="326" r="18"></circle>
+    <circle cx="256" cy="396" r="18"></circle>
+    <circle cx="376" cy="326" r="18"></circle>
+    <circle cx="376" cy="186" r="18"></circle>
+  </g>
+</svg></template>
+
+
+</body></html>

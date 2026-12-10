@@ -1,0 +1,802 @@
+<!DOCTYPE html><html lang="zh-CN" data-recap-state="ok"><head><script>(function () {
+  var RESIZE = 'voice-recorder:resize';
+  var MEASURE = 'voice-recorder:measure';
+  var SCROLL = 'voice-recorder:scroll';
+  var STATE_ATTRIBUTE = 'data-recap-state';
+  var DEFAULT_STATE = 'ok';
+  var MEASURE_FALLBACK_DELAY = 120;
+  var pending = false;
+  var pendingTimer = null;
+  var lastHeight = 0;
+  var lastBackgroundColor;
+  var raf = window.requestAnimationFrame
+    || window.webkitRequestAnimationFrame
+    || function (callback) { return setTimeout(callback, 16); };
+
+  function readState() {
+    try {
+      return document.documentElement.getAttribute(STATE_ATTRIBUTE) || DEFAULT_STATE;
+    } catch (error) {
+      return DEFAULT_STATE;
+    }
+  }
+
+  function isBlankColor(color) {
+    return !color || color === 'transparent' || /^rgba\([^)]*,\s*0\s*\)$/.test(color);
+  }
+
+  function readBackgroundColor() {
+    try {
+      var elements = [document.body, document.documentElement];
+      for (var i = 0; i < elements.length; i += 1) {
+        if (!elements[i]) continue;
+        var color = getComputedStyle(elements[i]).backgroundColor;
+        if (isBlankColor(color)) continue;
+        // 半透明色无法直接作为外层底色，交给现有主题默认色兜底。
+        if (/^rgba\(/.test(color) && !/,\s*1\s*\)$/.test(color)) return '';
+        return color;
+      }
+    } catch (error) {
+      // 取色失败不影响高度同步。
+    }
+    return '';
+  }
+
+  function measure() {
+    pending = false;
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+    var body = document.body;
+    if (!body) return;
+    var style = getComputedStyle(body);
+    var height = Math.ceil(Math.max(body.scrollHeight, body.offsetHeight)
+      + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0));
+    var backgroundColor = readBackgroundColor();
+    if (height <= 0 || (height === lastHeight && backgroundColor === lastBackgroundColor)) return;
+    lastHeight = height;
+    lastBackgroundColor = backgroundColor;
+    window.parent.postMessage({
+      type: RESIZE,
+      height: height,
+      backgroundColor: backgroundColor,
+      state: readState(),
+    }, '*');
+  }
+
+  function reportHeight() {
+    if (pending) return;
+    pending = true;
+    // rAF 在后台标签或被节流时可能长期不触发，用定时器兜底解锁，避免闩锁永久卡住。
+    pendingTimer = setTimeout(measure, MEASURE_FALLBACK_DELAY);
+    raf(measure);
+  }
+
+  window.addEventListener('message', function (event) {
+    if (event.source !== window.parent || !event.data || event.data.type !== MEASURE) return;
+    lastHeight = 0;
+    reportHeight();
+  });
+
+  function scrollToAnchor(hash) {
+    if (window.parent === window || !hash || hash.charAt(0) !== '#') return;
+    // 保留原生导航，直接读取浏览器选中的目标；ID 编码、旧式 name 和 :target 语义均由浏览器处理。
+    var target = document.querySelector(':target');
+    if (!target) {
+      var name = hash.slice(1);
+      try { name = decodeURIComponent(name); } catch (error) { /* 保留非标准编码的 ID。 */ }
+      if (name && name.toLowerCase() !== 'top') return;
+    }
+    if (target && !target.getClientRects().length) return;
+    // :target 或正文 hashchange 处理可能展开内容，先同步高度，避免父页按旧高度截断坐标。
+    measure();
+    // 使用正文文档坐标：原生导航可能先滚动旧尺寸的 iframe，全文扩高后内部滚动会归零。
+    var top = target ? target.getBoundingClientRect().top + (window.pageYOffset || 0) : 0;
+    if (target) top -= parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+    if (!isFinite(top)) return;
+    window.parent.postMessage({ type: SCROLL, top: Math.max(0, top) }, '*');
+  }
+
+  if (document.addEventListener) {
+    document.addEventListener('click', function (event) {
+      if (event.defaultPrevented || event.button !== 0
+        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var link = event.target;
+      while (link && (!link.tagName || link.tagName.toLowerCase() !== 'a')) link = link.parentNode;
+      if (!link || window.parent === window) return;
+      var previousURL = window.location.href;
+      // 捕获阶段只观察。等正文的 document/window 委托及默认动作完成后再检查是否被取消。
+      setTimeout(function () {
+        if (event.defaultPrevented || window.location.href !== previousURL || link.hasAttribute('download')) return;
+        var base = document.querySelector('base[target]');
+        var target = link.getAttribute('target') || (base && base.getAttribute('target'));
+        if (target && target.toLowerCase() !== '_self') return;
+        var href = link.href;
+        if (typeof href !== 'string' || href !== previousURL) return;
+        var separator = href.indexOf('#');
+        // 只补同一 URL 的重复点击；新的 fragment 由原生导航和 hashchange 处理。
+        if (separator >= 0) scrollToAnchor(href.slice(separator));
+      }, 0);
+    }, true);
+  }
+  window.addEventListener('hashchange', function () {
+    var href = window.location.href;
+    setTimeout(function () {
+      if (window.location.href !== href) return;
+      var separator = href.indexOf('#');
+      // location.hash 无法区分没有 fragment 和空 #；前者保留浏览器的历史位置恢复。
+      if (separator >= 0) scrollToAnchor(href.slice(separator));
+    }, 0);
+  });
+
+  function watchImages() {
+    var images = document.images || [];
+    for (var i = 0; i < images.length; i += 1) {
+      if (images[i].complete || !images[i].addEventListener) continue;
+      images[i].addEventListener('load', reportHeight);
+      images[i].addEventListener('error', reportHeight);
+    }
+  }
+
+  function observe() {
+    if (window.ResizeObserver) {
+      var sizeObserver = new ResizeObserver(reportHeight);
+      sizeObserver.observe(document.documentElement);
+      if (document.body) sizeObserver.observe(document.body);
+    }
+    if (window.MutationObserver) {
+      // 子树变化也要观察：未标注宽高的图片和异步样式都会改变正文高度。
+      new MutationObserver(reportHeight).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme'],
+        childList: true,
+        subtree: true,
+      });
+    }
+    if (window.matchMedia) {
+      var theme = window.matchMedia('(prefers-color-scheme: dark)');
+      if (theme.addEventListener) theme.addEventListener('change', reportHeight);
+      else if (theme.addListener) theme.addListener(reportHeight);
+    }
+    watchImages();
+    reportHeight();
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+      document.fonts.ready.then(reportHeight);
+    }
+  }
+
+  if (document.readyState === 'loading' && document.addEventListener) {
+    document.addEventListener('DOMContentLoaded', observe);
+  } else {
+    observe();
+  }
+  window.addEventListener('load', reportHeight);
+  window.addEventListener('resize', reportHeight);
+})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="content-status" content="substantive">
+<meta name="artifact-kind" content="mixed">
+<title>预设编辑器与节点画布优化</title>
+<style>
+:root{
+  color-scheme: light dark;
+  --page-bg:#f3f4f8;
+  --card-bg:#ffffff;
+  --soft:#f5f6fa;
+  --ink:#1b1e28;
+  --ink-2:#5c6272;
+  --ink-3:#8f95a5;
+  --line:#e5e7ef;
+  --accent:#4f46e5;
+  --accent-ink:#4338ca;
+  --accent-soft:#edeffc;
+  --accent-line:#d6daf8;
+  --bad:#bb3a3a;
+  --bad-soft:#faecec;
+  --bad-line:#eed2d2;
+  --proto-bg:#f8f9fc;
+  --overlay:rgba(15,17,25,.45);
+  --shadow:0 1px 2px rgba(18,20,28,.04),0 10px 28px -18px rgba(18,20,28,.18);
+  --radius:14px;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --page-bg:#0f1218;
+    --card-bg:#161a23;
+    --soft:#1d222d;
+    --ink:#e7e9f0;
+    --ink-2:#a6acbd;
+    --ink-3:#6f7689;
+    --line:#272d3a;
+    --accent:#8f96ff;
+    --accent-ink:#aeb4ff;
+    --accent-soft:#1e2237;
+    --accent-line:#343b5e;
+    --bad:#ef8b8b;
+    --bad-soft:#2c1d1f;
+    --bad-line:#4b3134;
+    --proto-bg:#0c0f15;
+    --overlay:rgba(3,5,9,.62);
+    --shadow:0 1px 2px rgba(0,0,0,.32),0 12px 32px -18px rgba(0,0,0,.55);
+  }
+}
+*,*::before,*::after{box-sizing:border-box}
+html{background-color:var(--page-bg)}
+body{
+  margin:0;background-color:var(--page-bg);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;
+  font-size:15px;line-height:1.72;-webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:720px;margin:0 auto;padding:34px 18px 72px}
+.kicker{display:flex;align-items:center;gap:9px;font-size:12px;font-weight:700;letter-spacing:.14em;color:var(--accent-ink)}
+.kicker::before{content:"";width:20px;height:2px;border-radius:2px;background:var(--accent)}
+h1{margin:10px 0 8px;font-size:clamp(24px,5.4vw,31px);line-height:1.3;font-weight:750;letter-spacing:-.01em}
+.lede{margin:0;color:var(--ink-2);font-size:14.5px;max-width:58ch}
+.part{display:flex;align-items:center;gap:12px;margin:34px 0 14px}
+.part b{font-size:11.5px;font-weight:800;letter-spacing:.14em;color:var(--ink-3)}
+.part span{font-size:14px;font-weight:700}
+.part::after{content:"";flex:1;height:1px;background:var(--line)}
+.mod{background:var(--card-bg);border:1px solid var(--line);border-radius:var(--radius);padding:20px 20px 18px;margin-bottom:16px;box-shadow:var(--shadow)}
+.mod h2{margin:0 0 10px;font-size:17px;font-weight:700;letter-spacing:-.01em}
+.mod p{margin:0 0 8px}
+.mod > *:last-child{margin-bottom:0}
+b{font-weight:650;color:var(--accent-ink)}
+ul.pts{margin:4px 0 0;padding:0;list-style:none}
+ul.pts li{position:relative;padding-left:16px;margin-bottom:6px}
+ul.pts li::before{content:"";position:absolute;left:2px;top:.72em;width:6px;height:6px;border-radius:2px;background:var(--accent);opacity:.65}
+ul.pts li:last-child{margin-bottom:0}
+kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;padding:1px 6px;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;background:var(--soft);color:var(--ink)}
+.pill{display:inline-flex;align-items:center;flex:none;font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:999px;letter-spacing:.04em}
+.pill.now{color:var(--bad);background:var(--bad-soft)}
+.pill.aim{color:var(--accent-ink);background:var(--accent-soft)}
+.fig{position:relative;margin:14px 0 0;border:1px solid var(--line);border-radius:12px;background:var(--proto-bg);overflow:hidden}
+.fig-controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:10px 13px;background:var(--card-bg);border-bottom:1px solid var(--line)}
+.fig-body{padding:13px}
+figcaption{padding:9px 13px;font-size:12px;color:var(--ink-3);border-top:1px solid var(--line);background:var(--card-bg)}
+.seg{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--soft)}
+.seg-btn{border:0;background:transparent;font-family:inherit;font-size:12.5px;font-weight:600;color:var(--ink-2);padding:5px 12px;border-radius:7px;cursor:pointer}
+.seg-btn.is-on{background:var(--card-bg);color:var(--accent-ink);box-shadow:0 1px 3px rgba(18,20,28,.14)}
+.switch{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--ink-2);cursor:pointer;user-select:none}
+.switch input{position:absolute;opacity:0;width:0;height:0}
+.sw-track{position:relative;flex:none;width:36px;height:20px;border-radius:999px;background:var(--line);transition:background .2s}
+.sw-track::after{content:"";position:absolute;top:2.5px;left:3px;width:15px;height:15px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .2s}
+.switch input:checked + .sw-track{background:var(--accent)}
+.switch input:checked + .sw-track::after{transform:translateX(15px)}
+.switch input:focus-visible + .sw-track{outline:2px solid var(--accent);outline-offset:2px}
+.fig-status{font-size:12.5px;font-weight:600;margin-left:auto}
+.fig-status.ok{color:var(--accent-ink)}
+.fig-status.bad{color:var(--bad)}
+.gline{stroke:var(--line);stroke-width:1;stroke-dasharray:3 5}
+.curve{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.nodedot{fill:var(--ink);stroke:var(--card-bg);stroke-width:2}
+.dotb{fill:var(--accent)}
+.ghost{fill:none;stroke:var(--ink-3);stroke-width:1.5;stroke-dasharray:3 4}
+.guide{stroke:var(--ink-3);stroke-width:1;stroke-dasharray:3 4}
+.bpmark{fill:var(--ink-2);font-size:15px}
+.chrome{display:flex;align-items:center;gap:5px;padding:9px 12px;background:var(--card-bg);border-bottom:1px solid var(--line)}
+.chrome i{width:8px;height:8px;border-radius:50%;background:var(--line)}
+.chrome span{margin-left:6px;font-size:11px;letter-spacing:.05em;color:var(--ink-3)}
+.tb{display:flex;align-items:center;gap:8px;padding:10px 12px;background:var(--card-bg);border-bottom:1px solid var(--line)}
+.tb-spacer{flex:1}
+.tb-name{display:inline-flex;align-items:center;min-width:0;max-width:52%;font-family:inherit;font-size:13.5px;font-weight:650;color:var(--ink);background:var(--accent-soft);border:1px dashed var(--accent-line);border-radius:8px;padding:5px 12px;cursor:pointer}
+.tb-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tb-name:hover{border-color:var(--accent)}
+.tb-hint{font-size:11.5px;color:var(--ink-3)}
+.tb-btn{display:inline-flex;align-items:center;gap:5px;font-family:inherit;font-size:12.5px;font-weight:550;color:var(--ink-2);background:var(--card-bg);border:1px solid var(--line);border-radius:8px;padding:5px 11px;cursor:pointer}
+.tb-btn:hover{border-color:var(--ink-3);color:var(--ink)}
+.tb-del{color:var(--bad)}
+.tb-del:hover{border-color:var(--bad);background:var(--bad-soft);color:var(--bad)}
+.tb-more{position:relative}
+.tb-menu{display:none;position:absolute;right:0;top:calc(100% + 6px);z-index:30;min-width:132px;padding:5px;background:var(--card-bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 14px 30px -12px rgba(18,20,28,.3)}
+.tb-menu.open{display:block;animation:pop .16s ease}
+@keyframes pop{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.tb-item{display:block;width:100%;text-align:left;font-family:inherit;font-size:13px;color:var(--ink);background:transparent;border:0;border-radius:7px;padding:7px 10px;cursor:pointer}
+.tb-item:hover{background:var(--soft)}
+.tb-preview{display:block;width:100%;height:auto}
+.tb-preview path{transition:opacity .5s ease}
+.flatline{stroke:var(--ink-3);stroke-width:2}
+.proto-hints{display:flex;flex-wrap:wrap;gap:4px 16px;padding:9px 13px;font-size:11.5px;color:var(--ink-3);background:var(--card-bg);border-top:1px dashed var(--line)}
+.overlay{position:absolute;inset:0;z-index:40;display:none;align-items:center;justify-content:center;padding:16px;background:var(--overlay)}
+.overlay.open{display:flex}
+.modal{width:min(300px,100%);padding:16px;background:var(--card-bg);border:1px solid var(--line);border-radius:13px;box-shadow:0 24px 48px -16px rgba(0,0,0,.4)}
+.modal-t{margin-bottom:10px;font-size:14px;font-weight:700}
+.modal-p{margin:0 0 13px;font-size:13px;line-height:1.65;color:var(--ink-2)}
+.modal-p b{color:var(--ink)}
+.modal-input{width:100%;margin-bottom:14px;font-family:inherit;font-size:14px;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:9px;padding:8px 11px;outline:none}
+.modal-input:focus{border-color:var(--accent)}
+.modal-btns{display:flex;justify-content:flex-end;gap:8px}
+.btn{font-family:inherit;font-size:12.5px;font-weight:650;padding:7px 14px;border-radius:9px;border:1px solid var(--line);background:var(--card-bg);color:var(--ink);cursor:pointer}
+.btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn-danger{background:var(--bad);border-color:var(--bad);color:#fff}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.toast{position:absolute;left:50%;bottom:14px;z-index:50;transform:translate(-50%,8px);max-width:92%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:7px 15px;border-radius:999px;font-size:12.5px;font-weight:550;background:var(--ink);color:var(--card-bg);opacity:0;pointer-events:none;transition:.25s}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.flow-body{display:flex;flex-direction:column;gap:11px}
+.flow-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.fstep{font-size:12.5px;font-weight:600;padding:4px 11px;border-radius:8px;border:1px solid var(--line);background:var(--card-bg);color:var(--ink)}
+.fdrop{border:1px dashed var(--bad-line);background:var(--bad-soft);color:var(--bad)}
+.fdrop::after{content:"取消";margin-left:7px;font-size:10.5px;font-weight:700;border:1px solid currentColor;border-radius:999px;padding:0 5px}
+.ffinal{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-ink)}
+.farr{font-size:12px;color:var(--ink-3)}
+.anim-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.anim-cell{padding:10px;background:var(--card-bg);border:1px solid var(--line);border-radius:10px}
+.anim-top{display:flex;align-items:center;gap:8px;margin-bottom:9px}
+.anim-note{font-size:11.5px;color:var(--ink-3)}
+.anim-svg{display:block;width:100%;height:auto}
+.animline{stroke:var(--accent);stroke-width:3;stroke-linecap:round}
+.insight{margin-top:22px;padding:13px 16px;background:var(--soft);border:1px solid var(--line);border-radius:12px;font-size:13px;line-height:1.75;color:var(--ink-2)}
+.insight b{margin-right:6px;font-size:11.5px;font-weight:800;letter-spacing:.08em;color:var(--ink-3)}
+@media (max-width:420px){
+  .tb-hint{display:none}
+  .tb-btn{padding:5px 9px}
+  .mod{padding:17px 15px 15px}
+}
+</style>
+<style id="recording-agent-mobile-safety">
+/* Component-name-agnostic mobile safety net.
+   Structural guarantees are expressed against CSS Grid/Flex behaviour and
+   generic attribute hooks rather than a fixed class vocabulary, so generating
+   models may invent component names freely for any recording type. */
+*, *::before, *::after { box-sizing: border-box; }
+html { width: 100%; min-width: 0; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { width: 100%; min-width: 0; margin: 0; overflow-wrap: break-word; }
+main, header, footer, nav, section, article, aside, figure, div, ul, ol, li, dl, dd, details { min-width: 0; }
+img, picture, video, canvas, svg { display: block; max-width: 100%; height: auto; }
+pre, code, kbd, samp { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, blockquote, figcaption { overflow-wrap: anywhere; }
+input, textarea, select, button { max-width: 100%; font: inherit; }
+/* Any table gets a scroll container by intent or by generic hook. */
+.table-scroll, .table-wrap, .matrix-wrap, [data-table-scroll], [data-scroll-x] {
+  max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+.table-scroll > table, .table-wrap > table, .matrix-wrap > table,
+[data-table-scroll] > table, [data-scroll-x] > table { margin: 0; }
+/* Numbered step rows: keep body copy out of the counter track. */
+.step-item, [data-step-item] { grid-template-columns: 32px minmax(0, 1fr) !important; }
+.step-item::before, [data-step-item]::before { grid-column: 1 !important; grid-row: 1 !important; }
+.step-item > :empty, [data-step-item] > :empty { display: none !important; }
+.step-item > *, [data-step-item] > * { grid-column: 2 !important; min-width: 0 !important; }
+.data-value, .metric-value, [data-value] { max-width: 100%; font-variant-numeric: tabular-nums; }
+/* A single surviving child of ANY grid spans the full row. Applied to every
+   element that declares a grid, so unknown component names are covered too. */
+[class*="grid"] > :only-child,
+[class*="board"] > :only-child,
+[class*="cluster"] > :only-child,
+[class*="row"] > :only-child,
+[class*="split"] > :only-child,
+[class*="cols"] > :only-child,
+[class*="columns"] > :only-child,
+[class*="layout"] > :only-child,
+[class*="panel"] > :only-child,
+[data-grid] > :only-child,
+[data-cols] > :only-child {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+}
+@media (max-width: 600px) {
+  body { font-size: 14.5px !important; line-height: 1.62 !important; }
+  :where(body > main, body > .report-shell, body > .report, body > .container, body > [data-shell]) {
+    width: calc(100% - 40px) !important;
+    max-width: 100% !important;
+    margin-inline: auto !important;
+  }
+  h1 { font-size: 29px !important; line-height: 1.22 !important; letter-spacing: 0 !important; }
+  h2 { font-size: 22px !important; line-height: 1.3 !important; letter-spacing: 0 !important; }
+  h3 { font-size: 16px !important; line-height: 1.42 !important; letter-spacing: 0 !important; }
+  /* Generic collapse: every multi-column grid becomes single column unless it
+     explicitly opts into staying paired (data-keep-columns) or is a table. */
+  [class*="grid"]:not([data-keep-columns]),
+  [class*="board"]:not([data-keep-columns]),
+  [class*="split"]:not([data-keep-columns]),
+  [class*="cols"]:not([data-keep-columns]),
+  [class*="columns"]:not([data-keep-columns]),
+  [class*="layout"]:not([data-keep-columns]),
+  [data-grid]:not([data-keep-columns]) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  /* Compact numeric clusters may stay two-up, but a trailing odd card must
+     span both columns so no empty half-row is left on narrow screens. */
+  [data-keep-columns] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  [data-keep-columns] > :last-child:nth-child(odd) { grid-column: 1 / -1 !important; }
+  [data-span-all], [data-value-kind="formula"], [data-value-kind="range"] { grid-column: 1 / -1 !important; }
+  /* Horizontal flows become vertical. */
+  [class*="flow"], [class*="chain"], [class*="timeline"] { flex-direction: column !important; }
+  [class*="arrow"] { transform: rotate(90deg); min-height: 16px !important; }
+  table { font-size: 12.5px; }
+  th, td { padding: 9px 8px !important; }
+  nav { max-width: 100%; }
+  nav[data-scrollable] { overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+  button, summary, [role="button"] { min-width: 44px; min-height: 44px; }
+  nav a { display: inline-flex; min-width: 44px; min-height: 44px; padding: 6px 10px !important; align-items: center; justify-content: center; font-size: 12.5px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+</style>
+<style id="recording-agent-first-viewport-safety">
+body > :first-child { margin-top: 0 !important; }
+:where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+  [class*="hero"], [class*="cover"], [data-hero]
+):first-child {
+  min-height: auto !important;
+  max-height: none !important;
+  margin-top: 0 !important;
+  padding-top: min(40px, 8vw) !important;
+}
+@media (max-width: 600px) {
+  :where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+    [class*="hero"], [class*="cover"], [data-hero]
+  ):first-child { padding-top: 20px !important; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="kicker">界面反馈整理</div>
+    <h1>预设编辑器与节点画布优化</h1>
+    <p class="lede">针对预设编辑器顶栏与节点画布的 5 项交互调整，原型可直接操作验证。</p>
+  </header>
+
+  <div class="part"><b>PART 1</b><span>预设编辑器</span></div>
+
+  <section class="mod">
+    <h2>顶栏收纳与右对齐</h2>
+    <ul class="pts">
+      <li>暴露的按钮太多：复制、导入、导出收进同一个<b>「更多」下拉菜单</b>，不再平铺。</li>
+      <li>操作组整体<b>右对齐</b>，删除固定在最右侧。</li>
+    </ul>
+    <figure class="fig" data-visual-id="preset-toolbar-demo" data-visual-title="预设编辑器顶栏交互原型" data-visual-type="交互原型" data-visual-relation="复制/导入/导出收进右对齐下拉，删除居最右；点击名称弹窗重命名，删除一次确认后回到默认平值预设" data-visual-source="把复制还有导入导出这些都放到一个下拉菜单里面吧……直接退回到默认的平值预设就可以">
+      <div class="chrome"><i></i><i></i><i></i><span>预设编辑器 · 可操作原型</span></div>
+      <div class="tb">
+        <button type="button" class="tb-name" id="tbName" title="点击重命名"><span id="tbNameText">人声增强 03</span></button>
+        <span class="tb-hint">点击重命名</span>
+        <div class="tb-spacer"></div>
+        <div class="tb-more">
+          <button type="button" class="tb-btn" id="tbMore">更多 <svg width="9" height="6" viewBox="0 0 9 6" aria-hidden="true"><path d="M1 1l3.5 3.5L8 1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
+          <div class="tb-menu" id="tbMenu">
+            <button type="button" class="tb-item" data-act="复制预设">复制预设</button>
+            <button type="button" class="tb-item" data-act="导入">导入</button>
+            <button type="button" class="tb-item" data-act="导出">导出</button>
+          </div>
+        </div>
+        <button type="button" class="tb-btn tb-del" id="tbDel">删除</button>
+      </div>
+      <svg class="tb-preview" viewBox="0 0 560 124" aria-hidden="true">
+        <line class="gline" x1="0" y1="28" x2="560" y2="28"></line>
+        <line class="gline" x1="0" y1="62" x2="560" y2="62"></line>
+        <line class="gline" x1="0" y1="96" x2="560" y2="96"></line>
+        <path id="tbShape" class="curve" d="M0 62 C 55 62, 88 24, 148 24 C 205 24, 232 92, 268 92 C 305 92, 332 46, 384 50 C 436 54, 462 78, 512 68 C 534 64, 550 62, 560 62"></path>
+        <path id="tbFlat" class="curve flatline" d="M0 62 L560 62" style="opacity:0"></path>
+      </svg>
+      <div class="proto-hints">
+        <span>① 点击名称重命名，回车确认</span>
+        <span>② 「更多」收纳复制 / 导入 / 导出</span>
+        <span>③ 删除经一次确认后回到默认平值预设</span>
+      </div>
+      <div class="overlay" id="ovRename">
+        <div class="modal" role="dialog" aria-modal="true" aria-label="重命名预设">
+          <div class="modal-t">重命名预设</div>
+          <input class="modal-input" id="renameInput" type="text" maxlength="24" aria-label="预设名称">
+          <div class="modal-btns">
+            <button type="button" class="btn" id="renameCancel">取消</button>
+            <button type="button" class="btn btn-primary" id="renameOk">确认</button>
+          </div>
+        </div>
+      </div>
+      <div class="overlay" id="ovDelete">
+        <div class="modal" role="dialog" aria-modal="true" aria-label="删除预设">
+          <div class="modal-t">删除预设</div>
+          <p class="modal-p">删除「<b id="delName">人声增强 03</b>」后直接回到默认平值预设，不再保留草稿。</p>
+          <div class="modal-btns">
+            <button type="button" class="btn" id="delCancel">取消</button>
+            <button type="button" class="btn btn-danger" id="delOk">删除</button>
+          </div>
+        </div>
+      </div>
+      <div class="toast" id="tbToast" role="status"></div>
+    </figure>
+  </section>
+
+  <section class="mod">
+    <h2>删除：确认后回到默认</h2>
+    <p>现在的删除会保留一个草稿，没有必要。确认删除后<b>直接退回默认平值预设</b>。</p>
+    <figure class="fig" data-visual-id="delete-flow" data-visual-title="删除流程现状与目标" data-visual-type="流程对比" data-visual-relation="现状删除后保留草稿；目标确认一次后直接退回默认平值预设，不再生成草稿" data-visual-source="删除它会保留一个草稿……直接退回到默认的平值预设就可以">
+      <div class="fig-body flow-body">
+        <div class="flow-row">
+          <span class="pill now">现状</span>
+          <span class="fstep">点击删除</span><span class="farr">→</span>
+          <span class="fstep">确认</span><span class="farr">→</span>
+          <span class="fstep fdrop">保留草稿</span>
+        </div>
+        <div class="flow-row">
+          <span class="pill aim">目标</span>
+          <span class="fstep">点击删除</span><span class="farr">→</span>
+          <span class="fstep">确认</span><span class="farr">→</span>
+          <span class="fstep ffinal">回到默认平值预设</span>
+        </div>
+      </div>
+    </figure>
+  </section>
+
+  <section class="mod">
+    <h2>重命名：点名称，回车确认</h2>
+    <ul class="pts">
+      <li>点击当前预设名称即弹出重命名弹窗，去掉独立的重命名按钮。</li>
+      <li>输入完按 <kbd>Enter</kbd> 直接确认并关闭，不用再手动点按钮。</li>
+      <li>所有弹窗统一：<kbd>Enter</kbd> 直接确认并关闭。</li>
+    </ul>
+  </section>
+
+  <div class="part"><b>PART 2</b><span>节点画布</span></div>
+
+  <section class="mod">
+    <h2>旁路节点的点与线</h2>
+    <p>现在旁路节点时，连接点被一并关掉了。<b>点要留在节点处</b>，可以变淡一点，只有线条弯开节点走向。</p>
+    <figure class="fig" data-visual-id="node-bypass-dot" data-visual-title="旁路节点的连接点显示" data-visual-type="交互示意图" data-visual-relation="节点旁路时连接点保留在节点处并变淡，仅线条弯开；当前版本将点一并隐藏" data-visual-source="bypass的节点，你把点也关掉了，我希望点留在节点处用">
+      <div class="fig-controls">
+        <div class="seg" id="bpSeg">
+          <button type="button" class="seg-btn is-on" data-mode="target">期望效果</button>
+          <button type="button" class="seg-btn" data-mode="current">当前版本</button>
+        </div>
+        <label class="switch"><input type="checkbox" id="bpToggle"><span class="sw-track"></span><span>旁路节点 B</span></label>
+        <span class="fig-status" id="bpNote"></span>
+      </div>
+      <div class="fig-body">
+        <svg viewBox="0 0 460 205" role="img" aria-label="节点旁路时连接点与线条的显示示意">
+          <line class="gline" x1="0" y1="58" x2="460" y2="58"></line>
+          <line class="gline" x1="0" y1="108" x2="460" y2="108"></line>
+          <line class="gline" x1="0" y1="158" x2="460" y2="158"></line>
+          <line id="bpGuide" class="guide" x1="235" y1="68" x2="235" y2="176" opacity="0"></line>
+          <path id="bpCurve" class="curve" d=""></path>
+          <circle class="nodedot" cx="105" cy="87" r="6.5"></circle>
+          <circle class="nodedot" cx="375" cy="185" r="6.5"></circle>
+          <circle id="bpGhost" class="ghost" cx="235" cy="56" r="10.5" opacity="0"></circle>
+          <circle id="bpDotB" class="nodedot dotb" cx="235" cy="56" r="7.5"></circle>
+          <text class="bpmark" x="235" y="36" text-anchor="middle">节点 B</text>
+        </svg>
+      </div>
+      <figcaption>示例曲线仅示意显示关系：旁路改变线条走向，不移除节点处的连接点。</figcaption>
+    </figure>
+  </section>
+
+  <section class="mod">
+    <h2>线条收起：淡出代替卡顿</h2>
+    <p>移动节点时，线条缩到最短会先卡一下再消失。改为<b>接近最短就开始淡出</b>，最后一边收缩一边淡出，直到完全透明。</p>
+    <figure class="fig" id="figAnim" data-visual-id="line-retract-anim" data-visual-title="线条收起动画现状与目标" data-visual-type="动画对比" data-visual-relation="现状缩到最短停顿后突然消失；目标接近最短即开始淡出，收缩与淡出同步至完全透明" data-visual-source="缩到最短的时候就开始不透明度淡出……一边淡出一边缩到最短消失，淡出到完全透明">
+      <div class="fig-controls">
+        <button type="button" class="btn btn-primary" id="animPlay">播放对比</button>
+        <span class="fig-note" style="font-size:12px;color:var(--ink-3)">移动节点使线条收起 · 两种收尾方式对比</span>
+      </div>
+      <div class="fig-body">
+        <div class="anim-grid">
+          <div class="anim-cell">
+            <div class="anim-top"><span class="pill now">现状</span><span class="anim-note">缩到最短 → 停顿 → 突然消失</span></div>
+            <svg class="anim-svg" viewBox="0 0 320 84" aria-hidden="true">
+              <line class="gline" x1="14" y1="42" x2="306" y2="42"></line>
+              <line id="animNowLine" class="animline" x1="26" y1="42" x2="296" y2="42"></line>
+              <circle class="nodedot" cx="26" cy="42" r="5.5"></circle>
+              <circle id="animNowNode" class="nodedot" cx="296" cy="42" r="5.5"></circle>
+            </svg>
+          </div>
+          <div class="anim-cell">
+            <div class="anim-top"><span class="pill aim">目标</span><span class="anim-note">接近最短即淡出，同步到全透明</span></div>
+            <svg class="anim-svg" viewBox="0 0 320 84" aria-hidden="true">
+              <line class="gline" x1="14" y1="42" x2="306" y2="42"></line>
+              <line id="animNewLine" class="animline" x1="26" y1="42" x2="296" y2="42"></line>
+              <circle class="nodedot" cx="26" cy="42" r="5.5"></circle>
+              <circle id="animNewNode" class="nodedot" cx="296" cy="42" r="5.5"></circle>
+            </svg>
+          </div>
+        </div>
+      </div>
+      <figcaption>动画为按反馈描述制作的示意节奏，仅对比两种收尾方式。</figcaption>
+    </figure>
+  </section>
+
+  <aside class="insight">
+    <b>提示</b>多数反馈指向同一方向：减少常驻控件与多余步骤，让状态变化平滑衔接——收纳入菜单、去掉草稿与多余按钮、回车即确认、淡出替代突兀消失。
+  </aside>
+
+</div>
+
+<template id="share-cover"><svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#f6f6fb"></rect>
+  <rect x="86" y="112" width="340" height="288" rx="30" fill="#ffffff" stroke="#e2e3f0" stroke-width="3"></rect>
+  <rect x="118" y="142" width="276" height="42" rx="12" fill="#f1f2fa"></rect>
+  <rect x="134" y="155" width="104" height="16" rx="8" fill="#d9dcf6"></rect>
+  <circle cx="346" cy="163" r="11" fill="#4f46e5"></circle>
+  <path d="M341 160l5 5 5-5" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path>
+  <circle cx="382" cy="163" r="11" fill="#e05252"></circle>
+  <path d="M377 163h10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"></path>
+  <line x1="118" y1="234" x2="394" y2="234" stroke="#eef0f8" stroke-width="2"></line>
+  <line x1="118" y1="296" x2="394" y2="296" stroke="#eef0f8" stroke-width="2"></line>
+  <line x1="240" y1="268" x2="240" y2="356" stroke="#b9bdd9" stroke-width="2.5" stroke-dasharray="4 6"></line>
+  <path d="M130 340 C 170 334, 196 250, 240 248 C 280 246, 296 336, 340 342 C 360 345, 374 340, 382 335" fill="none" stroke="#4f46e5" stroke-width="6" stroke-linecap="round"></path>
+  <circle cx="172" cy="318" r="10" fill="#23263a" stroke="#ffffff" stroke-width="4"></circle>
+  <circle cx="240" cy="248" r="13" fill="#4f46e5" stroke="#ffffff" stroke-width="4"></circle>
+  <circle cx="348" cy="340" r="10" fill="#23263a" opacity="0.45" stroke="#ffffff" stroke-width="4"></circle>
+</svg></template>
+
+<script>
+(function(){
+  var nameText=document.getElementById('tbNameText'),
+      nameBtn=document.getElementById('tbName'),
+      moreBtn=document.getElementById('tbMore'),
+      menu=document.getElementById('tbMenu'),
+      delBtn=document.getElementById('tbDel'),
+      renameOv=document.getElementById('ovRename'),
+      renameInput=document.getElementById('renameInput'),
+      renameOk=document.getElementById('renameOk'),
+      renameCancel=document.getElementById('renameCancel'),
+      delOv=document.getElementById('ovDelete'),
+      delName=document.getElementById('delName'),
+      delOk=document.getElementById('delOk'),
+      delCancel=document.getElementById('delCancel'),
+      toastEl=document.getElementById('tbToast'),
+      shape=document.getElementById('tbShape'),
+      flat=document.getElementById('tbFlat'),
+      toastTimer=null;
+  function toast(msg){
+    toastEl.textContent=msg;toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer=setTimeout(function(){toastEl.classList.remove('show')},2100);
+  }
+  function closeMenu(){menu.classList.remove('open')}
+  moreBtn.addEventListener('click',function(e){e.stopPropagation();menu.classList.toggle('open')});
+  document.addEventListener('click',function(e){
+    if(!menu.contains(e.target)&&e.target!==moreBtn)closeMenu();
+  });
+  Array.prototype.forEach.call(menu.querySelectorAll('.tb-item'),function(it){
+    it.addEventListener('click',function(){closeMenu();toast('示例操作：'+it.getAttribute('data-act'))});
+  });
+  function openRename(){
+    closeMenu();delOv.classList.remove('open');
+    renameInput.value=nameText.textContent;
+    renameOv.classList.add('open');
+    setTimeout(function(){renameInput.focus();renameInput.select()},30);
+  }
+  function closeRename(){renameOv.classList.remove('open')}
+  function confirmRename(){
+    if(!renameOv.classList.contains('open'))return;
+    var v=renameInput.value.trim();
+    if(!v){renameInput.focus();return}
+    nameText.textContent=v;
+    closeRename();toast('已重命名为「'+v+'」');
+  }
+  nameBtn.addEventListener('click',openRename);
+  renameOk.addEventListener('click',confirmRename);
+  renameCancel.addEventListener('click',closeRename);
+  function openDelete(){
+    closeMenu();
+    delName.textContent=nameText.textContent;
+    delOv.classList.add('open');
+    setTimeout(function(){delOk.focus()},30);
+  }
+  function closeDelete(){delOv.classList.remove('open')}
+  function confirmDelete(){
+    if(!delOv.classList.contains('open'))return;
+    nameText.textContent='默认平值预设';
+    shape.style.opacity='0';flat.style.opacity='1';
+    closeDelete();toast('已删除，回到默认平值预设');
+  }
+  delBtn.addEventListener('click',openDelete);
+  delOk.addEventListener('click',confirmDelete);
+  delCancel.addEventListener('click',closeDelete);
+  [renameOv,delOv].forEach(function(ov){
+    ov.addEventListener('click',function(e){if(e.target===ov)ov.classList.remove('open')});
+  });
+  document.addEventListener('keydown',function(e){
+    if(e.key==='Enter'){
+      if(renameOv.classList.contains('open')){e.preventDefault();confirmRename()}
+      else if(delOv.classList.contains('open')){e.preventDefault();confirmDelete()}
+    }else if(e.key==='Escape'){
+      closeRename();closeDelete();closeMenu();
+    }
+  });
+})();
+
+(function(){
+  var curve=document.getElementById('bpCurve'),
+      dotB=document.getElementById('bpDotB'),
+      ghost=document.getElementById('bpGhost'),
+      guide=document.getElementById('bpGuide'),
+      note=document.getElementById('bpNote'),
+      toggle=document.getElementById('bpToggle'),
+      segBtns=Array.prototype.slice.call(document.querySelectorAll('#bpSeg .seg-btn')),
+      BASE=160,
+      kA=-80,kB=-103,kC=28,
+      ax=105,bx=235,cx=375,S2=2*50*50,
+      mode='target',bypass=false,raf=null,
+      cur={w:1,d:1,g:0};
+  function g(x,m){var dx=x-m;return Math.exp(-(dx*dx)/S2)}
+  function yAt(x,w){return BASE+kA*g(x,ax)+kB*w*g(x,bx)+kC*g(x,cx)}
+  function draw(){
+    var d='';
+    for(var x=6;x<=454;x+=5){
+      d+=(d?'L':'M')+x+' '+yAt(x,cur.w).toFixed(1)+' ';
+    }
+    curve.setAttribute('d',d);
+    dotB.setAttribute('opacity',cur.d.toFixed(3));
+    ghost.setAttribute('opacity',cur.g.toFixed(3));
+    guide.setAttribute('opacity',((1-cur.w)*0.55).toFixed(3));
+  }
+  function computeTarget(){
+    if(!bypass)return{w:1,d:1,g:0};
+    return mode==='target'?{w:0,d:0.45,g:0}:{w:0,d:0,g:0.85};
+  }
+  function setNote(){
+    if(!bypass){note.textContent='';note.className='fig-status';return}
+    if(mode==='target'){note.textContent='点保留并变淡 · 线条弯开';note.className='fig-status ok'}
+    else{note.textContent='当前版本：点被一并隐藏';note.className='fig-status bad'}
+  }
+  function animateTo(t){
+    var from={w:cur.w,d:cur.d,g:cur.g},t0=performance.now(),D=260;
+    if(raf)cancelAnimationFrame(raf);
+    function step(now){
+      var p=Math.min(1,(now-t0)/D),e=1-Math.pow(1-p,3);
+      cur={w:from.w+(t.w-from.w)*e,d:from.d+(t.d-from.d)*e,g:from.g+(t.g-from.g)*e};
+      draw();
+      if(p<1)raf=requestAnimationFrame(step);
+    }
+    raf=requestAnimationFrame(step);
+  }
+  toggle.addEventListener('change',function(){bypass=toggle.checked;setNote();animateTo(computeTarget())});
+  segBtns.forEach(function(b){
+    b.addEventListener('click',function(){
+      mode=b.getAttribute('data-mode');
+      segBtns.forEach(function(x){x.classList.toggle('is-on',x===b)});
+      setNote();animateTo(computeTarget());
+    });
+  });
+  draw();setNote();
+})();
+
+(function(){
+  var fig=document.getElementById('figAnim'),
+      btn=document.getElementById('animPlay'),
+      nowLine=document.getElementById('animNowLine'),
+      newLine=document.getElementById('animNewLine'),
+      nowNode=document.getElementById('animNowNode'),
+      newNode=document.getElementById('animNewNode'),
+      X0=26,END=46,START=296,D=1300,STALL=380,
+      raf=null,start=null,played=false,
+      reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function easeIO(t){return t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2}
+  function setGeom(r,nowOp,newOp){
+    var x=END+(START-END)*r;
+    nowLine.setAttribute('x2',x);newLine.setAttribute('x2',x);
+    nowNode.setAttribute('cx',x);newNode.setAttribute('cx',x);
+    nowLine.setAttribute('opacity',nowOp);
+    newLine.setAttribute('opacity',newOp);
+  }
+  function tick(ts){
+    if(start===null)start=ts;
+    var t=ts-start,r,nowOp;
+    if(t<=D){r=1-easeIO(t/D);nowOp=1}
+    else if(t<=D+STALL){r=0;nowOp=1}
+    else{setGeom(0,0,0);btn.textContent='重播对比';raf=null;return}
+    setGeom(r,nowOp,Math.max(0,Math.min(1,r/0.34)).toFixed(3));
+    raf=requestAnimationFrame(tick);
+  }
+  function play(){
+    if(raf)cancelAnimationFrame(raf);
+    start=null;btn.textContent='播放中…';
+    raf=requestAnimationFrame(tick);
+  }
+  btn.addEventListener('click',play);
+  setGeom(1,1,1);
+  if(!reduce&&'IntersectionObserver' in window){
+    new IntersectionObserver(function(es,ob){
+      es.forEach(function(e){
+        if(e.isIntersecting&&!played){played=true;play();ob.disconnect()}
+      });
+    },{threshold:.4}).observe(fig);
+  }
+})();
+</script>
+
+</body></html>

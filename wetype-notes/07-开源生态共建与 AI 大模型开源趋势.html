@@ -1,0 +1,869 @@
+<!DOCTYPE html><html lang="zh-CN" data-recap-state="ok"><head><script>(function () {
+  var RESIZE = 'voice-recorder:resize';
+  var MEASURE = 'voice-recorder:measure';
+  var SCROLL = 'voice-recorder:scroll';
+  var STATE_ATTRIBUTE = 'data-recap-state';
+  var DEFAULT_STATE = 'ok';
+  var MEASURE_FALLBACK_DELAY = 120;
+  var pending = false;
+  var pendingTimer = null;
+  var lastHeight = 0;
+  var lastBackgroundColor;
+  var raf = window.requestAnimationFrame
+    || window.webkitRequestAnimationFrame
+    || function (callback) { return setTimeout(callback, 16); };
+
+  function readState() {
+    try {
+      return document.documentElement.getAttribute(STATE_ATTRIBUTE) || DEFAULT_STATE;
+    } catch (error) {
+      return DEFAULT_STATE;
+    }
+  }
+
+  function isBlankColor(color) {
+    return !color || color === 'transparent' || /^rgba\([^)]*,\s*0\s*\)$/.test(color);
+  }
+
+  function readBackgroundColor() {
+    try {
+      var elements = [document.body, document.documentElement];
+      for (var i = 0; i < elements.length; i += 1) {
+        if (!elements[i]) continue;
+        var color = getComputedStyle(elements[i]).backgroundColor;
+        if (isBlankColor(color)) continue;
+        // 半透明色无法直接作为外层底色，交给现有主题默认色兜底。
+        if (/^rgba\(/.test(color) && !/,\s*1\s*\)$/.test(color)) return '';
+        return color;
+      }
+    } catch (error) {
+      // 取色失败不影响高度同步。
+    }
+    return '';
+  }
+
+  function measure() {
+    pending = false;
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+    var body = document.body;
+    if (!body) return;
+    var style = getComputedStyle(body);
+    var height = Math.ceil(Math.max(body.scrollHeight, body.offsetHeight)
+      + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0));
+    var backgroundColor = readBackgroundColor();
+    if (height <= 0 || (height === lastHeight && backgroundColor === lastBackgroundColor)) return;
+    lastHeight = height;
+    lastBackgroundColor = backgroundColor;
+    window.parent.postMessage({
+      type: RESIZE,
+      height: height,
+      backgroundColor: backgroundColor,
+      state: readState(),
+    }, '*');
+  }
+
+  function reportHeight() {
+    if (pending) return;
+    pending = true;
+    // rAF 在后台标签或被节流时可能长期不触发，用定时器兜底解锁，避免闩锁永久卡住。
+    pendingTimer = setTimeout(measure, MEASURE_FALLBACK_DELAY);
+    raf(measure);
+  }
+
+  window.addEventListener('message', function (event) {
+    if (event.source !== window.parent || !event.data || event.data.type !== MEASURE) return;
+    lastHeight = 0;
+    reportHeight();
+  });
+
+  function scrollToAnchor(hash) {
+    if (window.parent === window || !hash || hash.charAt(0) !== '#') return;
+    // 保留原生导航，直接读取浏览器选中的目标；ID 编码、旧式 name 和 :target 语义均由浏览器处理。
+    var target = document.querySelector(':target');
+    if (!target) {
+      var name = hash.slice(1);
+      try { name = decodeURIComponent(name); } catch (error) { /* 保留非标准编码的 ID。 */ }
+      if (name && name.toLowerCase() !== 'top') return;
+    }
+    if (target && !target.getClientRects().length) return;
+    // :target 或正文 hashchange 处理可能展开内容，先同步高度，避免父页按旧高度截断坐标。
+    measure();
+    // 使用正文文档坐标：原生导航可能先滚动旧尺寸的 iframe，全文扩高后内部滚动会归零。
+    var top = target ? target.getBoundingClientRect().top + (window.pageYOffset || 0) : 0;
+    if (target) top -= parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+    if (!isFinite(top)) return;
+    window.parent.postMessage({ type: SCROLL, top: Math.max(0, top) }, '*');
+  }
+
+  if (document.addEventListener) {
+    document.addEventListener('click', function (event) {
+      if (event.defaultPrevented || event.button !== 0
+        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var link = event.target;
+      while (link && (!link.tagName || link.tagName.toLowerCase() !== 'a')) link = link.parentNode;
+      if (!link || window.parent === window) return;
+      var previousURL = window.location.href;
+      // 捕获阶段只观察。等正文的 document/window 委托及默认动作完成后再检查是否被取消。
+      setTimeout(function () {
+        if (event.defaultPrevented || window.location.href !== previousURL || link.hasAttribute('download')) return;
+        var base = document.querySelector('base[target]');
+        var target = link.getAttribute('target') || (base && base.getAttribute('target'));
+        if (target && target.toLowerCase() !== '_self') return;
+        var href = link.href;
+        if (typeof href !== 'string' || href !== previousURL) return;
+        var separator = href.indexOf('#');
+        // 只补同一 URL 的重复点击；新的 fragment 由原生导航和 hashchange 处理。
+        if (separator >= 0) scrollToAnchor(href.slice(separator));
+      }, 0);
+    }, true);
+  }
+  window.addEventListener('hashchange', function () {
+    var href = window.location.href;
+    setTimeout(function () {
+      if (window.location.href !== href) return;
+      var separator = href.indexOf('#');
+      // location.hash 无法区分没有 fragment 和空 #；前者保留浏览器的历史位置恢复。
+      if (separator >= 0) scrollToAnchor(href.slice(separator));
+    }, 0);
+  });
+
+  function watchImages() {
+    var images = document.images || [];
+    for (var i = 0; i < images.length; i += 1) {
+      if (images[i].complete || !images[i].addEventListener) continue;
+      images[i].addEventListener('load', reportHeight);
+      images[i].addEventListener('error', reportHeight);
+    }
+  }
+
+  function observe() {
+    if (window.ResizeObserver) {
+      var sizeObserver = new ResizeObserver(reportHeight);
+      sizeObserver.observe(document.documentElement);
+      if (document.body) sizeObserver.observe(document.body);
+    }
+    if (window.MutationObserver) {
+      // 子树变化也要观察：未标注宽高的图片和异步样式都会改变正文高度。
+      new MutationObserver(reportHeight).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme'],
+        childList: true,
+        subtree: true,
+      });
+    }
+    if (window.matchMedia) {
+      var theme = window.matchMedia('(prefers-color-scheme: dark)');
+      if (theme.addEventListener) theme.addEventListener('change', reportHeight);
+      else if (theme.addListener) theme.addListener(reportHeight);
+    }
+    watchImages();
+    reportHeight();
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+      document.fonts.ready.then(reportHeight);
+    }
+  }
+
+  if (document.readyState === 'loading' && document.addEventListener) {
+    document.addEventListener('DOMContentLoaded', observe);
+  } else {
+    observe();
+  }
+  window.addEventListener('load', reportHeight);
+  window.addEventListener('resize', reportHeight);
+})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="content-status" content="substantive">
+<meta name="artifact-kind" content="doc">
+<title>开源生态共建与 AI 大模型开源趋势</title>
+<style>
+*,*::before,*::after{box-sizing:border-box}
+:root{
+  --page-bg:#f6f8fb;
+  --surface:#ffffff;
+  --surface-2:#eef2f8;
+  --surface-3:#e4ebf5;
+  --text:#1c2733;
+  --muted:#51617a;
+  --accent:#2563c7;
+  --accent-strong:#1e4fa6;
+  --accent-soft:#e4edfa;
+  --secondary:#0e7a6f;
+  --secondary-soft:#e0f0ed;
+  --border:#dce3ee;
+  --border-strong:#c3d0e3;
+  --warn:#9a5a10;
+  --warn-soft:#f7ecd9;
+  --btn-text:#ffffff;
+  --heat-0:#e2e8f2;
+  --heat-1:#b7cfee;
+  --heat-2:#7ba6e0;
+  --heat-3:#3e7ecf;
+  --heat-4:#2563c7;
+  --radius:14px;
+  --shadow:0 1px 2px rgba(28,39,51,.04),0 10px 28px -20px rgba(28,39,51,.28);
+  --font:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;
+  color-scheme:light dark;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --page-bg:#12161d;
+    --surface:#1a2029;
+    --surface-2:#1f2731;
+    --surface-3:#28323f;
+    --text:#e8edf4;
+    --muted:#a7b4c6;
+    --accent:#6ea1f5;
+    --accent-strong:#9cbdf8;
+    --accent-soft:rgba(110,161,245,.16);
+    --secondary:#4fbfae;
+    --secondary-soft:rgba(79,191,174,.15);
+    --border:#2c3644;
+    --border-strong:#3b495a;
+    --warn:#dfa45f;
+    --warn-soft:rgba(223,164,95,.13);
+    --btn-text:#0d1420;
+    --heat-0:#26303d;
+    --heat-1:#324c74;
+    --heat-2:#3f6ca6;
+    --heat-3:#5a8ccc;
+    --heat-4:#6ea1f5;
+    --shadow:none;
+  }
+}
+html{scroll-behavior:smooth}
+html,body{background-color:var(--page-bg)}
+body{margin:0;font-family:var(--font);color:var(--text);font-size:15.5px;line-height:1.7;-webkit-font-smoothing:antialiased}
+b,strong{font-weight:700;color:var(--accent-strong)}
+.num{font-variant-numeric:tabular-nums}
+.wrap{max-width:840px;margin:0 auto;padding:0 18px 60px}
+
+/* 头部 */
+.hero{padding:46px 0 6px}
+.hero-kicker{display:inline-flex;align-items:center;gap:9px;font-size:12.5px;font-weight:700;letter-spacing:.14em;color:var(--accent);margin:0}
+.hero-kicker::before{content:"";width:22px;height:2px;background:var(--accent);border-radius:2px}
+h1{margin:14px 0 12px;font-size:clamp(25px,5.2vw,37px);line-height:1.28;letter-spacing:.01em}
+.hero-deck{margin:0;color:var(--muted);font-size:15.5px;max-width:62ch}
+.toc{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.toc a{display:inline-block;padding:6px 14px;border-radius:999px;border:1px solid var(--border-strong);background:var(--surface);color:var(--text);text-decoration:none;font-size:13px;font-weight:600;transition:border-color .15s,color .15s}
+.toc a:hover{border-color:var(--accent);color:var(--accent-strong)}
+.toc a b{margin-right:6px}
+
+/* Part 分区 */
+.part{margin-top:44px;scroll-margin-top:16px}
+.part-head{display:flex;align-items:flex-start;gap:14px;padding-top:20px;border-top:2px solid var(--border-strong);margin-bottom:16px}
+.part-no{flex:0 0 auto;font-size:11.5px;font-weight:800;letter-spacing:.1em;color:var(--accent);background:var(--accent-soft);padding:5px 11px;border-radius:999px;margin-top:5px}
+.part-head h2{margin:0;font-size:21.5px;line-height:1.3}
+.part-meta{margin:3px 0 0;font-size:13px;color:var(--muted)}
+
+/* 引导条 */
+.q-strip{background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:13px 16px;margin:0 0 16px}
+.q-tag{display:block;font-size:12px;font-weight:800;letter-spacing:.1em;color:var(--accent);margin-bottom:6px}
+.q-strip ol{margin:0;padding-left:19px;font-size:13.5px;color:var(--muted)}
+.q-strip li{margin:2px 0}
+.q-strip p{margin:0;font-size:13.5px;color:var(--muted)}
+.q-strip b{color:var(--accent-strong)}
+
+/* 模块 */
+.module{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:22px 22px 20px;margin:0 0 18px;box-shadow:var(--shadow)}
+.module > :first-child{margin-top:0}
+.module > :last-child{margin-bottom:0}
+.module h3{position:relative;font-size:19px;line-height:1.4;margin:0 0 10px;padding-left:15px}
+.module h3::before{content:"";position:absolute;left:0;top:8px;width:5px;height:17px;border-radius:3px;background:linear-gradient(180deg,var(--accent),var(--secondary))}
+.module p{margin:9px 0;font-size:14.5px}
+.pts{list-style:none;margin:10px 0;padding:0}
+.pts li{position:relative;padding:6px 0 6px 20px;font-size:14.5px}
+.pts li::before{content:"";position:absolute;left:3px;top:16px;width:7px;height:7px;border-radius:2px;background:var(--accent);opacity:.5}
+.insight{margin:14px 0 0;padding:10px 14px;border-left:3px solid var(--secondary);background:var(--secondary-soft);border-radius:0 10px 10px 0;font-size:13.5px}
+.insight :is(b,strong){color:var(--secondary)}
+.note{margin:12px 0 0;padding:10px 14px;border-left:3px solid var(--accent);background:var(--accent-soft);border-radius:0 10px 10px 0;font-size:13.5px}
+
+/* 图形外壳 */
+figure.fig{margin:16px 0;padding:16px 16px 14px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px}
+.fig-note{margin:10px 0 0;font-size:12px;color:var(--muted)}
+
+/* 三方联动 */
+.hub-row{display:flex;gap:10px;flex-wrap:wrap}
+.hub-core{flex:1 1 240px;background:var(--accent-soft);border:1px solid var(--accent);border-radius:10px;padding:10px 14px;font-weight:700;font-size:14.5px;color:var(--accent-strong)}
+.hub-core span{display:block;font-weight:400;font-size:12.5px;color:var(--muted)}
+.hub-gov{flex:0 1 auto;background:var(--secondary-soft);border:1px dashed var(--secondary);border-radius:10px;padding:10px 14px;color:var(--secondary);font-weight:700;font-size:13.5px}
+.hub-gov span{display:block;font-weight:400;color:var(--muted)}
+.tri{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px}
+.node{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:11px 13px}
+.node h4{margin:0 0 4px;font-size:14.5px;color:var(--accent-strong)}
+.node p{margin:0;font-size:12.5px;color:var(--muted);line-height:1.55}
+.gap-strip{margin-top:12px;background:var(--warn-soft);border-left:3px solid var(--warn);border-radius:0 10px 10px 0;padding:10px 14px;font-size:13px}
+.gap-strip b{color:var(--warn)}
+
+/* 热力图对比 */
+.hm-wrap{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.hm-card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px}
+.hm-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:9px;flex-wrap:wrap}
+.hm-name{font-weight:700;font-size:14px}
+.hm-name .real{display:none;color:var(--secondary)}
+.hm-name .mask{display:inline}
+fig.revealed .hm-name .real{display:inline}
+fig.revealed .hm-name .mask{display:none}
+.hm-count{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.hm-grid{display:grid;grid-template-columns:repeat(22,1fr);gap:2px}
+.hm-grid i{display:block;width:100%;aspect-ratio:1;border-radius:2px}
+.hm-reveal{display:none;margin-top:9px;font-size:12.5px;font-weight:600;color:var(--secondary)}
+fig.revealed .hm-reveal{display:block}
+.hm-foot{display:flex;gap:12px;align-items:center;margin-top:13px;flex-wrap:wrap}
+.btn{appearance:none;border:1px solid var(--accent);background:var(--accent);color:var(--btn-text);font:inherit;font-size:13.5px;font-weight:600;padding:7px 18px;border-radius:9px;cursor:pointer}
+.btn:hover{filter:brightness(1.07)}
+.btn:active{transform:translateY(1px)}
+.hm-verdict{margin:0;font-size:13.5px;color:var(--muted);flex:1 1 220px}
+.hm-verdict.is-flipped{color:var(--secondary);font-weight:600}
+
+/* 迭代流程 */
+.evo{list-style:none;margin:0;padding:0;display:grid;gap:18px}
+.evo-step{position:relative;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+.evo-step::after{content:"↓";position:absolute;left:50%;bottom:-16px;transform:translateX(-50%);font-size:12px;font-weight:700;color:var(--muted);line-height:1}
+.evo-step.no-arrow::after{display:none}
+.evo-badge{display:block;font-size:12px;font-weight:800;letter-spacing:.08em;color:var(--accent)}
+.evo-step p{margin:4px 0 9px;font-size:12.5px;color:var(--muted);line-height:1.6}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.chips li{font-size:12px;padding:3px 9px;border-radius:999px;background:var(--surface-2);border:1px solid var(--border);color:var(--text)}
+.evo-merge{background:var(--accent-soft);border:1px solid var(--accent);border-radius:10px;padding:11px 14px;font-size:13.5px;font-weight:650;color:var(--accent-strong)}
+@media(min-width:680px){
+  .evo{grid-template-columns:1fr 1fr 1fr;gap:18px}
+  .evo-step::after{content:"→";left:auto;right:-15px;top:50%;bottom:auto;transform:translateY(-50%)}
+  .evo-merge{grid-column:1/-1}
+}
+
+/* 角色进阶 */
+.path{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.stage{padding:7px 16px;border-radius:999px;background:var(--surface);border:1.5px solid var(--border-strong);font-weight:700;font-size:14px}
+.stage-end{border-color:var(--accent);color:var(--accent-strong);background:var(--accent-soft)}
+.path-arrow{color:var(--muted);font-weight:700}
+.path-note{font-size:12.5px;color:var(--muted);margin:9px 0 0}
+.cycle{display:flex;gap:6px;flex-wrap:wrap;margin-top:11px;align-items:center}
+.cycle span{font-size:12px;padding:3px 10px;border-radius:6px;background:var(--secondary-soft);color:var(--secondary);font-weight:700}
+.cycle em{font-size:12px;color:var(--muted);font-style:normal}
+
+/* 太乙板块 */
+.blocks{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.block{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 13px}
+.block h4{margin:0 0 4px;font-size:14px;color:var(--accent-strong)}
+.block p{margin:0;font-size:12.5px;color:var(--muted);line-height:1.55}
+.badge-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.badge-chips span{font-size:12px;padding:4px 11px;border-radius:999px;background:var(--secondary-soft);color:var(--secondary);font-weight:600}
+
+/* 问题分类 */
+.prob-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.prob{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 13px}
+.prob h4{margin:0 0 8px;font-size:14px}
+.prob ul{margin:0;padding:0;list-style:none;font-size:12.5px;color:var(--muted)}
+.prob li{padding:4px 0;border-top:1px dashed var(--border);line-height:1.55}
+.prob li:first-child{border-top:0;padding-top:0}
+.quote{margin:9px 0 0;padding:7px 9px;background:var(--secondary-soft);border-radius:8px;color:var(--secondary);font-size:12.5px;line-height:1.55}
+.pn{margin-right:3px}
+.pn.p1{color:var(--accent)}.pn.p2{color:var(--secondary)}.pn.p3{color:var(--warn)}
+
+/* 时间线 */
+.tl{list-style:none;margin:0;padding:0}
+.tl li{position:relative;padding:0 0 15px 22px;border-left:2px solid var(--border-strong);margin-left:6px}
+.tl li:last-child{border-left-color:transparent;padding-bottom:2px}
+.tl li::before{content:"";position:absolute;left:-6px;top:5px;width:10px;height:10px;border-radius:50%;background:var(--page-bg);border:2px solid var(--muted)}
+.tl li.tl-key::before{background:var(--accent);border-color:var(--accent)}
+.tl-date{display:inline-block;font-size:11.5px;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums;letter-spacing:.05em;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin-bottom:3px}
+.tl li p{margin:0;font-size:13.5px;line-height:1.65}
+.tl li.tl-key p b{color:var(--accent-strong)}
+
+/* 四层回报 */
+.layers{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.layers li{display:flex;gap:12px;align-items:flex-start;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:11px 13px}
+.ln{flex:0 0 30px;height:30px;border-radius:8px;display:grid;place-items:center;font-weight:800;font-size:14px;color:var(--btn-text)}
+.layers li:nth-child(1) .ln{background:var(--heat-2)}
+.layers li:nth-child(2) .ln{background:var(--heat-3)}
+.layers li:nth-child(3) .ln{background:var(--heat-4)}
+.layers li:nth-child(4) .ln{background:var(--secondary)}
+.layers strong{display:block;font-size:14px;margin-bottom:2px}
+.layers p{margin:0;font-size:12.8px;color:var(--muted);line-height:1.6}
+
+/* 条形图 */
+.bars{display:grid;gap:9px}
+.bar-row{display:grid;grid-template-columns:104px 1fr 78px;gap:10px;align-items:center}
+.bar-label{font-size:12.5px;text-align:right;font-weight:600}
+.bar-track{height:18px;background:var(--surface-3);border-radius:5px;overflow:hidden}
+.bar-fill{height:100%;border-radius:5px;background:var(--heat-4)}
+.bar-fill.f2{background:var(--heat-3)}
+.bar-fill.f3{background:var(--heat-2)}
+.bar-val{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.chips-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{font-size:12px;padding:4px 11px;border-radius:999px;background:var(--surface);border:1px solid var(--border)}
+.chip b{color:var(--accent-strong)}
+
+/* 页脚 */
+.page-foot{margin-top:36px;padding:14px 2px 0;border-top:1px solid var(--border);color:var(--muted);font-size:13px}
+
+@media(max-width:680px){
+  .tri,.hm-wrap,.prob-grid{grid-template-columns:1fr}
+  .part-head{flex-direction:column;gap:4px}
+}
+@media(max-width:560px){
+  body{font-size:15px}
+  .module{padding:18px 16px 17px}
+  .blocks{grid-template-columns:1fr}
+  .bar-row{grid-template-columns:86px 1fr 70px}
+  .bar-label{font-size:11.5px}
+  .hero{padding-top:34px}
+}
+</style>
+<style id="recording-agent-mobile-safety">
+/* Component-name-agnostic mobile safety net.
+   Structural guarantees are expressed against CSS Grid/Flex behaviour and
+   generic attribute hooks rather than a fixed class vocabulary, so generating
+   models may invent component names freely for any recording type. */
+*, *::before, *::after { box-sizing: border-box; }
+html { width: 100%; min-width: 0; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { width: 100%; min-width: 0; margin: 0; overflow-wrap: break-word; }
+main, header, footer, nav, section, article, aside, figure, div, ul, ol, li, dl, dd, details { min-width: 0; }
+img, picture, video, canvas, svg { display: block; max-width: 100%; height: auto; }
+pre, code, kbd, samp { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, blockquote, figcaption { overflow-wrap: anywhere; }
+input, textarea, select, button { max-width: 100%; font: inherit; }
+/* Any table gets a scroll container by intent or by generic hook. */
+.table-scroll, .table-wrap, .matrix-wrap, [data-table-scroll], [data-scroll-x] {
+  max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+.table-scroll > table, .table-wrap > table, .matrix-wrap > table,
+[data-table-scroll] > table, [data-scroll-x] > table { margin: 0; }
+/* Numbered step rows: keep body copy out of the counter track. */
+.step-item, [data-step-item] { grid-template-columns: 32px minmax(0, 1fr) !important; }
+.step-item::before, [data-step-item]::before { grid-column: 1 !important; grid-row: 1 !important; }
+.step-item > :empty, [data-step-item] > :empty { display: none !important; }
+.step-item > *, [data-step-item] > * { grid-column: 2 !important; min-width: 0 !important; }
+.data-value, .metric-value, [data-value] { max-width: 100%; font-variant-numeric: tabular-nums; }
+/* A single surviving child of ANY grid spans the full row. Applied to every
+   element that declares a grid, so unknown component names are covered too. */
+[class*="grid"] > :only-child,
+[class*="board"] > :only-child,
+[class*="cluster"] > :only-child,
+[class*="row"] > :only-child,
+[class*="split"] > :only-child,
+[class*="cols"] > :only-child,
+[class*="columns"] > :only-child,
+[class*="layout"] > :only-child,
+[class*="panel"] > :only-child,
+[data-grid] > :only-child,
+[data-cols] > :only-child {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+}
+@media (max-width: 600px) {
+  body { font-size: 14.5px !important; line-height: 1.62 !important; }
+  :where(body > main, body > .report-shell, body > .report, body > .container, body > [data-shell]) {
+    width: calc(100% - 40px) !important;
+    max-width: 100% !important;
+    margin-inline: auto !important;
+  }
+  h1 { font-size: 29px !important; line-height: 1.22 !important; letter-spacing: 0 !important; }
+  h2 { font-size: 22px !important; line-height: 1.3 !important; letter-spacing: 0 !important; }
+  h3 { font-size: 16px !important; line-height: 1.42 !important; letter-spacing: 0 !important; }
+  /* Generic collapse: every multi-column grid becomes single column unless it
+     explicitly opts into staying paired (data-keep-columns) or is a table. */
+  [class*="grid"]:not([data-keep-columns]),
+  [class*="board"]:not([data-keep-columns]),
+  [class*="split"]:not([data-keep-columns]),
+  [class*="cols"]:not([data-keep-columns]),
+  [class*="columns"]:not([data-keep-columns]),
+  [class*="layout"]:not([data-keep-columns]),
+  [data-grid]:not([data-keep-columns]) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  /* Compact numeric clusters may stay two-up, but a trailing odd card must
+     span both columns so no empty half-row is left on narrow screens. */
+  [data-keep-columns] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  [data-keep-columns] > :last-child:nth-child(odd) { grid-column: 1 / -1 !important; }
+  [data-span-all], [data-value-kind="formula"], [data-value-kind="range"] { grid-column: 1 / -1 !important; }
+  /* Horizontal flows become vertical. */
+  [class*="flow"], [class*="chain"], [class*="timeline"] { flex-direction: column !important; }
+  [class*="arrow"] { transform: rotate(90deg); min-height: 16px !important; }
+  table { font-size: 12.5px; }
+  th, td { padding: 9px 8px !important; }
+  nav { max-width: 100%; }
+  nav[data-scrollable] { overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+  button, summary, [role="button"] { min-width: 44px; min-height: 44px; }
+  nav a { display: inline-flex; min-width: 44px; min-height: 44px; padding: 6px 10px !important; align-items: center; justify-content: center; font-size: 12.5px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+</style>
+<style id="recording-agent-first-viewport-safety">
+body > :first-child { margin-top: 0 !important; }
+:where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+  [class*="hero"], [class*="cover"], [data-hero]
+):first-child {
+  min-height: auto !important;
+  max-height: none !important;
+  margin-top: 0 !important;
+  padding-top: min(40px, 8vw) !important;
+}
+@media (max-width: 600px) {
+  :where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+    [class*="hero"], [class*="cover"], [data-hero]
+  ):first-child { padding-top: 20px !important; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <p class="hero-kicker">开源生态 · 校园分享纪要</p>
+  <h1>开源生态共建与 AI 大模型开源趋势</h1>
+  <p class="hero-deck">活动在浙江工业大学举行，三场报告依次回答：开源贡献如何被度量与激励、产业资源如何链接人才培养、大模型开源究竟是不是一门划算的技术与商业决策。</p>
+  <nav class="toc">
+    <a href="#p1"><b>①</b>贡献评价与高校落地</a>
+    <a href="#p2"><b>②</b>产业实践与建议</a>
+    <a href="#p3"><b>③</b>大模型开源趋势</a>
+  </nav>
+</header>
+
+<!-- ============ PART 1 ============ -->
+<section class="part" id="p1">
+  <div class="part-head">
+    <span class="part-no">PART 1</span>
+    <div>
+      <h2>开源贡献评价与高校落地</h2>
+      <p class="part-meta">于教授 · 浙江大学（太乙平台）</p>
+    </div>
+  </div>
+
+  <div class="q-strip">
+    <span class="q-tag">报告一开篇的四个问题</span>
+    <ol>
+      <li>为什么需要各方协同，开展科学教育与生态建设？</li>
+      <li>怎样做开源，才能被彼此认可？</li>
+      <li>教学如何协同推进？</li>
+      <li>学校的探索达到什么效果，才算有效尝试？</li>
+    </ol>
+  </div>
+
+  <article class="module">
+    <h3>都在推开源，却没形成合力</h3>
+    <p>开源生态是一个大家庭，需要各方力量共同推进；政府也在做宏观引导。但同步推进时，各自的堵点很具体：</p>
+    <figure class="fig" data-visual-id="community-school-enterprise-linkage" data-visual-title="社区、学校与企业三方联动示意" data-visual-type="关系示意图" data-visual-relation="社区、高校、企业推进开源生态各有堵点，政府宏观引导，整体尚未形成合力" data-visual-source="学校和这个企业之间的一个联动互动……还没有形成一种合力">
+      <div class="hub-row">
+        <div class="hub-core">开源生态建设<span>一个需要各方力量共同推进的“大家庭”</span></div>
+        <div class="hub-gov">政府<span>宏观引导已在做</span></div>
+      </div>
+      <div class="tri" data-grid="">
+        <div class="node"><h4>社区</h4><p>缺进高校的稳定渠道，一个学校一个学校去推，成本非常高</p></div>
+        <div class="node"><h4>高校</h4><p>学生最关心毕业与就业，老师最关心评职称</p></div>
+        <div class="node"><h4>企业</h4><p>不想等毕业三年才认识人才，盼入学即熟悉其技术生态与技术栈</p></div>
+      </div>
+      <div class="gap-strip"><b>共同短板</b>：大家都在努力，但还没有形成合力——缺共同话题，缺互相认可的机制。</div>
+    </figure>
+    <div class="insight">缺的就是一个“<b>抓手</b>”：既是彼此认可的<b>平台机制</b>，也是一套各处都能落地的<b>执行体系</b>，再加上一种把社区、企业、高校连接起来的<b>有效方式</b>。</div>
+  </article>
+
+  <article class="module">
+    <h3>数格子，量不出价值</h3>
+    <p>社区里最常见的度量是<strong>贡献热力图</strong>：提交的 PR 越多，墙越满、颜色越深——它量的是活跃度和数量。点一下，看看直觉准不准：</p>
+    <figure class="fig" id="hmFig" data-visual-id="contribution-heatmap-compare" data-visual-title="贡献热力图对比：数量不等于价值" data-visual-type="交互对比图" data-visual-relation="约3–4K与约20K年提交对比，只看数量会误判，揭晓身份后判断反转" data-visual-source="他的一个总共的提交是3K左右，将近4K，下一个呢是20K……很显然是下面这个贡献者最佳">
+      <div class="hm-wrap" data-grid="">
+        <div class="hm-card">
+          <div class="hm-head"><span class="hm-name"><span class="mask">开发者 A</span><span class="real">Linux 内核核心作者</span></span><span class="hm-count">约 3–4K 提交/年</span></div>
+          <div class="hm-grid" id="gridA" data-grid=""></div>
+          <p class="hm-reveal">一辈子主要做了两个项目：Linux 内核与 Git，都被全球使用</p>
+        </div>
+        <div class="hm-card">
+          <div class="hm-head"><span class="hm-name"><span class="mask">开发者 B</span><span class="real">热门 Agent 框架核心开发者</span></span><span class="hm-count">约 20K 提交/年</span></div>
+          <div class="hm-grid" id="gridB" data-grid=""></div>
+          <p class="hm-reveal">当下出名的极简 Agent 框架的核心贡献开发者</p>
+        </div>
+      </div>
+      <div class="hm-foot">
+        <button class="btn" id="hmToggle" type="button" aria-pressed="false">揭晓身份</button>
+        <p class="hm-verdict" id="hmVerdict">直觉判断：B 的格子更满、颜色更深，贡献量级更大？先别急，看看他们是谁。</p>
+      </div>
+    </figure>
+    <p>身份亮出来，判断立刻反转：格子少的是 <strong>Linux 内核的核心贡献者</strong>，格子多的是热门 Agent 框架的核心开发者，两人都很厉害——只看数量会误判，因为大家真正认的是<strong>所做之事的价值</strong>。</p>
+    <p>于是问题变成：开源社区该度量什么？数量与质量之争，答案倾向<strong>质量</strong>——而质量需要一把量化标尺。</p>
+  </article>
+
+  <article class="module">
+    <h3>三版合一的质量标尺</h3>
+    <p>报告给出三步迭代，<strong>三版合并不替代</strong>：</p>
+    <figure class="fig" data-visual-id="metric-evolution-versions" data-visual-title="贡献评价体系的三次迭代" data-visual-type="迭代流程图" data-visual-relation="静态量化、动态运行验证、人机协同度量三版合并，构成完整的开源贡献价值度量" data-visual-source="这三个版本不是替代，是合并在一起的……做了比较相对完整的开源贡献的价值度量">
+      <ol class="evo" data-grid="">
+        <li class="evo-step">
+          <span class="evo-badge">V1 · 静态刻画</span>
+          <p>程序不运行时，基于生态数据从定性与定量两个角度宏观刻画代码价值</p>
+          <ul class="chips"><li>项目选择</li><li>项目价值</li><li>变更类型</li><li>内容价值</li></ul>
+        </li>
+        <li class="evo-step">
+          <span class="evo-badge">V2 · 动态验证</span>
+          <p>可运行、可测试环境下刻画 8 个质量维度；依赖大规模自动化构建与执行，并做了增量环境的自构建、自迭代</p>
+          <ul class="chips"><li>正确性</li><li>意图一致性</li><li>可维护性</li><li>测试充分性</li><li>文档一致性</li><li>等 8 个维度</li></ul>
+        </li>
+        <li class="evo-step no-arrow">
+          <span class="evo-badge">V3 · 人机协同</span>
+          <p>AI 赋能环境：基于交互轨迹数据，从至少 6 个角度刻画人的能力</p>
+          <ul class="chips"><li>问题理解清晰度</li><li>任务规划性价比</li><li>过程调控</li><li>质量验证</li><li>等至少 6 个角度</li></ul>
+        </li>
+        <li class="evo-merge">三版合并 ＝ 相对完整的开源贡献价值度量</li>
+      </ol>
+    </figure>
+    <p><strong>静态</strong>一版靠程序分析撑腰。同样的 PR，价值差别很大：同一个冒泡排序，放进核心系统还是放进音乐播放器，分量不同；变更可能是新特性、文档小修，也可能是修复高危漏洞；改系统架构层牵一发而动全身，改错一个前端图标只影响展示效果——复杂度与影响面，交给程序分析来算。</p>
+    <p><strong>动态</strong>一版回答“静态够不够”：代码不运行就只是一个文件。能否正确运行、测试是否充分、意图是否一致、安全是否有保障，都要跑起来验证。</p>
+    <p><strong>人机协同</strong>一版回应 AI 时代：代码可能由机器按指令生成，只看最终作品不够；面对大量候选方案，<strong>人的判断是否起决定性作用</strong>，才是价值的新锚点。</p>
+    <p>这套标尺不只服务开源社区，在腾讯内部同样适用。</p>
+    <div class="note">AI 把 PR 的生产成本压到极低——让工具自己扫一两个 issue 就能提 PR；但社区的检验、代码评审与合并仍需专人，成本很高。由此产生两个直接的社区服务课题：<b>哪些 PR 最该优先合并</b>、<b>哪些应该合并到一起</b>（用 AI 写的 PR 往往要么特别长、要么特别短）。</div>
+  </article>
+
+  <article class="module">
+    <h3>社区如何评“一群人”</h3>
+    <p>社区不是一个人在努力，群体也需要激励与评价机制——已与多个社区合作设计。</p>
+    <figure class="fig" data-visual-id="community-role-path" data-visual-title="社区角色进阶与周期评价" data-visual-type="进阶流程图" data-visual-relation="成员随参与深度与广度由使用者进阶为参与者、Committer，配套月度至全年度动态评价" data-visual-source="最初的可能就是一个使用者，逐渐的变成了社区的参与者……季度性、月度性、半年度和全年度的一个评价">
+      <div class="path">
+        <span class="stage">使用者</span><span class="path-arrow">→</span>
+        <span class="stage">参与者</span><span class="path-arrow">→</span>
+        <span class="stage stage-end">Committer</span>
+      </div>
+      <p class="path-note">角色随参与深度与广度进阶，能力变化随之显现；社区里还有 SIG（特别兴趣小组）这一层组织</p>
+      <div class="cycle"><span>月度</span><span>季度</span><span>半年</span><span>全年</span><em>—— 动态评价周期</em></div>
+    </figure>
+    <p>统计规则重点关心：<strong>参与度</strong>、<strong>贡献成效</strong>、<strong>持续</strong>的活跃与互动；对 commit 的要求越来越高——不只看量，更引入前面那套<strong>质量评价</strong>。对社区核心成员，看其对技术方向未来决策的作用、对新人的提拔与辅导；对 SIG，看协作频率与持续治理。共性维度之外，各社区还有特性维度。</p>
+    <p>落点是两个评分角度：<strong>持续参与</strong> 与 <strong>可追溯的数据记录</strong>。量化不同领域与对象时，量纲、样本规模、职责都有差异——社区已就一套公认的统一量化机制达成一致来消解差异。</p>
+  </article>
+
+  <article class="module">
+    <h3>写进政策的校内激励</h3>
+    <p>评价体系再好，缺了校内机制引导，参与开源的仍只是凭兴趣的小众群体。浙江大学把开源写进了政策：</p>
+    <ul class="pts">
+      <li><strong>短周期（2021 年起）</strong>：开源贡献纳入学生综合素质评价，计入第二年度<strong>评奖评优</strong>，一年内就有明确反馈。</li>
+      <li><strong>长周期（2020 年写进政策）</strong>：电子信息类研究生开源达标<strong>可直接毕业</strong>。早期靠学术委员会评估，如今评估细则在系统里一次性读出——个人报告的指标项全部通过，在浙大可提交学办，作为<strong>发表论文或申请专利的等效替代</strong>完成成果认定。</li>
+      <li><strong>课程与对接</strong>：开设《开源软件前沿技术》课程，理论加动手实践；GitHub 等平台上接近 <strong>6 亿</strong>开源项目，学生很难在海量项目里找到兴趣点——于是持续邀请各大互联网厂商<strong>带着优秀开源项目进校分享</strong>，形成对接平台。</li>
+      <li><strong>向外推广</strong>：评奖评优机制已在东北大学、南航等高校直接使用，也希望浙工大等引入；国家级示范性软件学院联盟 <strong>33 所</strong>院校（清华、北大、上交、复旦等）的年度考核报告经此评审，数据汇聚上报教育部。</li>
+    </ul>
+  </article>
+
+  <article class="module">
+    <h3>太乙平台：从度量到出口</h3>
+    <p>校内机制、社区认可之外，还需要一个联动的平台——<strong>太乙平台</strong>，共四个板块：</p>
+    <figure class="fig" data-visual-id="taiyi-platform-blocks" data-visual-title="太乙平台的四大板块" data-visual-type="结构图" data-visual-relation="太乙平台承载自动化贡献评价、赛事托管运营、开源应用创新赛与揭榜挂帅选榜四大板块" data-visual-source="这个平台呢其实就是我们现在的一个叫太乙平台……把企业的問題放在这个平台上">
+      <div class="blocks" data-grid="">
+        <div class="block"><h4>① 贡献评价</h4><p>对个人做自动化、相对科学的刻画与量化评价</p></div>
+        <div class="block"><h4>② 赛事托管与运营</h4><p>联合众多社区办赛，背后多为大型互联网公司，贡献可换福利</p></div>
+        <div class="block"><h4>③ 开源应用创新赛</h4><p>常态化运行，引导大家求解社区、企业里的真问题——既是知识巩固，也是对前沿技术的学习</p></div>
+        <div class="block"><h4>④ 揭榜挂帅选榜</h4><p>把企业问题放上榜单（类似华为常做的揭榜挂帅），学生选作实训或毕业课题</p></div>
+      </div>
+    </figure>
+    <div class="badge-chips"><span>教育部示范性软件学院联盟官方指定平台</span><span>开放原子基金会赛事官方托管平台</span></div>
+    <p>最终落点是<strong>人才出口</strong>：用你在社区里真实做过的事生成<strong>在线开源简历</strong>，而不是可随意美化的文字简历。数据汇聚 GitHub、Gitee、GitCode 等开源生态，刻画你<strong>擅长什么领域、在这个领域几斤几两、有什么别人没有的本领</strong>；学者与论文数据也汇成榜单和完整画像一并呈现。</p>
+    <p>不少互联网大厂的技术部门已经在用这套画像——投实习或校招时，你的开源账号可能被直接检索。所以，记得把开源主页当简历来经营。</p>
+  </article>
+</section>
+
+<!-- ============ PART 2 ============ -->
+<section class="part" id="p2">
+  <div class="part-head">
+    <span class="part-no">PART 2</span>
+    <div>
+      <h2>产业侧：链接资源与培养范式</h2>
+      <p class="part-meta">徐海涛 · 浙江省人工智能学院副院长 / 杭州电子科技大学人工智能学院副院长</p>
+    </div>
+  </div>
+
+  <div class="q-strip">
+    <span class="q-tag">报告背景</span>
+    <p>11 月 15 日新华网报道：省人工智能学院、杭州市开源生态学院等单位在行业年会上共同发布<b>《中国人工智能开源生态蓝皮书》</b>。本场报告基于蓝皮书与学院实践，分背景、问题、实践、建议四部分。</p>
+  </div>
+
+  <article class="module">
+    <h3>AI 开源：价值与隐忧</h3>
+    <p>隐忧在前：AI 领域，<strong>少数跨国科技巨头正在形成新的技术垄断</strong>；技术生态一旦形成路径，替代成本会显著上升——最明显的例子是英伟达生态，国内（包括华为）这几年也在努力打造，成绩可观，但相当吃力。</p>
+    <p>开源恰恰是应对之道，价值有三：</p>
+    <ul class="pts">
+      <li><strong>降低研发成本</strong>：依托开源模型，结合自有产业数据做微调与适配。</li>
+      <li><strong>人才培养的助推器</strong>：这也是本场把开源放大的原因。</li>
+      <li><strong>催生商业模式</strong>：DeepSeek 的模型开源程度居行业前列，依托开源生态找到了流量入口等盈利模式。</li>
+    </ul>
+    <p>国家层面已专门发布开源相关文件，明确促进开源生态建设，省市同样重视。</p>
+  </article>
+
+  <article class="module">
+    <h3>三类待解的产业问题</h3>
+    <figure class="fig" data-visual-id="industry-problems-map" data-visual-title="AI 开源的三类产业问题" data-visual-type="问题分类图" data-visual-relation="AI开源在认知机制、供需衔接与创新转化三方面存在断层与不确定性" data-visual-source="在开源的认知上面……开源的知识产权的规则不确定，影响了开源这个成果的转化">
+      <div class="prob-grid" data-grid="">
+        <div class="prob">
+          <h4><span class="pn p1">①</span>认知与机制</h4>
+          <ul>
+            <li>政府：开源偏自发、无组织，管松管紧都两难</li>
+            <li>企业：投入观望，短期看不到效益难坚持</li>
+            <li>高校：职称评审、学分互认有限</li>
+          </ul>
+          <p class="quote">“很少看到哪位老师因为开源贡献大，就评上了教授。”</p>
+        </div>
+        <div class="prob">
+          <h4><span class="pn p2">②</span>供需断层</h4>
+          <ul>
+            <li>开源集中在通用模型、技术框架等供给侧</li>
+            <li>贴近工业场景适配的开源内容偏少</li>
+            <li>企业人才储备不足，二次开发与维护多停在“调用模型”</li>
+            <li>开源未充分纳入地方产业链升级框架——各地应用清单多为挂榜，与开源结合不深</li>
+          </ul>
+        </div>
+        <div class="prob">
+          <h4><span class="pn p3">③</span>创新转化</h4>
+          <ul>
+            <li>知识产权规则不确定：模型开源了，训练数据版权、合规责任、二次开发的权利义务界定仍模糊</li>
+            <li>生态活跃度与商业转化结构性脱节，AI 领域中美仍有差距</li>
+            <li>依托开源促进就业的价值尚未显现</li>
+          </ul>
+        </div>
+      </div>
+    </figure>
+  </article>
+
+  <article class="module">
+    <h3>省人工智能学院的实践</h3>
+    <p>学院由省政府<strong>去年发文成立</strong>，以杭电为主牵头建设，定位是面向产业需求，培养<strong>交叉型、融合型、工程型、实战型</strong>的“四型”人才；与杭州市开源生态学院<strong>双轮驱动</strong>，服务杭州人工智能创新发展。</p>
+    <ul class="pts">
+      <li><strong>课程</strong>：与华为开源技术体系共建 4 门——AI 基础理论、AI 软硬件系统、AI 工程实训、AI 行业应用；另与摩尔线程等联合打造 <strong>20 余门</strong>开源课程，院内外学生均可在线学习。</li>
+      <li><strong>产业结合（在建）</strong>：依托浙江省内的块状经济带、产业带，用开源技术切入，打造赋能产业的课程。</li>
+      <li><strong>学分互认（探索中）</strong>：课程学分、创新创业学分与实践贡献学分的互认。</li>
+      <li><strong>标准</strong>：人工智能人才能力模型<strong>团体标准已正式立项</strong>，深化“九级标准”，依法依规使用开源资源与企业数据，推动能力评价与学生岗位要求衔接。</li>
+    </ul>
+  </article>
+
+  <article class="module">
+    <h3>蓝皮书的三点建议</h3>
+    <ul class="pts">
+      <li><strong>培育开源生态“链主”</strong>：借鉴软件时代依托链主企业的经验——链主本身不写软件，而是掌握使用场景的大单位；建议由大型科技公司以<strong>场景承接</strong>带动 AI 开源生态建设。</li>
+      <li><strong>让高校成为开源生态高地</strong>：学生在校就走开源技术路径、多做贡献——本次活动在浙江各高校的巡讲，正是在推动这件事。</li>
+      <li><strong>政府保持动态平衡</strong>：在放权、赋能、托底与治理之间动态平衡，用算力与数据沙盒、开放场景等方式赋能开源社区。</li>
+    </ul>
+  </article>
+</section>
+
+<!-- ============ PART 3 ============ -->
+<section class="part" id="p3">
+  <div class="part-head">
+    <span class="part-no">PART 3</span>
+    <div>
+      <h2>AI 大模型开源趋势</h2>
+      <p class="part-meta">邱杰凡 · 浙江工业大学计算机科学与技术学院软件所副所长</p>
+    </div>
+  </div>
+
+  <div class="q-strip">
+    <span class="q-tag">核心论点</span>
+    <p>流行看法把开源模型当慈善、噱头或免费品。把开源模型从发布、部署到商业应用完整看一遍，结论是：<b>模型开源是非常优秀的技术与商业决策</b>。以下以 DeepSeek 为例。</p>
+  </div>
+
+  <article class="module">
+    <h3>封锁与刷屏：R1 的三周</h3>
+    <p>把时间拨回 R1 火起来之前：管控不断收紧、闭源模型一路高歌，中国在芯片和模型层面被层层限制——那段时间打开手机，多少有点绝望。</p>
+    <figure class="fig" data-visual-id="deepseek-r1-timeline" data-visual-title="DeepSeek-R1 开源事件时间线" data-visual-type="时间线" data-visual-relation="出口管制与闭源高歌猛进的背景下，R1以最宽松协议开源，获投资人背书后被实测与市场验证" data-visual-source="2025年1月20号，DeepSeek-R1发布……采用当时最宽松的MIT协议，谁都可以下载修改甚至直接商用">
+      <ol class="tl">
+        <li><span class="tl-date">2024 · 10 · 02</span><p>美国商务部工业与安全局（BIS）推出新出口管制，限制中国半导体与 AI 发展；两天后，闭源的 ChatGPT 日活达 <b class="num">3 亿</b></p></li>
+        <li><span class="tl-date">2024 · 12 · 中旬</span><p>OpenAI o3 推理模型发布，闭源推理能力再上台阶，基准测试取得 <b class="num">76%</b> 高分</p></li>
+        <li><span class="tl-date">2025 · 01 · 13</span><p>美国推出被称为“史上最严”的全球 AI 管控新规，首次全面规范 AI 芯片与模型在全球范围的扩散</p></li>
+        <li class="tl-key"><span class="tl-date">2025 · 01 · 20</span><p><b>DeepSeek-R1 发布即开源</b>：采用当时最宽松的 MIT 协议，谁都可以下载、修改乃至直接商用。市场起初没有反应——“星际之门”仍是主流 AI 叙事</p></li>
+        <li class="tl-key"><span class="tl-date">2025 · 01 · 24</span><p>一位谷歌顶级投资人公开背书：“见过最惊艳的突破之一”。实测出三件事：奥数测评 <b class="num">79.8 vs 79.8</b>，与最强闭源模型基本打平；API 价格约为对方的 <b class="num">1/20–1/27</b>；训练成本约 <b class="num">557 万美元</b>，约为 ChatGPT-4 的 1/20</p></li>
+        <li><span class="tl-date">2025 · 01 · 27</span><p>DeepSeek 冲上中美应用商店双榜首，市场重新为 AI 估值，英伟达单日跌幅超 <b class="num">10%</b>。R1 公开完整思维链——当时看似产品细节差异，几周后闭源模型也恢复了推理过程展示</p></li>
+      </ol>
+    </figure>
+    <p>关键不是 DeepSeek 有多强，而是它<strong>用一次开源，打破了整个行业的两个假设</strong>。</p>
+  </article>
+
+  <article class="module">
+    <h3>两个被打破的假设</h3>
+    <ul class="pts">
+      <li><strong>假设一：前沿能力由算力和资本规模决定</strong>——谁的卡多、谁的钱多，谁就能做出最强模型，这是当时的主流判断。</li>
+      <li><strong>假设二：前沿能力必须闭源交付</strong>——开放权重只是二流模型的游戏，最强的东西一旦开放，商业价值就没了。</li>
+    </ul>
+    <p>为什么闭源很难守住“遥遥领先”？三条理由：</p>
+    <ul class="pts">
+      <li><strong>优秀的大模型技术早晚会被做出来</strong>：R1 发布同一天，另一团队也发布了采用长思维链技术的同类模型——这不是独门绝学，只是谁先谁后。</li>
+      <li><strong>能力与价格贬值极快</strong>：同等能力的价格一年可跌 10 倍以上；晚发布、晚部署、晚商业化一天，就少卖一天钱。</li>
+      <li><strong>真正的约束是算力供给，不是人才</strong>：做出这一代模型的基本都是本土团队。</li>
+    </ul>
+    <div class="insight">由此，领先窗口必然非常短——<b>不如在有限的窗口里，用开源把价值最大化</b>。</div>
+  </article>
+
+  <article class="module">
+    <h3>开源的四层回报</h3>
+    <figure class="fig" data-visual-id="openweight-returns-layers" data-visual-title="开源的四层回报" data-visual-type="机制分层图" data-visual-relation="算力受限、领先窗口很短时，开源通过信任、流量、算力分摊与产业适配四层回报把价值最大化" data-visual-source="四层回报……全球最大的开源社区……3周以内出现了3000多个DeepSeek相关的模型……十几家芯片厂商开始陆续宣布适配">
+      <ol class="layers">
+        <li><span class="ln">1</span><div><strong>信任</strong><p>小团队声称“追平最强闭源”，很多人连试的欲望都没有；全部开放、人人可下载测试复现，口碑必现——Hugging Face 上 3 周内涌现 <b class="num">3000 多个</b>R1 相关模型</p></div></li>
+        <li><span class="ln">2</span><div><strong>流量</strong><p>几乎零投放（对比：有闭源产品靠买量获客，一个月约花 2 亿），靠口碑冲上双榜首——甚至因为用户太多，那几天反而难接入</p></div></li>
+        <li><span class="ln">3</span><div><strong>草船借箭 · 算力分摊</strong><p>DeepSeek 自身卡规模有限；云服务商把模型搬进自家机房、用自家卡提供服务，算力压力被分摊出去</p></div></li>
+        <li><span class="ln">4</span><div><strong>产业生态</strong><p>发布后十几家芯片厂商陆续宣布适配——厂商为了卖产品，自主去做优化适配</p></div></li>
+      </ol>
+    </figure>
+    <div class="insight">所以，大模型开源不是情怀，而是<b>算力受限、领先窗口很短的情况下，一种技术与商业的最优解</b>。</div>
+  </article>
+
+  <article class="module">
+    <h3>开源模型走到了哪里</h3>
+    <p>看一组平台侧数据：</p>
+    <figure class="fig" data-visual-id="openrouter-token-usage" data-visual-title="OpenRouter 年度 token 用量与开源份额" data-visual-type="条形图" data-visual-relation="开放权重模型约占平台流量三成且多用于生产；DeepSeek 以 14.37 万亿 token 居首" data-visual-source="open router对全年100万亿token上的一个统计……DeepSeek稳居第一，达到了14.37万亿，千问1.55万亿，Meta是3.96万亿">
+      <div class="bars">
+        <div class="bar-row" data-grid=""><span class="bar-label">DeepSeek</span><div class="bar-track"><div class="bar-fill" style="width:100%"></div></div><span class="bar-val">14.37 万亿</span></div>
+        <div class="bar-row" data-grid=""><span class="bar-label">Llama (Meta)</span><div class="bar-track"><div class="bar-fill f2" style="width:27.6%"></div></div><span class="bar-val">3.96 万亿</span></div>
+        <div class="bar-row" data-grid=""><span class="bar-label">千问 Qwen</span><div class="bar-track"><div class="bar-fill f3" style="width:10.8%"></div></div><span class="bar-val">1.55 万亿</span></div>
+      </div>
+      <p class="fig-note">口径：OpenRouter 平台全年约 100 万亿 token 流量统计；条形长度以 DeepSeek 的 14.37 万亿为基准缩放。</p>
+      <div class="chips-row">
+        <span class="chip">开放权重模型 ≈ 平台流量的 <b>30%</b></span>
+        <span class="chip">大部分用量投入<b>生产环境</b>，而非发布时尝鲜</span>
+      </div>
+    </figure>
+    <p>更重要的是三个结构性变化：<strong>开源模型份额持续上升</strong>；<strong>中国模型家族涨得快</strong>——2024 年底仅约 <span class="num">1.2%</span>，到 2025 年下半年，部分公司的开源模型流量已达约三成；头部集中度也在变化——<strong>2025 年初 DeepSeek 一家可占开源流量一半以上</strong>，而到年底“没有任何一个开源模型……”（原话未讲完）。</p>
+  </article>
+</section>
+
+<footer class="page-foot">主持人小结：开源人才培养，既需要校内评价体系的系统设计，也离不开产业端资源的协同赋能——从评价标准到产教融合，人才底座正在持续夯实。</footer>
+
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var COLS=22,ROWS=7,TOTAL=COLS*ROWS;
+  function lcg(seed){var s=seed>>>0||7;return function(){s=(s*48271)%2147483647;return s/2147483647;};}
+  function fillGrid(el,seed,th){
+    if(!el)return;
+    var rnd=lcg(seed),out='',i,v,l;
+    for(i=0;i<TOTAL;i++){
+      v=rnd();l=0;
+      if(v>=th[3])l=4;else if(v>=th[2])l=3;else if(v>=th[1])l=2;else if(v>=th[0])l=1;
+      out+='<i class="hm-cell" style="background:var(--heat-'+l+')"></i>';
+    }
+    el.innerHTML=out;
+  }
+  fillGrid(document.getElementById('gridA'),20250120,[0.58,0.80,0.92,0.982]);
+  fillGrid(document.getElementById('gridB'),20250127,[0.10,0.36,0.64,0.88]);
+
+  var fig=document.getElementById('hmFig');
+  var btn=document.getElementById('hmToggle');
+  var verdict=document.getElementById('hmVerdict');
+  if(!fig||!btn||!verdict)return;
+  var on=false;
+  btn.addEventListener('click',function(){
+    on=!on;
+    fig.classList.toggle('revealed',on);
+    btn.textContent=on?'隐藏身份':'揭晓身份';
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    verdict.textContent=on
+      ?'判断反转：分量来自所做之事的价值，而不是格子的数量。'
+      :'直觉判断：B 的格子更满、颜色更深，贡献量级更大？先别急，看看他们是谁。';
+    verdict.classList.toggle('is-flipped',on);
+  });
+})();
+</script>
+
+<template id="share-cover"><svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><rect width="512" height="512" fill="#f6f8fb"></rect><circle cx="256" cy="256" r="158" fill="none" stroke="#dce3ee" stroke-width="2" stroke-dasharray="4 10"></circle><g stroke="#b9cbe4" stroke-width="7" stroke-linecap="round"><line x1="256" y1="256" x2="256" y2="126"></line><line x1="256" y1="256" x2="372" y2="186"></line><line x1="256" y1="256" x2="376" y2="330"></line><line x1="256" y1="256" x2="256" y2="392"></line><line x1="256" y1="256" x2="140" y2="330"></line><line x1="256" y1="256" x2="136" y2="186"></line></g><circle cx="256" cy="126" r="26" fill="#2563c7"></circle><circle cx="372" cy="186" r="22" fill="#0e7a6f"></circle><circle cx="376" cy="330" r="26" fill="#2563c7"></circle><circle cx="256" cy="392" r="22" fill="#0e7a6f"></circle><circle cx="140" cy="330" r="26" fill="#2563c7"></circle><circle cx="136" cy="186" r="22" fill="#0e7a6f"></circle><circle cx="256" cy="256" r="46" fill="#2563c7"></circle><circle cx="256" cy="256" r="15" fill="#f6f8fb"></circle></svg></template>
+
+
+</body></html>

@@ -1,0 +1,731 @@
+<!DOCTYPE html><html lang="zh-CN" data-recap-state="ok"><head><script>(function () {
+  var RESIZE = 'voice-recorder:resize';
+  var MEASURE = 'voice-recorder:measure';
+  var SCROLL = 'voice-recorder:scroll';
+  var STATE_ATTRIBUTE = 'data-recap-state';
+  var DEFAULT_STATE = 'ok';
+  var MEASURE_FALLBACK_DELAY = 120;
+  var pending = false;
+  var pendingTimer = null;
+  var lastHeight = 0;
+  var lastBackgroundColor;
+  var raf = window.requestAnimationFrame
+    || window.webkitRequestAnimationFrame
+    || function (callback) { return setTimeout(callback, 16); };
+
+  function readState() {
+    try {
+      return document.documentElement.getAttribute(STATE_ATTRIBUTE) || DEFAULT_STATE;
+    } catch (error) {
+      return DEFAULT_STATE;
+    }
+  }
+
+  function isBlankColor(color) {
+    return !color || color === 'transparent' || /^rgba\([^)]*,\s*0\s*\)$/.test(color);
+  }
+
+  function readBackgroundColor() {
+    try {
+      var elements = [document.body, document.documentElement];
+      for (var i = 0; i < elements.length; i += 1) {
+        if (!elements[i]) continue;
+        var color = getComputedStyle(elements[i]).backgroundColor;
+        if (isBlankColor(color)) continue;
+        // 半透明色无法直接作为外层底色，交给现有主题默认色兜底。
+        if (/^rgba\(/.test(color) && !/,\s*1\s*\)$/.test(color)) return '';
+        return color;
+      }
+    } catch (error) {
+      // 取色失败不影响高度同步。
+    }
+    return '';
+  }
+
+  function measure() {
+    pending = false;
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+    var body = document.body;
+    if (!body) return;
+    var style = getComputedStyle(body);
+    var height = Math.ceil(Math.max(body.scrollHeight, body.offsetHeight)
+      + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0));
+    var backgroundColor = readBackgroundColor();
+    if (height <= 0 || (height === lastHeight && backgroundColor === lastBackgroundColor)) return;
+    lastHeight = height;
+    lastBackgroundColor = backgroundColor;
+    window.parent.postMessage({
+      type: RESIZE,
+      height: height,
+      backgroundColor: backgroundColor,
+      state: readState(),
+    }, '*');
+  }
+
+  function reportHeight() {
+    if (pending) return;
+    pending = true;
+    // rAF 在后台标签或被节流时可能长期不触发，用定时器兜底解锁，避免闩锁永久卡住。
+    pendingTimer = setTimeout(measure, MEASURE_FALLBACK_DELAY);
+    raf(measure);
+  }
+
+  window.addEventListener('message', function (event) {
+    if (event.source !== window.parent || !event.data || event.data.type !== MEASURE) return;
+    lastHeight = 0;
+    reportHeight();
+  });
+
+  function scrollToAnchor(hash) {
+    if (window.parent === window || !hash || hash.charAt(0) !== '#') return;
+    // 保留原生导航，直接读取浏览器选中的目标；ID 编码、旧式 name 和 :target 语义均由浏览器处理。
+    var target = document.querySelector(':target');
+    if (!target) {
+      var name = hash.slice(1);
+      try { name = decodeURIComponent(name); } catch (error) { /* 保留非标准编码的 ID。 */ }
+      if (name && name.toLowerCase() !== 'top') return;
+    }
+    if (target && !target.getClientRects().length) return;
+    // :target 或正文 hashchange 处理可能展开内容，先同步高度，避免父页按旧高度截断坐标。
+    measure();
+    // 使用正文文档坐标：原生导航可能先滚动旧尺寸的 iframe，全文扩高后内部滚动会归零。
+    var top = target ? target.getBoundingClientRect().top + (window.pageYOffset || 0) : 0;
+    if (target) top -= parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+    if (!isFinite(top)) return;
+    window.parent.postMessage({ type: SCROLL, top: Math.max(0, top) }, '*');
+  }
+
+  if (document.addEventListener) {
+    document.addEventListener('click', function (event) {
+      if (event.defaultPrevented || event.button !== 0
+        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var link = event.target;
+      while (link && (!link.tagName || link.tagName.toLowerCase() !== 'a')) link = link.parentNode;
+      if (!link || window.parent === window) return;
+      var previousURL = window.location.href;
+      // 捕获阶段只观察。等正文的 document/window 委托及默认动作完成后再检查是否被取消。
+      setTimeout(function () {
+        if (event.defaultPrevented || window.location.href !== previousURL || link.hasAttribute('download')) return;
+        var base = document.querySelector('base[target]');
+        var target = link.getAttribute('target') || (base && base.getAttribute('target'));
+        if (target && target.toLowerCase() !== '_self') return;
+        var href = link.href;
+        if (typeof href !== 'string' || href !== previousURL) return;
+        var separator = href.indexOf('#');
+        // 只补同一 URL 的重复点击；新的 fragment 由原生导航和 hashchange 处理。
+        if (separator >= 0) scrollToAnchor(href.slice(separator));
+      }, 0);
+    }, true);
+  }
+  window.addEventListener('hashchange', function () {
+    var href = window.location.href;
+    setTimeout(function () {
+      if (window.location.href !== href) return;
+      var separator = href.indexOf('#');
+      // location.hash 无法区分没有 fragment 和空 #；前者保留浏览器的历史位置恢复。
+      if (separator >= 0) scrollToAnchor(href.slice(separator));
+    }, 0);
+  });
+
+  function watchImages() {
+    var images = document.images || [];
+    for (var i = 0; i < images.length; i += 1) {
+      if (images[i].complete || !images[i].addEventListener) continue;
+      images[i].addEventListener('load', reportHeight);
+      images[i].addEventListener('error', reportHeight);
+    }
+  }
+
+  function observe() {
+    if (window.ResizeObserver) {
+      var sizeObserver = new ResizeObserver(reportHeight);
+      sizeObserver.observe(document.documentElement);
+      if (document.body) sizeObserver.observe(document.body);
+    }
+    if (window.MutationObserver) {
+      // 子树变化也要观察：未标注宽高的图片和异步样式都会改变正文高度。
+      new MutationObserver(reportHeight).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme'],
+        childList: true,
+        subtree: true,
+      });
+    }
+    if (window.matchMedia) {
+      var theme = window.matchMedia('(prefers-color-scheme: dark)');
+      if (theme.addEventListener) theme.addEventListener('change', reportHeight);
+      else if (theme.addListener) theme.addListener(reportHeight);
+    }
+    watchImages();
+    reportHeight();
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+      document.fonts.ready.then(reportHeight);
+    }
+  }
+
+  if (document.readyState === 'loading' && document.addEventListener) {
+    document.addEventListener('DOMContentLoaded', observe);
+  } else {
+    observe();
+  }
+  window.addEventListener('load', reportHeight);
+  window.addEventListener('resize', reportHeight);
+})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="content-status" content="substantive">
+<title>开源校园行浙工大站·开场与致辞纪要</title>
+<meta name="artifact-kind" content="doc">
+<style>
+*,*::before,*::after{box-sizing:border-box}
+*{margin:0;padding:0}
+:root{
+  color-scheme:light dark;
+  --page-bg:#f5f7fa;
+  --surface:#ffffff;
+  --surface-2:#eff4fa;
+  --text:#17212e;
+  --text-2:#46586c;
+  --text-3:#8496a9;
+  --border:#e0e7f0;
+  --accent:#1d6fd6;
+  --accent-soft:#e6effb;
+  --ok:#178a62;
+  --warn:#c06d05;
+  --warn-soft:#fbeed7;
+  --radius:16px;
+  --font:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif;
+  --mono:ui-monospace,"SF Mono","Cascadia Code",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --page-bg:#0d131b;
+    --surface:#151d28;
+    --surface-2:#1a2431;
+    --text:#e9eef5;
+    --text-2:#adbcc9;
+    --text-3:#6e8296;
+    --border:#263344;
+    --accent:#5ba1ee;
+    --accent-soft:#18293e;
+    --ok:#41cd9b;
+    --warn:#eab263;
+    --warn-soft:#392b12;
+  }
+}
+html{background-color:var(--page-bg)}
+body{background-color:var(--page-bg);color:var(--text);font-family:var(--font);font-size:16px;line-height:1.75;-webkit-font-smoothing:antialiased}
+.wrap{max-width:880px;margin:0 auto;padding:0 20px 64px}
+
+.hero{position:relative;padding:46px 0 4px;overflow:hidden}
+.hero-deco{position:absolute;top:0;right:-24px;width:min(320px,44vw);height:auto;opacity:.13;pointer-events:none}
+@media (prefers-color-scheme:dark){.hero-deco{opacity:.22}}
+.hero-deco path{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linecap:round}
+.hero-deco circle{fill:var(--accent)}
+.eyebrow{position:relative;z-index:1;display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:12.5px;letter-spacing:.14em;color:var(--accent);font-weight:700}
+.eyebrow .glyph{border:1.5px solid var(--accent);border-radius:8px;padding:1px 8px;font-weight:700}
+.hero h1{position:relative;z-index:1;font-size:clamp(25px,5.4vw,34px);line-height:1.32;font-weight:800;letter-spacing:.01em;margin:16px 0 10px;max-width:24ch}
+.scene{position:relative;z-index:1;color:var(--text-2);font-size:15px;max-width:62ch}
+.chips{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.chip{font-size:12.5px;color:var(--text-3);background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:5px 12px;line-height:1.5}
+.chip b{color:var(--text);font-weight:600;margin-left:3px}
+
+.part-head{display:flex;align-items:center;gap:12px;margin:42px 0 16px}
+.part-no{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--accent);letter-spacing:.18em;white-space:nowrap}
+.part-title{font-size:19px;font-weight:800;white-space:nowrap}
+.part-line{flex:1;height:1px;background:var(--border)}
+
+.mod{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:24px 24px 22px;margin-bottom:18px}
+.mod>*:last-child{margin-bottom:0}
+.mod h2{font-size:20px;font-weight:800;letter-spacing:.01em;margin-bottom:12px}
+.kicker{display:block;font-family:var(--mono);font-size:11.5px;letter-spacing:.14em;color:var(--accent);font-weight:700;margin-bottom:6px}
+.mod p{color:var(--text-2);font-size:15px;margin-bottom:10px}
+.mod p strong{color:var(--text);font-weight:700}
+.hl{color:var(--accent);font-weight:700}
+blockquote{border-left:3px solid var(--accent);background:var(--accent-soft);border-radius:0 10px 10px 0;padding:10px 14px;margin:2px 0 12px;font-size:15.5px;font-weight:600;color:var(--text)}
+.q-src{display:block;margin-top:6px;font-family:var(--mono);font-size:12px;font-weight:400;color:var(--text-3)}
+
+.fig{background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:16px 16px 14px;margin:12px 0}
+.fig svg{display:block;width:100%;height:auto}
+.fig-note{font-size:12.5px;color:var(--text-3);margin-top:10px;line-height:1.6}
+
+.dg-t{fill:var(--text);font-family:var(--font);font-size:16px;font-weight:700}
+.dg-t2{fill:var(--text-2);font-family:var(--font);font-size:12px}
+.dg-tw{fill:#ffffff;font-family:var(--font);font-size:17px;font-weight:700}
+.dg-line{fill:none;stroke:var(--accent);stroke-width:2.6;opacity:.55;stroke-linecap:round}
+.dg-dot{fill:var(--accent)}
+.dg-node{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2}
+.dg-box{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.8}
+.dg-main{fill:var(--accent)}
+.dg-arr{fill:var(--accent)}
+
+.org-tier{display:flex;gap:12px;align-items:flex-start}
+.org-tag{flex:0 0 48px;text-align:center;font-family:var(--mono);font-size:12px;font-weight:700;border-radius:8px;padding:5px 0}
+.org-tag.t1{background:var(--accent);color:#fff}
+.org-tag.t2{background:var(--accent-soft);color:var(--accent)}
+.org-tag.t3{border:1px dashed var(--text-3);color:var(--text-3)}
+.org-conn{width:2px;height:16px;background:var(--border);margin-left:23px}
+.org-host{background:var(--accent);color:#fff;font-weight:700;border-radius:10px;padding:8px 16px;font-size:15px}
+.org-cells{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;flex:1}
+.org-cells div{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:7px 10px;font-size:13px;color:var(--text);line-height:1.5}
+.org-chips{display:flex;flex-wrap:wrap;gap:8px;flex:1}
+.org-chips span{font-size:12.5px;color:var(--text-2);background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:4px 11px;line-height:1.5}
+
+.steps{display:grid;grid-template-columns:repeat(4,1fr);position:relative}
+.steps::before{content:"";position:absolute;top:16px;left:12.5%;right:12.5%;height:2px;background:var(--border)}
+.step{display:flex;flex-direction:column;align-items:center;gap:5px;position:relative;text-align:center;padding:0 4px}
+.s-dot{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:14px;font-weight:700;color:#fff;position:relative;z-index:1}
+.done .s-dot{background:var(--ok)}
+.run .s-dot{background:var(--warn)}
+.todo .s-dot{background:var(--surface);border:1.5px dashed var(--text-3);color:var(--text-3)}
+.s-name{font-size:13.5px;font-weight:600;color:var(--text)}
+.s-sub{font-size:11.5px;color:var(--text-3)}
+.done .s-sub{color:var(--ok);font-weight:600}
+.run .s-sub{color:var(--warn);font-weight:600}
+
+.levels{display:flex;flex-direction:column;gap:10px}
+.lvl{display:flex;gap:12px;align-items:flex-start;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 14px;font-size:13.5px;color:var(--text-2);line-height:1.65}
+.lvl b{color:var(--text)}
+.lvl-badge{flex:0 0 auto;font-family:var(--mono);font-size:11.5px;font-weight:700;color:var(--accent);background:var(--accent-soft);border-radius:6px;padding:3px 9px;margin-top:3px}
+.lvl:nth-child(2){margin-left:20px}
+.lvl:nth-child(3){margin-left:40px}
+
+.bars{display:flex;flex-direction:column;gap:14px}
+.bar-meta{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:13px;color:var(--text-2);margin-bottom:6px}
+.bar-val{font-family:var(--mono);font-size:13.5px;font-weight:700;color:var(--text);white-space:nowrap}
+.bar-track{background:var(--surface);border:1px solid var(--border);border-radius:7px;height:26px;overflow:hidden}
+.bar-fill{height:100%;background:var(--accent);border-radius:6px}
+.bar-fill.pred{background:var(--accent-soft);border:1.5px dashed var(--accent)}
+
+.eco{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.eco-cat{background:var(--surface);border:1px solid var(--border);border-top:3px solid var(--accent);border-radius:10px;padding:12px 14px}
+.eco-cat h4{font-size:13px;font-weight:700;color:var(--accent);margin-bottom:6px}
+.eco-cat p{font-size:13px;color:var(--text-2);line-height:1.65;margin:0}
+
+.flow{display:flex;align-items:stretch;gap:10px}
+.flow-step{flex:1;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px}
+.flow-t{font-size:14.5px;font-weight:700;color:var(--text);margin-bottom:4px}
+.flow-d{font-size:12.5px;color:var(--text-2);line-height:1.6}
+.flow-arrow{align-self:center;flex:0 0 auto;color:var(--accent);font-size:18px;font-weight:700}
+
+.g-label{font-family:var(--mono);font-size:11.5px;letter-spacing:.14em;font-weight:700;color:var(--accent);margin:16px 0 2px}
+.g-group:first-of-type .g-label{margin-top:0}
+.g-item{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;padding:8px 0;border-bottom:1px dashed var(--border);font-size:14px}
+.g-group .g-item:last-child{border-bottom:0}
+.g-name{font-weight:700;font-size:14.5px;color:var(--text)}
+.g-title{font-size:13px;color:var(--text-2)}
+
+.observe{background:var(--accent-soft);border-left:3px solid var(--accent);border-radius:10px;padding:13px 16px;font-size:13.5px;line-height:1.75;color:var(--text-2);margin-bottom:18px}
+.obs-tag{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.16em;color:var(--accent);margin-right:10px}
+
+@media (max-width:600px){
+  .mod{padding:18px 16px}
+  .eco{grid-template-columns:1fr}
+}
+@media (max-width:560px){
+  .lvl:nth-child(2){margin-left:12px}
+  .lvl:nth-child(3){margin-left:24px}
+  .flow{flex-direction:column}
+  .flow-arrow{transform:rotate(90deg);text-align:center}
+}
+@media (prefers-reduced-motion:no-preference){
+  .mod{animation:rise .45s ease both}
+  main section:nth-of-type(2){animation-delay:60ms}
+  main section:nth-of-type(3){animation-delay:100ms}
+  main section:nth-of-type(4){animation-delay:140ms}
+  main section:nth-of-type(5){animation-delay:180ms}
+  main section:nth-of-type(6){animation-delay:220ms}
+  main section:nth-of-type(7){animation-delay:260ms}
+  main section:nth-of-type(8){animation-delay:300ms}
+  .run .s-dot{animation:beat 2.2s ease-in-out infinite}
+}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes beat{0%,100%{box-shadow:0 0 0 4px var(--warn-soft)}50%{box-shadow:0 0 0 9px var(--warn-soft)}}
+</style>
+<style id="recording-agent-mobile-safety">
+/* Component-name-agnostic mobile safety net.
+   Structural guarantees are expressed against CSS Grid/Flex behaviour and
+   generic attribute hooks rather than a fixed class vocabulary, so generating
+   models may invent component names freely for any recording type. */
+*, *::before, *::after { box-sizing: border-box; }
+html { width: 100%; min-width: 0; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { width: 100%; min-width: 0; margin: 0; overflow-wrap: break-word; }
+main, header, footer, nav, section, article, aside, figure, div, ul, ol, li, dl, dd, details { min-width: 0; }
+img, picture, video, canvas, svg { display: block; max-width: 100%; height: auto; }
+pre, code, kbd, samp { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, blockquote, figcaption { overflow-wrap: anywhere; }
+input, textarea, select, button { max-width: 100%; font: inherit; }
+/* Any table gets a scroll container by intent or by generic hook. */
+.table-scroll, .table-wrap, .matrix-wrap, [data-table-scroll], [data-scroll-x] {
+  max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+.table-scroll > table, .table-wrap > table, .matrix-wrap > table,
+[data-table-scroll] > table, [data-scroll-x] > table { margin: 0; }
+/* Numbered step rows: keep body copy out of the counter track. */
+.step-item, [data-step-item] { grid-template-columns: 32px minmax(0, 1fr) !important; }
+.step-item::before, [data-step-item]::before { grid-column: 1 !important; grid-row: 1 !important; }
+.step-item > :empty, [data-step-item] > :empty { display: none !important; }
+.step-item > *, [data-step-item] > * { grid-column: 2 !important; min-width: 0 !important; }
+.data-value, .metric-value, [data-value] { max-width: 100%; font-variant-numeric: tabular-nums; }
+/* A single surviving child of ANY grid spans the full row. Applied to every
+   element that declares a grid, so unknown component names are covered too. */
+[class*="grid"] > :only-child,
+[class*="board"] > :only-child,
+[class*="cluster"] > :only-child,
+[class*="row"] > :only-child,
+[class*="split"] > :only-child,
+[class*="cols"] > :only-child,
+[class*="columns"] > :only-child,
+[class*="layout"] > :only-child,
+[class*="panel"] > :only-child,
+[data-grid] > :only-child,
+[data-cols] > :only-child {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+}
+@media (max-width: 600px) {
+  body { font-size: 14.5px !important; line-height: 1.62 !important; }
+  :where(body > main, body > .report-shell, body > .report, body > .container, body > [data-shell]) {
+    width: calc(100% - 40px) !important;
+    max-width: 100% !important;
+    margin-inline: auto !important;
+  }
+  h1 { font-size: 29px !important; line-height: 1.22 !important; letter-spacing: 0 !important; }
+  h2 { font-size: 22px !important; line-height: 1.3 !important; letter-spacing: 0 !important; }
+  h3 { font-size: 16px !important; line-height: 1.42 !important; letter-spacing: 0 !important; }
+  /* Generic collapse: every multi-column grid becomes single column unless it
+     explicitly opts into staying paired (data-keep-columns) or is a table. */
+  [class*="grid"]:not([data-keep-columns]),
+  [class*="board"]:not([data-keep-columns]),
+  [class*="split"]:not([data-keep-columns]),
+  [class*="cols"]:not([data-keep-columns]),
+  [class*="columns"]:not([data-keep-columns]),
+  [class*="layout"]:not([data-keep-columns]),
+  [data-grid]:not([data-keep-columns]) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  /* Compact numeric clusters may stay two-up, but a trailing odd card must
+     span both columns so no empty half-row is left on narrow screens. */
+  [data-keep-columns] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  [data-keep-columns] > :last-child:nth-child(odd) { grid-column: 1 / -1 !important; }
+  [data-span-all], [data-value-kind="formula"], [data-value-kind="range"] { grid-column: 1 / -1 !important; }
+  /* Horizontal flows become vertical. */
+  [class*="flow"], [class*="chain"], [class*="timeline"] { flex-direction: column !important; }
+  [class*="arrow"] { transform: rotate(90deg); min-height: 16px !important; }
+  table { font-size: 12.5px; }
+  th, td { padding: 9px 8px !important; }
+  nav { max-width: 100%; }
+  nav[data-scrollable] { overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+  button, summary, [role="button"] { min-width: 44px; min-height: 44px; }
+  nav a { display: inline-flex; min-width: 44px; min-height: 44px; padding: 6px 10px !important; align-items: center; justify-content: center; font-size: 12.5px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+</style>
+<style id="recording-agent-first-viewport-safety">
+body > :first-child { margin-top: 0 !important; }
+:where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+  [class*="hero"], [class*="cover"], [data-hero]
+):first-child {
+  min-height: auto !important;
+  max-height: none !important;
+  margin-top: 0 !important;
+  padding-top: min(40px, 8vw) !important;
+}
+@media (max-width: 600px) {
+  :where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+    [class*="hero"], [class*="cover"], [data-hero]
+  ):first-child { padding-top: 20px !important; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <svg class="hero-deco" viewBox="0 0 300 240" aria-hidden="true">
+      <path d="M20 226 C 90 208, 110 150, 158 132 C 200 116, 224 82, 244 34"></path>
+      <path d="M158 132 C 196 146, 232 170, 268 204"></path>
+      <circle cx="20" cy="226" r="7"></circle>
+      <circle cx="158" cy="132" r="9"></circle>
+      <circle cx="244" cy="34" r="11"></circle>
+      <circle cx="268" cy="204" r="8"></circle>
+    </svg>
+    <div class="eyebrow"><span class="glyph">&lt;/&gt;</span>源力觉醒 · 开源校园行</div>
+    <h1>开源校园行浙工大站·开场与致辞纪要</h1>
+    <p class="scene">深秋初冬的午后，活动走进浙江工业大学屏峰校区。</p>
+    <div class="chips">
+      <span class="chip">主题<b>开源有声，青年有为</b></span>
+      <span class="chip">主办<b>杭州市经信局</b></span>
+      <span class="chip">地点<b>浙工大屏峰校区</b></span>
+      <span class="chip">主持<b>赵玉杰（浙工大）</b></span>
+    </div>
+  </header>
+
+  <main>
+    <div class="part-head">
+      <span class="part-no">PART 01</span>
+      <span class="part-title">活动全景</span>
+      <span class="part-line"></span>
+    </div>
+
+    <section class="mod">
+      <h2>组织体系</h2>
+      <p>一家主办、三家承办、六家协办——政产学研多方共同组织这场校园行。</p>
+      <figure class="fig" data-visual-id="org-structure" data-visual-title="活动主办承办协办体系" data-visual-type="层级结构图" data-visual-relation="杭州市经信局主办，三家单位承办，六家单位协办" data-visual-source="本场活动由杭州市经信局主办，浙江工业大学计算机学院、浙江省电子信息产品检验研究院、杭州市软件行业协会承办">
+        <div class="org">
+          <div class="org-tier">
+            <span class="org-tag t1">主办</span>
+            <div class="org-host">杭州市经信局</div>
+          </div>
+          <div class="org-conn"></div>
+          <div class="org-tier">
+            <span class="org-tag t2">承办</span>
+            <div class="org-cells">
+              <div>浙江工业大学计算机学院</div>
+              <div>浙江省电子信息产品检验研究院</div>
+              <div>杭州市软件行业协会</div>
+            </div>
+          </div>
+          <div class="org-conn"></div>
+          <div class="org-tier">
+            <span class="org-tag t3">协办</span>
+            <div class="org-chips">
+              <span>浙江省人工智能学院</span>
+              <span>浙江省信息产业质量协会</span>
+              <span>浙江省工业软件产业技术联盟</span>
+              <span>浙江省科技服务业产业技术联盟</span>
+              <span>杭州市计算机学会</span>
+              <span>杭州市基础软件和工业软件产业技术联盟</span>
+            </div>
+          </div>
+        </div>
+      </figure>
+    </section>
+
+    <section class="mod">
+      <span class="kicker">主持人开场</span>
+      <h2>青年是生力军，高校是重要阵地</h2>
+      <p>主持人开场即对开源再定调——<strong>开源早已不只是代码共享</strong>：</p>
+      <figure class="fig" data-visual-id="opensource-evolution" data-visual-title="开源的三个新角色" data-visual-type="分支示意图" data-visual-relation="开源超越代码共享，延伸为技术创新、产业协作与人才培养的重要方式" data-visual-source="开源早已不只是代码共享，它正成为技术创新、产业协作和人才培养的重要方式">
+        <svg viewBox="0 0 720 240" role="img" aria-label="从代码共享到开源三个新角色的分支图">
+          <path class="dg-line" d="M118 120 H236"></path>
+          <path class="dg-line" d="M304 106 C360 70 420 56 470 54"></path>
+          <path class="dg-line" d="M306 120 H470"></path>
+          <path class="dg-line" d="M304 134 C360 170 420 184 470 186"></path>
+          <circle class="dg-node" cx="90" cy="120" r="28"></circle>
+          <circle class="dg-dot" cx="482" cy="53" r="9"></circle>
+          <circle class="dg-dot" cx="482" cy="120" r="9"></circle>
+          <circle class="dg-dot" cx="482" cy="187" r="9"></circle>
+          <circle class="dg-main" cx="272" cy="120" r="34"></circle>
+          <text class="dg-tw" x="272" y="126" text-anchor="middle">开源</text>
+          <text class="dg-t2" x="90" y="172" text-anchor="middle">代码共享（原点）</text>
+          <text class="dg-t" x="502" y="58">技术创新</text>
+          <text class="dg-t" x="502" y="125">产业协作</text>
+          <text class="dg-t" x="502" y="192">人才培养</text>
+        </svg>
+      </figure>
+      <p><strong>青年</strong>是开源生态中<span class="hl">最有活力的生力军</span>，<strong>高校</strong>是开源人才培养的重要阵地。活动以“开源有声，青年有为”为主题，把镜头对准青年学生：搭建开放协作的产学研对接平台，展示高校开源人才培养成果，吸引更多青年加入开源生态共建，助力区域数字经济高质量发展。</p>
+      <p>用范金的话说：这让开源从技术圈的话题变成校园里的话题，也让企业和高校站上了同一个舞台。</p>
+    </section>
+
+    <section class="mod">
+      <h2>出席嘉宾</h2>
+      <div class="g-group">
+        <div class="g-label">政府与经信部门</div>
+        <div class="g-item"><span class="g-name">林云</span><span class="g-title">杭州市经信局党组成员、副局长</span></div>
+        <div class="g-item"><span class="g-name">王舒</span><span class="g-title">浙江省经信厅软件与生产服务业处副处长</span></div>
+        <div class="g-item"><span class="g-name">沈辉</span><span class="g-title">杭州市经信局软件和信息服务业处副处长</span></div>
+        <div class="g-item"><span class="g-title">另有省市经信部门相关负责人出席</span></div>
+      </div>
+      <div class="g-group">
+        <div class="g-label">浙工大计算机学院</div>
+        <div class="g-item"><span class="g-name">范金</span><span class="g-title">党委书记</span></div>
+        <div class="g-item"><span class="g-name">陈鹏</span><span class="g-title">副院长</span></div>
+        <div class="g-item"><span class="g-name">高飞</span><span class="g-title">党委委员、工会主席</span></div>
+      </div>
+      <div class="g-group">
+        <div class="g-label">其他代表</div>
+        <div class="g-item"><span class="g-title">高校与科研院所、行业协会、开源重点企业的代表</span></div>
+      </div>
+    </section>
+
+    <section class="mod">
+      <h2>议程：进行到合照</h2>
+      <p>开场宣布共设四项议程：</p>
+      <figure class="fig" data-visual-id="agenda-progress" data-visual-title="四项议程进度" data-visual-type="议程进度图" data-visual-relation="四项议程：致辞已完成，合照进行中，三、四项待公布" data-visual-source="本次活动共有四项议程，首先进行第一项议程，领导致辞……下面我们进行第二项议程，有请摄影师为本次活动拍大合照">
+        <div class="steps" data-grid="">
+          <div class="step done">
+            <div class="s-dot">✓</div>
+            <div class="s-name">领导致辞</div>
+            <div class="s-sub">范金、林云</div>
+          </div>
+          <div class="step run">
+            <div class="s-dot">2</div>
+            <div class="s-name">全体合照</div>
+            <div class="s-sub">进行中</div>
+          </div>
+          <div class="step todo">
+            <div class="s-dot">3</div>
+            <div class="s-name">议程三</div>
+            <div class="s-sub">待公布</div>
+          </div>
+          <div class="step todo">
+            <div class="s-dot">4</div>
+            <div class="s-name">议程四</div>
+            <div class="s-sub">待公布</div>
+          </div>
+        </div>
+        <figcaption class="fig-note">据致辞，随后将有专家与产业界代表上台分享；第三、四项议程尚未公布。</figcaption>
+      </figure>
+    </section>
+
+    <div class="part-head">
+      <span class="part-no">PART 02</span>
+      <span class="part-title">致辞要点</span>
+      <span class="part-line"></span>
+    </div>
+
+    <section class="mod">
+      <span class="kicker">第一项议程 · 欢迎词</span>
+      <h2>开源：从技术选择到战略选择</h2>
+      <p>范金代表计算机学院致欢迎词。他的核心判断：开源是当今信息技术发展<strong>最鲜明的特征</strong>，以开放、协作、共享汇聚全球智慧，让技术迭代更快、创新门槛更低——正从一项技术选择走向<span class="hl">战略选择</span>。</p>
+      <p>落到学院：坚持<strong>产教融合、科教融汇</strong>，鼓励师生走出课堂、走进企业、走进开源社区；并从<strong>评优评奖</strong>等政策层面，对师生在国内主流开源平台上的实质性贡献给予激励。如今，一批开源软件成果已在主流平台发布。</p>
+      <p>对同学们，他提出三重期待：</p>
+      <figure class="fig" data-visual-id="three-roles" data-visual-title="对青年学生的三重期待" data-visual-type="角色递进图" data-visual-relation="对学生的三重递进期待：践行者、贡献者、建设者" data-visual-source="希望同学们做开源精神的践行者、开源成果的贡献者和开源生态的建设者">
+        <svg viewBox="0 0 720 240" role="img" aria-label="践行者、贡献者、建设者三阶递进图">
+          <rect class="dg-box" x="36" y="128" width="184" height="76" rx="14"></rect>
+          <rect class="dg-box" x="276" y="84" width="184" height="120" rx="14"></rect>
+          <rect class="dg-box" x="516" y="40" width="184" height="160" rx="14"></rect>
+          <path class="dg-line" d="M228 166 H250"></path>
+          <polygon class="dg-arr" points="250,158 264,166 250,174"></polygon>
+          <path class="dg-line" d="M468 144 H490"></path>
+          <polygon class="dg-arr" points="490,136 504,144 490,152"></polygon>
+          <text class="dg-t" x="128" y="162" text-anchor="middle">践行者</text>
+          <text class="dg-t2" x="128" y="186" text-anchor="middle">践行开源精神</text>
+          <text class="dg-t" x="368" y="120" text-anchor="middle">贡献者</text>
+          <text class="dg-t2" x="368" y="144" text-anchor="middle">在主流平台做出实质贡献</text>
+          <text class="dg-t" x="608" y="78" text-anchor="middle">建设者</text>
+          <text class="dg-t2" x="608" y="102" text-anchor="middle">共建开源生态</text>
+        </svg>
+      </figure>
+      <p>他感谢<strong>华为、蚂蚁、网易、中控、宇树</strong>等企业和科研机构的参与，让同学近距离感受产业一线对开源的重视；期待以此深化校企协同、产学研融合，把开源人才培养这件<span class="hl">“打基础、立长远”</span>的事做深做实。</p>
+    </section>
+
+    <section class="mod">
+      <span class="kicker">林云致辞 · 第一问</span>
+      <h2>为什么要开源：三重定位</h2>
+      <p>林云代表杭州市经信局致辞。他从工大“厚德健行”的校训与三十年前的求学记忆谈起，抛出第一问：为什么要开源？</p>
+      <blockquote>“开源已经超越了技术圈层，成为重塑全球科技竞争格局的关键力量。”<span class="q-src">—— 林云 · 致辞</span></blockquote>
+      <p>他的回答是三重定位：开源是<strong>驱动数字产业升级的核心力量</strong>、<strong>深化创新人才培养的重要载体</strong>，更是<span class="hl">国家之间产业与技术竞争的战略支撑</span>。支撑这一判断的，是逐级加码的政策布局：</p>
+      <figure class="fig" data-visual-id="policy-levels" data-visual-title="开源的三级政策支持" data-visual-type="政策层级图" data-visual-relation="国家顶层规划、省实施意见、市规划与专项政策逐级支持开源" data-visual-source="国家层面出台开源体系建设的顶层规划，省经信厅等部门联合印发实施意见，市级有规划、行动方案和软信业专项政策">
+        <div class="levels">
+          <div class="lvl"><span class="lvl-badge">国家</span><div><b>开源体系建设顶层规划</b>出台；在世界人工智能大会（2026年）上，明确提出要抓住难得的历史性机遇，“鼓励开源开放和合作共享”。</div></div>
+          <div class="lvl"><span class="lvl-badge">省</span><div>省经信厅等部门<b>联合印发实施意见</b>，明确支持开展开源各项活动。</div></div>
+          <div class="lvl"><span class="lvl-badge">市</span><div>规划、行动方案与<b>软信业专项政策</b>，均对开源给予有力支持。</div></div>
+        </div>
+      </figure>
+    </section>
+
+    <section class="mod">
+      <span class="kicker">林云致辞 · 第二问</span>
+      <h2>杭州有什么：体量与生态</h2>
+      <p>第二问：杭州的开源有什么？他从家底说起——杭州是<strong>中国软件名城</strong>，具备开源发展的产业沃土：</p>
+      <figure class="fig" data-visual-id="hangzhou-data" data-visual-title="杭州软信业营收规模" data-visual-type="数据条形图" data-visual-relation="1—9月营收11680亿元、同比增长13.2%，全年预计约1.4万亿元" data-visual-source="杭州全市软信业营收达到11680亿元，实现13.2的增长，预计全年营收将达1.4万亿的规模">
+        <div class="bars">
+          <div class="bar-row">
+            <div class="bar-meta"><span>1—9月营收（同比 +13.2%）</span><span class="bar-val">11680 亿元</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:83.4%"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-meta"><span>全年营收（预计）</span><span class="bar-val">约 1.4 万亿元</span></div>
+            <div class="bar-track"><div class="bar-fill pred" style="width:100%"></div></div>
+          </div>
+        </div>
+        <figcaption class="fig-note">口径：杭州全市软件和信息服务业（软信业）营收；全年数为预计规模。条形自零起按同一比例绘制。</figcaption>
+      </figure>
+      <p>生态层面，他点到四类要素：</p>
+      <figure class="fig" data-visual-id="hangzhou-ecosystem" data-visual-title="杭州开源生态四类要素" data-visual-type="生态分类图" data-visual-relation="杭州开源生态覆盖大模型、智能助手、社区平台与企业商业化四类" data-visual-source="涌现DeepSeek、千问等基础开源大模型；魔搭社区已成为国内最大的模型开源社区；基于开源打造了一批明星项目，实现了开源商业化">
+        <div class="eco" data-grid="">
+          <div class="eco-cat">
+            <h4>基础开源大模型</h4>
+            <p>DeepSeek、千问等一批基础开源大模型相继涌现。</p>
+          </div>
+          <div class="eco-cat">
+            <h4>开源模型智能助手</h4>
+            <p>灵光、安泽儿，以及基于安泽儿之上的阿福等，已走进身边。</p>
+          </div>
+          <div class="eco-cat">
+            <h4>社区与平台</h4>
+            <p>魔搭社区——国内最大的模型开源社区，带动云谷中心落地多个项目；速达社区发起覆盖数据采集到应用的完整链条；之江天书等平台社区持续放大带动效应。</p>
+          </div>
+          <div class="eco-cat">
+            <h4>企业商业化</h4>
+            <p>华为、蚂蚁、中移、安恒、飞致云、一云科技等企业，基于开源打造一批明星项目，实现开源商业化——他在致辞中特别强调这一点。</p>
+          </div>
+        </div>
+      </figure>
+      <aside class="observe">
+        <span class="obs-tag">观察</span>从基础大模型、社区平台到企业商业化，开源要素在杭州已经成链——开源对杭州不只是技术议题，而是产业竞争力本身。
+      </aside>
+    </section>
+
+    <section class="mod">
+      <span class="kicker">林云致辞 · 第三问</span>
+      <h2>为什么选在工大</h2>
+      <p>他的回答：工大是全省培养<strong>工业技术与产业人才、信息服务业人才</strong>的省级重点高校；推进开源进校园，就是要让青年学子成为开源生态的<span class="hl">参与者、建设者与受益者</span>。</p>
+      <figure class="fig" data-visual-id="zjut-actions" data-visual-title="学校推进开源育人的三步" data-visual-type="链路示意图" data-visual-relation="学校以教学融入、项目练兵、校企直连三步推进开源人才培养" data-visual-source="通过培训、教材合作编撰和系列课程把开源理念融入教学，打造了多个开源项目，依托卓越工程师学院推行一团队服务一企业">
+        <div class="flow">
+          <div class="flow-step">
+            <div class="flow-t">融入教学</div>
+            <div class="flow-d">培训 · 合作编撰教材 · 系列课程</div>
+          </div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step">
+            <div class="flow-t">项目练兵</div>
+            <div class="flow-d">打造多个开源项目 · 培养学生技术团队</div>
+          </div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step">
+            <div class="flow-t">校企直连</div>
+            <div class="flow-d">依托卓越工程师学院，推行“一团队服务一企业”</div>
+          </div>
+        </div>
+      </figure>
+      <p>城市侧的需求同样明确：杭州正全力打造<strong>人工智能创新发展第一城</strong>、建设“296X”先进制造业集群——把产业的<strong>真实场景</strong>开放出来、把<strong>实际需求</strong>挖掘出来、把学校和服务单位的<strong>赋能作用</strong>发挥出来，“工大在这方面大有可为”。</p>
+      <p>在他看来，这场活动正是要搭建政产学研交流协作的大平台：<strong>共育人才、共建生态、共享成果</strong>，为杭州打造开源生态枢纽城市注入动力。</p>
+    </section>
+
+    <aside class="observe">
+      <span class="obs-tag">观察</span>两场致辞的共同落点都是“人”：学院以评优评奖激励实质性贡献，城市以产业场景和专项政策承接——开源人才培养被双方共同视为“打基础、立长远”的事。
+    </aside>
+  </main>
+</div>
+
+<template id="share-cover">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#f2f6fb"></rect>
+  <circle cx="256" cy="266" r="186" fill="#e4eefb"></circle>
+  <path d="M150 402 C150 332 168 300 214 272" stroke="#1d6fd6" stroke-width="14" fill="none" stroke-linecap="round"></path>
+  <path d="M214 272 C264 230 300 202 336 154" stroke="#1d6fd6" stroke-width="14" fill="none" stroke-linecap="round"></path>
+  <path d="M214 272 C278 268 320 266 372 262" stroke="#1d6fd6" stroke-width="14" fill="none" stroke-linecap="round"></path>
+  <path d="M214 272 C264 314 300 344 336 386" stroke="#1d6fd6" stroke-width="14" fill="none" stroke-linecap="round"></path>
+  <circle cx="150" cy="402" r="21" fill="#173a63"></circle>
+  <circle cx="214" cy="272" r="25" fill="#1d6fd6"></circle>
+  <circle cx="214" cy="272" r="9" fill="#f2f6fb"></circle>
+  <circle cx="336" cy="154" r="25" fill="#5ba1ee"></circle>
+  <circle cx="336" cy="154" r="9" fill="#f2f6fb"></circle>
+  <circle cx="372" cy="262" r="25" fill="#1d6fd6"></circle>
+  <circle cx="372" cy="262" r="9" fill="#f2f6fb"></circle>
+  <circle cx="336" cy="386" r="19" fill="#f2f6fb" stroke="#1d6fd6" stroke-width="9"></circle>
+  <circle cx="118" cy="128" r="6" fill="#c7dcf4"></circle>
+  <circle cx="404" cy="118" r="6" fill="#c7dcf4"></circle>
+  <circle cx="404" cy="398" r="6" fill="#c7dcf4"></circle>
+</svg>
+</template>
+
+</body></html>

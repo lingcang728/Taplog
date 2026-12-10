@@ -1,0 +1,997 @@
+<!DOCTYPE html><html lang="zh-CN" data-recap-state="ok"><head><script>(function () {
+  var RESIZE = 'voice-recorder:resize';
+  var MEASURE = 'voice-recorder:measure';
+  var SCROLL = 'voice-recorder:scroll';
+  var STATE_ATTRIBUTE = 'data-recap-state';
+  var DEFAULT_STATE = 'ok';
+  var MEASURE_FALLBACK_DELAY = 120;
+  var pending = false;
+  var pendingTimer = null;
+  var lastHeight = 0;
+  var lastBackgroundColor;
+  var raf = window.requestAnimationFrame
+    || window.webkitRequestAnimationFrame
+    || function (callback) { return setTimeout(callback, 16); };
+
+  function readState() {
+    try {
+      return document.documentElement.getAttribute(STATE_ATTRIBUTE) || DEFAULT_STATE;
+    } catch (error) {
+      return DEFAULT_STATE;
+    }
+  }
+
+  function isBlankColor(color) {
+    return !color || color === 'transparent' || /^rgba\([^)]*,\s*0\s*\)$/.test(color);
+  }
+
+  function readBackgroundColor() {
+    try {
+      var elements = [document.body, document.documentElement];
+      for (var i = 0; i < elements.length; i += 1) {
+        if (!elements[i]) continue;
+        var color = getComputedStyle(elements[i]).backgroundColor;
+        if (isBlankColor(color)) continue;
+        // 半透明色无法直接作为外层底色，交给现有主题默认色兜底。
+        if (/^rgba\(/.test(color) && !/,\s*1\s*\)$/.test(color)) return '';
+        return color;
+      }
+    } catch (error) {
+      // 取色失败不影响高度同步。
+    }
+    return '';
+  }
+
+  function measure() {
+    pending = false;
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+    var body = document.body;
+    if (!body) return;
+    var style = getComputedStyle(body);
+    var height = Math.ceil(Math.max(body.scrollHeight, body.offsetHeight)
+      + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0));
+    var backgroundColor = readBackgroundColor();
+    if (height <= 0 || (height === lastHeight && backgroundColor === lastBackgroundColor)) return;
+    lastHeight = height;
+    lastBackgroundColor = backgroundColor;
+    window.parent.postMessage({
+      type: RESIZE,
+      height: height,
+      backgroundColor: backgroundColor,
+      state: readState(),
+    }, '*');
+  }
+
+  function reportHeight() {
+    if (pending) return;
+    pending = true;
+    // rAF 在后台标签或被节流时可能长期不触发，用定时器兜底解锁，避免闩锁永久卡住。
+    pendingTimer = setTimeout(measure, MEASURE_FALLBACK_DELAY);
+    raf(measure);
+  }
+
+  window.addEventListener('message', function (event) {
+    if (event.source !== window.parent || !event.data || event.data.type !== MEASURE) return;
+    lastHeight = 0;
+    reportHeight();
+  });
+
+  function scrollToAnchor(hash) {
+    if (window.parent === window || !hash || hash.charAt(0) !== '#') return;
+    // 保留原生导航，直接读取浏览器选中的目标；ID 编码、旧式 name 和 :target 语义均由浏览器处理。
+    var target = document.querySelector(':target');
+    if (!target) {
+      var name = hash.slice(1);
+      try { name = decodeURIComponent(name); } catch (error) { /* 保留非标准编码的 ID。 */ }
+      if (name && name.toLowerCase() !== 'top') return;
+    }
+    if (target && !target.getClientRects().length) return;
+    // :target 或正文 hashchange 处理可能展开内容，先同步高度，避免父页按旧高度截断坐标。
+    measure();
+    // 使用正文文档坐标：原生导航可能先滚动旧尺寸的 iframe，全文扩高后内部滚动会归零。
+    var top = target ? target.getBoundingClientRect().top + (window.pageYOffset || 0) : 0;
+    if (target) top -= parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+    if (!isFinite(top)) return;
+    window.parent.postMessage({ type: SCROLL, top: Math.max(0, top) }, '*');
+  }
+
+  if (document.addEventListener) {
+    document.addEventListener('click', function (event) {
+      if (event.defaultPrevented || event.button !== 0
+        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var link = event.target;
+      while (link && (!link.tagName || link.tagName.toLowerCase() !== 'a')) link = link.parentNode;
+      if (!link || window.parent === window) return;
+      var previousURL = window.location.href;
+      // 捕获阶段只观察。等正文的 document/window 委托及默认动作完成后再检查是否被取消。
+      setTimeout(function () {
+        if (event.defaultPrevented || window.location.href !== previousURL || link.hasAttribute('download')) return;
+        var base = document.querySelector('base[target]');
+        var target = link.getAttribute('target') || (base && base.getAttribute('target'));
+        if (target && target.toLowerCase() !== '_self') return;
+        var href = link.href;
+        if (typeof href !== 'string' || href !== previousURL) return;
+        var separator = href.indexOf('#');
+        // 只补同一 URL 的重复点击；新的 fragment 由原生导航和 hashchange 处理。
+        if (separator >= 0) scrollToAnchor(href.slice(separator));
+      }, 0);
+    }, true);
+  }
+  window.addEventListener('hashchange', function () {
+    var href = window.location.href;
+    setTimeout(function () {
+      if (window.location.href !== href) return;
+      var separator = href.indexOf('#');
+      // location.hash 无法区分没有 fragment 和空 #；前者保留浏览器的历史位置恢复。
+      if (separator >= 0) scrollToAnchor(href.slice(separator));
+    }, 0);
+  });
+
+  function watchImages() {
+    var images = document.images || [];
+    for (var i = 0; i < images.length; i += 1) {
+      if (images[i].complete || !images[i].addEventListener) continue;
+      images[i].addEventListener('load', reportHeight);
+      images[i].addEventListener('error', reportHeight);
+    }
+  }
+
+  function observe() {
+    if (window.ResizeObserver) {
+      var sizeObserver = new ResizeObserver(reportHeight);
+      sizeObserver.observe(document.documentElement);
+      if (document.body) sizeObserver.observe(document.body);
+    }
+    if (window.MutationObserver) {
+      // 子树变化也要观察：未标注宽高的图片和异步样式都会改变正文高度。
+      new MutationObserver(reportHeight).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme'],
+        childList: true,
+        subtree: true,
+      });
+    }
+    if (window.matchMedia) {
+      var theme = window.matchMedia('(prefers-color-scheme: dark)');
+      if (theme.addEventListener) theme.addEventListener('change', reportHeight);
+      else if (theme.addListener) theme.addListener(reportHeight);
+    }
+    watchImages();
+    reportHeight();
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+      document.fonts.ready.then(reportHeight);
+    }
+  }
+
+  if (document.readyState === 'loading' && document.addEventListener) {
+    document.addEventListener('DOMContentLoaded', observe);
+  } else {
+    observe();
+  }
+  window.addEventListener('load', reportHeight);
+  window.addEventListener('resize', reportHeight);
+})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="content-status" content="substantive">
+<title>红黑树与后缀结构</title>
+<meta name="artifact-kind" content="doc">
+<style>
+*{box-sizing:border-box}
+:root{
+  --page-bg:#f5f6f8;--surface:#ffffff;--ink:#20242b;--muted:#6b7280;
+  --accent:#c9354a;--border:#e3e6eb;--chip:#f1f3f6;
+  --nb-f:#272c36;--nb-s:#272c36;--t-edge:#c9cfd9;--tri:#eef1f5;--tri-st:#c9cfd9;
+  --leaf-bg:#fbe9ec;--good:#2e9e63;--good-ink:#1c6b40;--good-soft:#e3f2e9;
+  --bad:#c9354a;--bad-ink:#a12336;--bad-soft:#fbe9ec;
+  --fig-ink:#20242b;--figbg:#ffffff;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Courier New",monospace;
+  --theme-font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  color-scheme:light dark;
+}
+@media(prefers-color-scheme:dark){:root{
+  --page-bg:#14161b;--surface:#1c1f26;--ink:#e7e9ee;--muted:#98a0ac;
+  --accent:#e4606f;--border:#2c313a;--chip:#232833;
+  --nb-f:#333a48;--nb-s:#5d6779;--t-edge:#3a4150;--tri:#262c37;--tri-st:#3a4150;
+  --leaf-bg:#38232b;--good:#4cae7d;--good-ink:#8fd6ac;--good-soft:#1f3229;
+  --bad:#e4606f;--bad-ink:#f0919e;--bad-soft:#38232b;
+  --fig-ink:#e7e9ee;--figbg:#1c1f26;
+}}
+html{scroll-behavior:smooth}
+html,body{background-color:var(--page-bg)}
+body{margin:0;font-family:var(--theme-font);color:var(--ink);font-size:15px;line-height:1.78;overflow-x:clip}
+.wrap{max-width:780px;margin:0 auto;padding:0 18px 60px}
+.hero{padding:36px 0 6px}
+.kick{display:flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.14em;font-weight:700;color:var(--muted)}
+.d{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}
+.d.b{background:var(--nb-f)}.d.r{background:var(--accent)}
+h1{font-size:31px;line-height:1.3;margin:12px 0 8px;letter-spacing:.01em}
+.lead{color:var(--muted);font-size:14.5px;line-height:1.8;max-width:62ch;margin:0}
+.toc{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.toc a{font-size:12.5px;color:var(--ink);text-decoration:none;border:1px solid var(--border);background:var(--surface);padding:6px 13px;border-radius:999px}
+.toc a:hover{border-color:var(--accent);color:var(--accent)}
+.part{margin-top:40px;padding-top:24px;border-top:1px solid var(--border)}
+.pk{font-size:11.5px;font-weight:800;letter-spacing:.18em;color:var(--accent)}
+.part h2{font-size:23px;margin:6px 0 4px;line-height:1.35}
+.pd{color:var(--muted);font-size:13.5px;margin:0 0 4px;max-width:64ch}
+.mod{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px 20px 15px;margin:16px 0}
+.mod.key{border-left:4px solid var(--accent)}
+.mod h3{font-size:17px;margin:0 0 8px;display:flex;align-items:center;gap:9px;line-height:1.4}
+.mod h3::before{content:"";width:5px;height:16px;border-radius:3px;background:var(--accent);flex:none}
+.mod p{margin:8px 0;font-size:14px;line-height:1.85}
+.hl-r{color:var(--accent);font-weight:700}
+ul.rb{margin:8px 0;padding-left:1.25em}
+ul.rb li{margin:4px 0}
+ol.steps{list-style:none;padding:0;margin:10px 0;counter-reset:st}
+ol.steps li{counter-increment:st;position:relative;padding:0 0 11px 34px;line-height:1.7}
+ol.steps li::before{content:counter(st);position:absolute;left:0;top:2px;width:22px;height:22px;border-radius:50%;background:var(--chip);border:1px solid var(--border);color:var(--accent);font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center}
+ul.cases{list-style:none;padding:0;margin:10px 0;display:grid;gap:8px}
+ul.cases li{position:relative;background:var(--chip);border-radius:10px;padding:9px 13px 9px 26px;font-size:13.5px;line-height:1.68}
+ul.cases li::before{content:"";position:absolute;left:10px;top:.72em;width:8px;height:8px;border-radius:50%;background:var(--nb-f)}
+ul.cases li:nth-child(even)::before{background:var(--accent)}
+.note-w{font-size:12.5px;line-height:1.7;color:var(--bad-ink);background:var(--bad-soft);border-radius:9px;padding:9px 13px;margin:10px 0}
+.insight{margin-top:13px;font-size:12.5px;line-height:1.7;color:var(--muted);background:var(--chip);border-left:3px solid var(--accent);padding:9px 13px;border-radius:0 9px 9px 0}
+.insight b{color:var(--accent);font-weight:800;font-size:11px;letter-spacing:.12em;margin-right:7px}
+.eg{font-size:13px;color:var(--muted)}
+.eg b{color:var(--ink)}
+figure{margin:0}
+.viz{margin:14px 0 4px}
+.figbox{max-width:400px;margin:0 auto}
+.figbox svg{width:100%;height:auto;display:block}
+.figrow{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start}
+.figrow .viz{flex:1 1 300px;min-width:260px;max-width:400px}
+.viz figcaption{font-size:12.5px;color:var(--muted);line-height:1.65;margin-top:7px}
+.legend{display:flex;gap:16px;font-size:12px;color:var(--muted);margin-top:8px;justify-content:center}
+.lg{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:5px}
+.lg-b{background:var(--nb-f)}.lg-r{background:var(--accent)}
+.tsvg text{font-family:var(--mono)}
+.tedge{stroke:var(--t-edge);stroke-width:1.8}
+.tedge.err{stroke:var(--bad);stroke-width:2.4}
+.tedge.dash{stroke-dasharray:4 4}
+.tnode.c-b{fill:var(--nb-f);stroke:var(--nb-s)}
+.tnode.c-r{fill:var(--accent);stroke:var(--accent)}
+.tnode.c-u{fill:var(--surface);stroke:var(--muted);stroke-dasharray:4 3;stroke-width:1.4}
+.tnode.c-g{fill:none;stroke:var(--muted);stroke-dasharray:4 3;stroke-width:1.4}
+.tnode.c-l{fill:var(--leaf-bg);stroke:var(--accent);stroke-width:1.6}
+.nlabel{font-size:13px;font-weight:700;fill:#fff;text-anchor:middle;dominant-baseline:central;font-family:var(--mono)}
+.nlabel.nl-dim{fill:var(--muted)}
+.nring{fill:none;stroke:var(--accent);stroke-width:1.6;stroke-dasharray:4 3}
+.nring.solid{stroke-dasharray:none;stroke-width:2.2}
+.tdot{fill:var(--nb-f)}
+.tleaf{fill:var(--leaf-bg);stroke:var(--accent);stroke-width:1.6}
+.leafnum{font-size:12.5px;font-weight:700;fill:var(--accent);text-anchor:middle;dominant-baseline:central}
+.ttri{stroke-width:1}
+.ttri-b{fill:var(--nb-f);stroke:var(--nb-s)}
+.ttri-r{fill:var(--accent);stroke:var(--accent)}
+.ttri-n{fill:var(--tri);stroke:var(--tri-st)}
+.ttri-lb{font-size:10.5px;fill:var(--fig-ink);text-anchor:middle}
+.ttri-lb.on-dark{fill:#fff}
+.tarrow{stroke:var(--fig-ink);stroke-width:1.6}
+.tarrow.dash{stroke-dasharray:4 3}
+.tarrowh{fill:var(--fig-ink)}
+.elabel{font-size:11.5px;fill:var(--fig-ink);paint-order:stroke;stroke:var(--figbg);stroke-width:4px;stroke-linejoin:round;text-anchor:middle}
+.tnote{font-size:11px;fill:var(--muted);paint-order:stroke;stroke:var(--figbg);stroke-width:4px;stroke-linejoin:round;text-anchor:middle}
+.tnote.strong{fill:var(--fig-ink);font-weight:700}
+.tnote.warn{fill:var(--bad-ink);font-weight:600}
+table.sa{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:13px}
+.sa th{font-family:var(--theme-font);font-weight:600;font-size:11.5px;color:var(--muted);text-align:left;padding:5px 8px;border-bottom:1px solid var(--border);white-space:nowrap}
+.sa td{padding:5.5px 8px;border-bottom:1px solid var(--border)}
+.sa tr:last-child td{border-bottom:none}
+.sa .num{color:var(--muted)}
+.sa tr.hlrow td{background:var(--bad-soft)}
+.mx{color:var(--accent);font-weight:700;font-family:var(--mono)}
+.tb-t{font-size:12px;font-weight:700;color:var(--muted);margin:2px 0 6px;letter-spacing:.04em}
+.t2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:560px){.t2{grid-template-columns:1fr}}
+.tb-note{font-size:12.5px;color:var(--muted);margin-top:9px}
+.tb-note b{color:var(--accent)}
+.ps-row{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0 8px}
+.ps-chip{display:inline-flex;align-items:baseline;gap:6px;font-family:var(--mono);font-size:13px;border:1px solid var(--border);border-radius:8px;padding:4px 9px;background:var(--surface)}
+.ps-chip .ps-i{font-style:normal;font-size:10px;color:var(--muted)}
+.ps-chip.hit{border-color:var(--accent);background:var(--bad-soft);color:var(--bad-ink);font-weight:700}
+.ps-chip.hit .ps-i{color:var(--bad-ink)}
+.ps-chip.yes{border-color:var(--good);color:var(--good-ink)}
+.ps-chip.no{color:var(--muted);border-style:dashed}
+.ps-verdict{font-size:13.5px;margin:2px 0}
+.ps-verdict b{color:var(--accent);font-family:var(--mono)}
+.ps-lab{font-size:12px;color:var(--muted);margin-top:2px}
+.figscreen{--figbg:var(--chip);background:var(--chip);border-radius:12px;padding:8px 6px;margin-top:10px}
+.demo-bar{display:flex;gap:8px;flex-wrap:wrap}
+.btn{font:inherit;font-size:13px;font-weight:600;padding:7px 14px;border-radius:9px;border:1px solid var(--border);background:var(--surface);color:var(--ink);cursor:pointer}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.ghost{color:var(--muted)}
+#ins-paths{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.pc{display:inline-flex;gap:8px;align-items:center;font-size:12.5px;border:1px solid var(--border);border-radius:8px;padding:5px 10px;background:var(--surface);font-family:var(--mono)}
+.pc b{font-weight:700;color:var(--ink)}
+.pc-ok{border-color:var(--good);color:var(--good-ink)}
+.pc-ok b{color:var(--good-ink)}
+.pc-bad{border-color:var(--bad);color:var(--bad-ink);background:var(--bad-soft)}
+.pc-bad b{color:var(--bad-ink)}
+.demo-msg{font-size:13px;line-height:1.7;padding:10px 13px;border-radius:9px;background:var(--chip);margin-top:10px}
+.demo-msg.m-ok{background:var(--good-soft);color:var(--good-ink)}
+.demo-msg.m-bad{background:var(--bad-soft);color:var(--bad-ink)}
+.formula{font-family:var(--mono);font-size:17px;background:var(--chip);border:1px solid var(--border);border-radius:10px;padding:11px 16px;margin:12px 0 6px;display:inline-block}
+.formula b{color:var(--accent)}
+.dflow{margin-top:4px}
+.df-box{border:1px solid var(--border);background:var(--chip);border-radius:10px;padding:10px 13px;font-size:13.5px;line-height:1.55;text-align:center;font-weight:600}
+.df-box em{display:block;font-style:normal;font-weight:400;font-size:12px;color:var(--muted);margin-top:4px;line-height:1.65}
+.df-hot{background:var(--bad-soft);border-color:var(--bad);color:var(--bad-ink)}
+.df-v{text-align:center;color:var(--muted);font-size:11px;padding:5px 0 2px}
+.df-mid{text-align:center;font-size:12.5px;color:var(--muted);padding:0 0 9px}
+.df-branch{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:600px){.df-branch{grid-template-columns:1fr}}
+.df-tag{font-size:12px;font-weight:800;text-align:center;margin-bottom:6px}
+.tg-ok{color:var(--good-ink)}.tg-no{color:var(--bad-ink)}
+.df-term{margin-top:8px;border-style:dashed;background:transparent}
+.rcap{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;margin-top:8px}
+.rcol h4{font-size:13.5px;margin:0 0 8px;display:flex;align-items:center;gap:7px}
+.rcol h4::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--accent)}
+.rcol ul{list-style:none;padding:0;margin:0}
+.rcol li{position:relative;font-size:13px;line-height:1.68;padding-left:14px;margin-bottom:7px}
+.rcol li::before{content:"";position:absolute;left:0;top:.66em;width:6px;height:6px;border-radius:2px;background:var(--border)}
+.tl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:2px 0 6px;font-size:12px;color:var(--muted)}
+.tl span{border:1px dashed var(--border);border-radius:999px;padding:4px 11px}
+.tl i{font-style:normal}
+.tl .now{border-style:solid;border-color:var(--accent);color:var(--accent);font-weight:700}
+.farewell{margin-top:14px;font-size:13px;color:var(--muted)}
+</style>
+<style id="recording-agent-mobile-safety">
+/* Component-name-agnostic mobile safety net.
+   Structural guarantees are expressed against CSS Grid/Flex behaviour and
+   generic attribute hooks rather than a fixed class vocabulary, so generating
+   models may invent component names freely for any recording type. */
+*, *::before, *::after { box-sizing: border-box; }
+html { width: 100%; min-width: 0; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { width: 100%; min-width: 0; margin: 0; overflow-wrap: break-word; }
+main, header, footer, nav, section, article, aside, figure, div, ul, ol, li, dl, dd, details { min-width: 0; }
+img, picture, video, canvas, svg { display: block; max-width: 100%; height: auto; }
+pre, code, kbd, samp { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, blockquote, figcaption { overflow-wrap: anywhere; }
+input, textarea, select, button { max-width: 100%; font: inherit; }
+/* Any table gets a scroll container by intent or by generic hook. */
+.table-scroll, .table-wrap, .matrix-wrap, [data-table-scroll], [data-scroll-x] {
+  max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+.table-scroll > table, .table-wrap > table, .matrix-wrap > table,
+[data-table-scroll] > table, [data-scroll-x] > table { margin: 0; }
+/* Numbered step rows: keep body copy out of the counter track. */
+.step-item, [data-step-item] { grid-template-columns: 32px minmax(0, 1fr) !important; }
+.step-item::before, [data-step-item]::before { grid-column: 1 !important; grid-row: 1 !important; }
+.step-item > :empty, [data-step-item] > :empty { display: none !important; }
+.step-item > *, [data-step-item] > * { grid-column: 2 !important; min-width: 0 !important; }
+.data-value, .metric-value, [data-value] { max-width: 100%; font-variant-numeric: tabular-nums; }
+/* A single surviving child of ANY grid spans the full row. Applied to every
+   element that declares a grid, so unknown component names are covered too. */
+[class*="grid"] > :only-child,
+[class*="board"] > :only-child,
+[class*="cluster"] > :only-child,
+[class*="row"] > :only-child,
+[class*="split"] > :only-child,
+[class*="cols"] > :only-child,
+[class*="columns"] > :only-child,
+[class*="layout"] > :only-child,
+[class*="panel"] > :only-child,
+[data-grid] > :only-child,
+[data-cols] > :only-child {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+}
+@media (max-width: 600px) {
+  body { font-size: 14.5px !important; line-height: 1.62 !important; }
+  :where(body > main, body > .report-shell, body > .report, body > .container, body > [data-shell]) {
+    width: calc(100% - 40px) !important;
+    max-width: 100% !important;
+    margin-inline: auto !important;
+  }
+  h1 { font-size: 29px !important; line-height: 1.22 !important; letter-spacing: 0 !important; }
+  h2 { font-size: 22px !important; line-height: 1.3 !important; letter-spacing: 0 !important; }
+  h3 { font-size: 16px !important; line-height: 1.42 !important; letter-spacing: 0 !important; }
+  /* Generic collapse: every multi-column grid becomes single column unless it
+     explicitly opts into staying paired (data-keep-columns) or is a table. */
+  [class*="grid"]:not([data-keep-columns]),
+  [class*="board"]:not([data-keep-columns]),
+  [class*="split"]:not([data-keep-columns]),
+  [class*="cols"]:not([data-keep-columns]),
+  [class*="columns"]:not([data-keep-columns]),
+  [class*="layout"]:not([data-keep-columns]),
+  [data-grid]:not([data-keep-columns]) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  /* Compact numeric clusters may stay two-up, but a trailing odd card must
+     span both columns so no empty half-row is left on narrow screens. */
+  [data-keep-columns] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  [data-keep-columns] > :last-child:nth-child(odd) { grid-column: 1 / -1 !important; }
+  [data-span-all], [data-value-kind="formula"], [data-value-kind="range"] { grid-column: 1 / -1 !important; }
+  /* Horizontal flows become vertical. */
+  [class*="flow"], [class*="chain"], [class*="timeline"] { flex-direction: column !important; }
+  [class*="arrow"] { transform: rotate(90deg); min-height: 16px !important; }
+  table { font-size: 12.5px; }
+  th, td { padding: 9px 8px !important; }
+  nav { max-width: 100%; }
+  nav[data-scrollable] { overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+  button, summary, [role="button"] { min-width: 44px; min-height: 44px; }
+  nav a { display: inline-flex; min-width: 44px; min-height: 44px; padding: 6px 10px !important; align-items: center; justify-content: center; font-size: 12.5px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+</style>
+<style id="recording-agent-first-viewport-safety">
+body > :first-child { margin-top: 0 !important; }
+:where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+  [class*="hero"], [class*="cover"], [data-hero]
+):first-child {
+  min-height: auto !important;
+  max-height: none !important;
+  margin-top: 0 !important;
+  padding-top: min(40px, 8vw) !important;
+}
+@media (max-width: 600px) {
+  :where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+    [class*="hero"], [class*="cover"], [data-hero]
+  ):first-child { padding-top: 20px !important; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <div class="kick"><span class="d b"></span><span class="d r"></span>算法与数据结构 · 最后一讲</div>
+  <h1>红黑树与后缀结构</h1>
+  <p class="lead">先补完红黑树的插入与删除，再引入用于文本检索的后缀数组与后缀树，最后把整门课快速串一遍。</p>
+  <nav class="toc">
+    <a href="#p1">① 红黑树</a><a href="#p2">② 后缀结构</a><a href="#p3">③ 全课回顾</a>
+  </nav>
+</header>
+
+<section class="part" id="p1">
+  <div class="pk">PART 1 · 自平衡搜索树</div>
+  <h2>红黑树</h2>
+  <p class="pd">两条性质约束颜色，插入与删除各配一套修复动作，换来三种操作都是对数时间。</p>
+
+  <section class="mod">
+    <h3>两条核心性质</h3>
+    <p>红黑树在二叉搜索树之上给每个节点加了红或黑的颜色，靠两条性质把树"压"得接近平衡：</p>
+    <ul class="rb">
+      <li><b>无连续红节点</b>——红节点的孩子必须为黑，红节点的父节点也必为黑；</li>
+      <li><b>黑高一致</b>——从任一节点到叶的每条路径，黑色节点数相同。</li>
+    </ul>
+    <figure class="viz" data-visual-id="rb-properties" data-visual-title="红黑树的两条核心性质" data-visual-type="SVG 示意图" data-visual-relation="红节点的孩子必为黑；任一节点到叶的各条路径黑色节点数相同" data-visual-source="If a node is red, its children must be black ... every path from a node to a leaf must contain the same number">
+      <div class="figbox" data-fig="props"></div>
+      <div class="legend"><span><i class="lg lg-b"></i>黑节点</span><span><i class="lg lg-r"></i>红节点</span></div>
+      <figcaption>示例树：两个红节点的孩子都是黑；四条根到叶路径各含 2 个黑节点（叶下标注）。</figcaption>
+    </figure>
+  </section>
+
+  <section class="mod">
+    <h3>插入：一律先染红</h3>
+    <p>新节点总是先以<span class="hl-r">红色</span>插入。若插成黑色，它所在路径会比其他路径多出 1 个黑节点，直接破坏黑高一致；插成红色则各路径黑节点数不变，最坏也只是造成"红红相邻"——一个可以统一修复的局部问题。</p>
+    <figure class="viz" data-visual-id="rb-insert-demo" data-visual-title="以红色或黑色插入新节点的对比" data-visual-type="交互示意图" data-visual-relation="插成黑使所在路径黑节点数多 1、破坏黑高一致；插成红则各路径计数不变" data-visual-source="we need to insert it as a red node ... if we insert it as a black node, we will violate property fou">
+      <div class="demo-bar">
+        <button type="button" class="btn" id="ins-red">插入为红色</button>
+        <button type="button" class="btn" id="ins-black">插入为黑色</button>
+        <button type="button" class="btn ghost" id="ins-reset">复原</button>
+      </div>
+      <div class="figscreen"><div class="figbox" id="ins-canvas"></div></div>
+      <div id="ins-paths"></div>
+      <div class="demo-msg" id="ins-msg"></div>
+      <figcaption>点击按钮切换 25 的插入颜色，观察各路径黑节点数的变化。</figcaption>
+    </figure>
+  </section>
+
+  <section class="mod">
+    <h3>插入修正：看叔节点的颜色</h3>
+    <p>修正只靠两种动作：<b>旋转</b>与<b>变色</b>。记号：X＝新插入节点（红）、P＝父节点（红）、S＝叔节点（P 的兄弟）、G＝祖父节点。只有 P 为红才需要修正，此时 G 必为黑——否则插入之前树里就已有连续红节点。</p>
+    <figure class="viz" data-visual-id="rb-notation" data-visual-title="插入修正的记号 X/P/S/G" data-visual-type="SVG 关系图" data-visual-relation="X 新节点、P 父（红）、S 叔、G 祖父必为黑，按 S 的颜色分情形" data-visual-source="X is the new node ... p is a parent, s is the sister ... g is the grandparent ... this cannot be">
+      <div class="figbox" data-fig="notation"></div>
+      <figcaption>X 在 P 的哪一侧都有镜像对称情形；S 不存在（空）时按黑处理。</figcaption>
+    </figure>
+    <div class="figrow">
+      <figure class="viz" data-visual-id="rb-case1-single" data-visual-title="情形一外侧：单旋加染色" data-visual-type="SVG 旋转图" data-visual-relation="绕 G 单旋后 P 升为新根染黑，X、G 染红，各路径黑节点数不变" data-visual-source="we do a single rotation ... recover this new root ... to be black ... number of black nodes ... remained the same">
+        <div class="figbox" data-fig="c1s"></div>
+        <figcaption>外侧情形：绕 G 单旋，P 升为新根并染黑，X、G 染红。</figcaption>
+      </figure>
+      <figure class="viz" data-visual-id="rb-case1-double" data-visual-title="情形一内侧：双旋加染色" data-visual-type="SVG 旋转图" data-visual-relation="先绕 P 再绕 G 双旋，X 升为新根染黑，P、G 染红" data-visual-source="first we rotate X around P ... then we rotate X up here ... color X black">
+        <div class="figbox" data-fig="c1d"></div>
+        <figcaption>内侧情形：先绕 P、再绕 G 双旋，X 升为新根并染黑，P、G 染红。</figcaption>
+      </figure>
+    </div>
+    <figure class="viz" data-visual-id="rb-case2-recolor" data-visual-title="情形二：叔为红的变色与上移" data-visual-type="SVG 变色图" data-visual-relation="P、S 染黑、G 染红；冲突可沿祖先上移重复修正，到根染黑结束" data-visual-source="coloring is a little bit more complicated ... recurs to repeat the whole procedure ... until you reach the root">
+      <div class="figbox" data-fig="c2"></div>
+      <figcaption>叔节点 S 为红时只变色不旋转；G 变红后若其父也是红，冲突上移，逐层重复到根。</figcaption>
+    </figure>
+    <p class="insight"><b>洞察</b>修正的分界线就是叔节点 S 的颜色：黑 → 一轮旋转当场定型；红 → 变色把冲突推给祖父，沿祖先链逐层处理，到根必停。</p>
+  </section>
+
+  <section class="mod">
+    <h3>删除：先找结构删除点</h3>
+    <p>删除比插入麻烦：插入只发生在树的底部，删除却可能从任何位置发生，而且摘掉黑色节点会破坏黑高一致，多数时候需要修复。步骤：</p>
+    <ol class="steps">
+      <li>定位<b>逻辑删除点</b>——包含待删值的节点；</li>
+      <li>找<b>结构删除点</b>——按二叉搜索树规则，用右子树的最小节点（或左子树的最大节点）接替：把它的键复制到逻辑点，再物理摘除它；</li>
+      <li>修复失衡——见下一模块。</li>
+    </ol>
+    <figure class="viz" data-visual-id="rb-del-logical" data-visual-title="逻辑删除点与结构删除点" data-visual-type="SVG 关系图" data-visual-relation="复制右子树最小节点的键到逻辑点，再物理摘除该结构点" data-visual-source="copy the key of the node ... then you delete it ... repair any imbalances in the tree">
+      <div class="figbox" data-fig="dl"></div>
+      <figcaption>把 u 的键复制进 v 后摘除 u——它是右子树最小节点，至多一个孩子，摘除不会丢子树。</figcaption>
+    </figure>
+    <div class="note-w">注意：若结构点为黑、其父为红、且结构点的孩子里有红节点，直接旁路会拼出红红相邻——修复逻辑正是为这类情况准备的。</div>
+    <p>轻松情形：结构点是<span class="hl-r">红色</span>——摘除它不减少任何路径的黑节点数（如删 85 的例子），无需修复，直接完成。</p>
+    <figure class="viz" data-visual-id="rb-del-easy" data-visual-title="摘除红色结构点不破坏黑高" data-visual-type="SVG 对比图" data-visual-relation="红色结构点被摘除后，各路径黑节点数不变" data-visual-source="we don't remove any black ... no ... this is also the easy case">
+      <div class="figbox" data-fig="de"></div>
+      <figcaption>结构点是红色叶：摘除后每条路径仍 1 个黑节点，黑高不受影响。</figcaption>
+    </figure>
+  </section>
+
+  <section class="mod">
+    <h3>黑高修复：找红节点，旋转或上移</h3>
+    <p>摘除黑色节点后，该位置黑高少 1。讲义把情形归为 7 种：4 种可当场解决，其余靠上移传导入根。判断时按固定顺序在附近找红节点即可定位情形（全程存在镜像对称）：</p>
+    <ul class="cases">
+      <li><b>侄子为红（情形一）</b>——双旋修复，新根颜色视父节点而定；</li>
+      <li><b>父为红、侄子不红（情形二）</b>——单旋加染色，当场解决；</li>
+      <li><b>其余直接情形（情形三）</b>——旋转后把相应节点染黑；</li>
+      <li><b>兄弟 S 为红（情形四）</b>——先旋转染色（新根染黑、原父染红）：问题没消除，但转化为情形一或二，随即解决；</li>
+      <li><b>找不到可用红节点</b>——不旋转，把失衡上移一层，父节点成为新的失衡点，重复整个流程；传到根即结束。</li>
+    </ul>
+    <figure class="viz" data-visual-id="rb-del-repair-flow" data-visual-title="黑节点删除后的修复流程" data-visual-type="流程图" data-visual-relation="附近有红节点则旋转染色就地解决；没有则失衡上移一层，传到根结束" data-visual-source="find ... red node ... local restructuring ... propagate the imbalance to higher level ... if N is the root">
+      <div class="dflow">
+        <div class="df-box df-hot">删除黑色节点后：该处黑高少 1</div>
+        <div class="df-v">▼</div>
+        <div class="df-mid">在附近按固定顺序寻找红节点（兄弟的孩子 l / r，再到兄弟 S）</div>
+        <div class="df-branch" data-grid="">
+          <div>
+            <div class="df-tag tg-ok">找到红节点</div>
+            <div class="df-box">旋转 + 染色，就地解决<em>情形一~三直接修复；情形四（S 为红）先旋转染色转化成情形一或二</em></div>
+          </div>
+          <div>
+            <div class="df-tag tg-no">找不到红节点</div>
+            <div class="df-box">不旋转，问题上移一层<em>父节点成为新的失衡点，重复本流程</em></div>
+            <div class="df-box df-term">失衡传到根：直接结束</div>
+          </div>
+        </div>
+      </div>
+      <figcaption>删除黑高修复的两条出路：就地解决，或上移重来。</figcaption>
+    </figure>
+    <p class="eg">示例回放：删 <b>40</b> 用双旋修复；删 <b>60</b> 在单旋后把新根染黑。</p>
+    <p class="insight"><b>洞察</b>插入与删除的不对称：插入只在底部引入"红红"冲突，一轮旋转或沿祖先链变色即可了结；删除可以从任何位置发生、还要守恒黑高，所以情形更多、常常逐层上移。</p>
+  </section>
+
+  <section class="mod key">
+    <h3>高度保证：操作都是 O(log n)</h3>
+    <div class="formula">h ≤ 2·log₂ n + 1 ＝ <b>O(log n)</b></div>
+    <p>两条性质共同把树高限制在 2·log₂n + 1 以内，因此<b>查找、插入、删除</b>都在对数时间内完成。最小高度约 log₂n，只有树被完全填满时取到——例如 3 个或 7 个节点的满树。</p>
+  </section>
+</section>
+
+<section class="part" id="p2">
+  <div class="pk">PART 2 · 文本索引</div>
+  <h2>后缀数组与后缀树</h2>
+  <p class="pd">把文本的所有后缀组织起来，让"模式是否出现、出现几次、在哪里"变成二分级别的查询。</p>
+
+  <section class="mod">
+    <h3>一次构建，反复查询</h3>
+    <p>文本处理的典型问题：模式 P 是否出现在文本 T 里？出现多少次？在哪些位置？<b>后缀树</b>与<b>后缀数组</b>是两种等价的结构，回答的正是这类查询：为文本一次性构建，之后只要文本不变，就能反复快速查询。</p>
+    <p class="insight"><b>洞察</b>构建是一次性投入：结构建好后，每次查询只需二分级别的开销——文本越长、查得越多，这笔投入越划算。</p>
+  </section>
+
+  <section class="mod">
+    <h3>后缀与前缀：banana</h3>
+    <p><b>后缀</b>（也叫 postfix）是从开头逐个去掉字母得到的结尾；<b>前缀</b>相反，是从结尾去掉字母得到的开头。banana 有 6 个非空后缀、6 个非空前缀。</p>
+    <figure class="viz" data-visual-id="suffix-def-banana" data-visual-title="banana 的后缀与前缀" data-visual-type="表格图示" data-visual-relation="后缀从头部去字母、前缀从尾部去字母，各 6 个并带起始下标" data-visual-source="all possible suffixes ... removing one or more letters from the beginning ... a prefix is ... removing letters from the end">
+      <div class="t2" data-grid="">
+        <div>
+          <div class="tb-t">后缀（去头，括号为起始下标）</div>
+          <div class="table-wrap"><table class="sa"><thead><tr><th>下标</th><th>后缀</th></tr></thead><tbody>
+            <tr><td class="num">0</td><td>banana</td></tr>
+            <tr><td class="num">1</td><td>anana</td></tr>
+            <tr><td class="num">2</td><td>nana</td></tr>
+            <tr><td class="num">3</td><td>ana</td></tr>
+            <tr><td class="num">4</td><td>na</td></tr>
+            <tr><td class="num">5</td><td>a</td></tr>
+          </tbody></table></div>
+        </div>
+        <div>
+          <div class="tb-t">前缀（去尾）</div>
+          <div class="table-wrap"><table class="sa"><thead><tr><th>长度</th><th>前缀</th></tr></thead><tbody>
+            <tr><td class="num">6</td><td>banana</td></tr>
+            <tr><td class="num">5</td><td>banan</td></tr>
+            <tr><td class="num">4</td><td>bana</td></tr>
+            <tr><td class="num">3</td><td>ban</td></tr>
+            <tr><td class="num">2</td><td>ba</td></tr>
+            <tr><td class="num">1</td><td>b</td></tr>
+          </tbody></table></div>
+        </div>
+      </div>
+      <figcaption>再去掉全部字母还有空前缀；后缀表的下标后面构造时还会用到。</figcaption>
+    </figure>
+  </section>
+
+  <section class="mod">
+    <h3>后缀数组与 LCP 数组</h3>
+    <p><b>后缀数组</b>把全部后缀按字典序排序，并记录各自的起始下标；数组有序，所以能用二分查找快速定位（二分课程前面讲过）。<b>LCP</b> 是相邻两行的最长公共前缀长度——它的<b>最大值</b>就是"出现至少两次的最长模式"。</p>
+    <figure class="viz" data-visual-id="suffix-array-banana" data-visual-title="banana 的后缀数组与 LCP" data-visual-type="表格图示" data-visual-relation="后缀按字典序排序带起始下标，LCP 最大值 3 给出最长重复模式 ana" data-visual-source="an array containing all suffixes ... sorted ... the maximum value ... longest pattern that occurs twice">
+      <div class="table-wrap"><table class="sa">
+        <thead><tr><th>排名</th><th>后缀</th><th>起始下标</th><th>与上一行的 LCP</th></tr></thead>
+        <tbody>
+          <tr><td class="num">0</td><td>a</td><td class="num">5</td><td class="num">—</td></tr>
+          <tr class="hlrow"><td class="num">1</td><td>ana</td><td class="num">3</td><td class="num">1</td></tr>
+          <tr class="hlrow"><td class="num">2</td><td>anana</td><td class="num">1</td><td><b class="mx">3</b> <span class="num">← 最大</span></td></tr>
+          <tr><td class="num">3</td><td>banana</td><td class="num">0</td><td class="num">0</td></tr>
+          <tr><td class="num">4</td><td>na</td><td class="num">4</td><td class="num">0</td></tr>
+          <tr><td class="num">5</td><td>nana</td><td class="num">2</td><td class="num">2</td></tr>
+        </tbody>
+      </table></div>
+      <div class="tb-note">LCP 最大值 3 ⇒ 最长重复模式为 <b>ana</b>（在下标 1 与 3 各出现一次）。</div>
+      <figcaption>数组有序 ⇒ 二分查找可用；LCP 数组顺手给出最长重复子串。</figcaption>
+    </figure>
+  </section>
+
+  <section class="mod">
+    <h3>查模式、数次数</h3>
+    <p><b>存在性</b>：P 是 T 的子串 ⇔ P 是 T 某个后缀的前缀。<b>计数</b>：做两次二分——第一次找第一个以 P 为前缀的后缀，第二次找最后一个；两者之间（含端点）就是全部出现位置。</p>
+    <figure class="viz" data-visual-id="suffix-pattern-search" data-visual-title="两次二分统计模式出现次数" data-visual-type="表格图示" data-visual-relation="命中后缀在数组中连续排列，首末两次二分相减得出现次数" data-visual-source="two binary searches ... find the first suffix ... another one ... find the last ... ana appears twice">
+      <div class="tb-t">在后缀数组中查 P = ana</div>
+      <div class="ps-row">
+        <span class="ps-chip">a<i class="ps-i">5</i></span>
+        <span class="ps-chip hit">ana<i class="ps-i">3</i></span>
+        <span class="ps-chip hit">anana<i class="ps-i">1</i></span>
+        <span class="ps-chip">banana<i class="ps-i">0</i></span>
+        <span class="ps-chip">na<i class="ps-i">4</i></span>
+        <span class="ps-chip">nana<i class="ps-i">2</i></span>
+      </div>
+      <div class="ps-verdict">两次二分分别停在首个 <b>ana(3)</b> 与末个 <b>anana(1)</b>：命中 2 行 ⇒ 出现 2 次</div>
+      <div class="ps-lab">同理 P = a 时命中 a、ana、anana，共 3 次。</div>
+      <div class="ps-row" style="margin-top:14px">
+        <span class="ps-chip yes">ba ✓</span><span class="ps-chip yes">na ✓</span><span class="ps-chip yes">ana ✓</span>
+        <span class="ps-chip no">bea ✗</span><span class="ps-chip no">nonb ✗</span>
+      </div>
+      <div class="ps-lab">是子串 ⇔ 是某个后缀的前缀：bea、nonb 不是任何后缀的前缀，因此不是子串。</div>
+      <figcaption>命中行总是连续的，所以首末两次二分即可覆盖全部出现位置。</figcaption>
+    </figure>
+  </section>
+
+  <section class="mod">
+    <h3>Trie：逐字符长出来的树</h3>
+    <p><b>Trie</b>（前缀树）：根是空节点；每条边标一个字符；节点值＝父节点值＋连向它的边上的字符，也就是根到该节点路径上字符的连接。把一个词的所有后缀各自作为叶放进同一棵 Trie，公共前缀就共享路径；没有分支的链还能压缩成一条边、边上标整段子串——压缩之后就是后缀树。</p>
+    <figure class="viz" data-visual-id="trie-suffix-ana" data-visual-title="ana 的后缀 Trie" data-visual-type="SVG 结构图" data-visual-relation="节点值由父值加边字符拼出，每个后缀对应一个叶；a 既是叶又是分支点" data-visual-source="each node is associated with a string and each edge is labeled ... the value ... concatenated">
+      <div class="figbox" data-fig="trie"></div>
+      <figcaption>ana 的三个后缀各自对应一个叶（标下标）；节点 a 既是叶（后缀 a）又是分支点——这正是下一模块要解决的问题。</figcaption>
+    </figure>
+  </section>
+
+  <section class="mod">
+    <h3>终止符 $：让每个后缀一个叶</h3>
+    <p>banana 暴露了问题：后缀 a 同时是 ana、anana 的前缀（na 与 nana 同理），"既是叶又要分叉"的节点让树无法同时满足"每后缀一叶"与"边非空"。解决办法是在文本末尾追加一个<b>全文未出现过的终止符</b>（如 <span class="hl-r">$</span>）：任何后缀都不再是其他后缀的前缀。讲师演示用的 bananas 靠结尾的 s 全文唯一、天然起终止符作用；一般情形则显式加 $。</p>
+    <ul class="rb">
+      <li>n 个字符的文本 ⇒ 恰好 n 个叶（每后缀一叶）；</li>
+      <li>除根外，每个内部节点至少两个孩子（必须分叉）；</li>
+      <li>每条边标一段非空子串；同一节点发出的边首字符互不相同；</li>
+      <li>叶代表的后缀＝根到叶路径上边标号的连接；</li>
+      <li>长文本不显式存每个后缀：边上只记起始下标与长度，百万级字符也能紧凑表示。</li>
+    </ul>
+    <div class="figrow">
+      <figure class="viz" data-visual-id="stree-conflict" data-visual-title="banana 中后缀互为前缀的冲突" data-visual-type="SVG 示意图" data-visual-relation="后缀 a 既是叶又是 ana/anana 的前缀，叶与分支点撞在一起" data-visual-source="there are suffixes that are prefixes ... for example here ... banana">
+        <div class="figbox" data-fig="sconf"></div>
+        <figcaption>不加终止符：a 既是叶（下标 5）又是 ana、anana 的前缀，叶与分支点撞在一起。</figcaption>
+      </figure>
+      <figure class="viz" data-visual-id="stree-ana-compressed" data-visual-title="ana$ 的压缩后缀树" data-visual-type="SVG 结构图" data-visual-relation="无分支链压成单边，4 个叶对应 4 个后缀" data-visual-source="if you compress it ... remaining parts ... represented by different branches">
+        <div class="figbox" data-fig="stc"></div>
+        <figcaption>加 $ 后压缩：无分支的链合成一条边；4 个叶对应 4 个后缀。</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="mod">
+    <h3>构造：逐个加入后缀</h3>
+    <p>设文本含 n 个字符（即 n 个后缀），构造共 n 轮迭代，后缀按<b>从长到短</b>加入；T₀ 是只有一个空根的初始树。每轮从根出发，为新后缀找与已有树的最长匹配前缀：</p>
+    <ol class="steps">
+      <li>首字符就无匹配 → 在根下挂新叶，边标整个后缀，叶记起始下标；</li>
+      <li>中途部分匹配 → 在匹配尽头把那条边一分为二，接入新节点 <b>W</b>：原叶挂到 W 下（带上未匹配段），新叶也挂 W 下（边标新后缀的剩余部分），叶记起始下标；</li>
+      <li>因为结尾的终止符全文唯一，匹配必在新后缀走完之前停下（$ 不与任何字符相同）。</li>
+    </ol>
+    <figure class="viz" data-visual-id="stree-split" data-visual-title="构造中的边分裂" data-visual-type="SVG 示意图" data-visual-relation="新后缀与已有边部分匹配时，在匹配处分裂出新节点 W 并挂新叶" data-visual-source="the last edge ... is split into two edges connected by a new node w">
+      <div class="figbox" data-fig="split"></div>
+      <figcaption>分裂后：公共部分 ana 归 W 上方，原叶带余下的 na$，新叶带未匹配的 $ 并记下标 3。</figcaption>
+    </figure>
+    <p class="eg">这是便于教学的逐步做法；后缀树另有<b>线性时间</b>构造算法，课程不展开，需要可查阅教材。</p>
+  </section>
+</section>
+
+<section class="part" id="p3">
+  <div class="pk">PART 3 · 结课</div>
+  <h2>全课回顾</h2>
+  <p class="pd">讲完新内容后，讲师翻出前几讲的幻灯片，快速把整门课串了一遍。</p>
+
+  <section class="mod">
+    <h3>主线与内容清单</h3>
+    <div class="tl"><span>算法设计策略</span><i>→</i><span>图与网络</span><i>→</i><span>复杂度</span><i>→</i><span class="now">本讲 · 红黑树与后缀结构</span></div>
+    <div class="rcap">
+      <div class="rcol">
+        <h4>求解策略</h4>
+        <ul>
+          <li><b>构造启发式</b>：从空解开始，逐轮加入组件直到完整解</li>
+          <li><b>改进搜索</b>：从可行解出发在邻域内逐轮变好；邻域按问题定义，背包问题用它求解；弱点是易停在局部最优</li>
+          <li><b>元启发式</b>：帮搜索跳出局部最优</li>
+          <li><b>分治</b>：拆成子问题分别求解再合并</li>
+          <li><b>动态规划</b>：把问题写成阶段任务，逐级推进</li>
+        </ul>
+      </div>
+      <div class="rcol">
+        <h4>图与网络</h4>
+        <ul>
+          <li><b>最小生成树</b>：跨接全部节点、无环、总权重最小</li>
+          <li><b>图的表示</b>：按稠密程度（边数与点数之比）选择</li>
+          <li><b>最短路</b>问题</li>
+          <li><b>最小费用流</b>：网络单纯形算法，刻画单种商品在网络中的输送</li>
+          <li><b>拓扑排序</b>：给图做全序；有环则不存在——课程给出了证明</li>
+        </ul>
+      </div>
+      <div class="rcol">
+        <h4>复杂度</h4>
+        <ul>
+          <li>算法的复杂度 / 问题的复杂度</li>
+          <li><b>最坏情况</b>分析与大 O 记号</li>
+          <li><b>Θ 记号</b>：给出比大 O 更紧的界</li>
+          <li><b>摊还分析</b>：单次操作可能很贵，看整个操作序列的平均更有意义</li>
+        </ul>
+      </div>
+    </div>
+    <p class="farewell">最后布置了作业；讲师感谢大家这一年，并预祝考试顺利。</p>
+  </section>
+</section>
+
+</div>
+<script>
+(function(){
+'use strict';
+var NS='http://www.w3.org/2000/svg';
+function mk(t,at){var e=document.createElementNS(NS,t);for(var k in at)e.setAttribute(k,at[k]);return e;}
+function tree(box,spec){
+  box.innerHTML='';
+  var svg=mk('svg',{viewBox:'0 0 '+spec.w+' '+spec.h,'class':'tsvg',role:'img'});
+  var map={};(spec.nodes||[]).forEach(function(n){map[n.id]=n;});
+  function T(x,y,s,cls,an){var t=mk('text',{x:x,y:y});if(cls)t.setAttribute('class',cls);if(an)t.setAttribute('text-anchor',an);t.textContent=s;svg.appendChild(t);return t;}
+  (spec.edges||[]).forEach(function(e){
+    var a=map[e.a],b=map[e.b];if(!a||!b)return;
+    svg.appendChild(mk('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,'class':'tedge'+(e.cls?' '+e.cls:'')}));
+    if(e.label)T(e.lx!=null?e.lx:(a.x+b.x)/2,e.ly!=null?e.ly:(a.y+b.y)/2-7,e.label,'elabel'+(e.lc?' '+e.lc:''),e.lan||'middle');
+  });
+  (spec.nodes||[]).forEach(function(n){
+    if(n.shape==='tri'){
+      svg.appendChild(mk('polygon',{points:(n.x-16)+','+(n.y-9)+' '+(n.x+16)+','+(n.y-9)+' '+n.x+','+(n.y+15),'class':'ttri ttri-'+(n.tc||'n')}));
+      if(n.t)T(n.x,n.y+5,n.t,'ttri-lb'+((n.tc==='b'||n.tc==='r')?' on-dark':''));
+      return;
+    }
+    if(n.shape==='dot'){svg.appendChild(mk('circle',{cx:n.x,cy:n.y,r:6.5,'class':'tdot'}));return;}
+    if(n.shape==='leaf'){
+      svg.appendChild(mk('rect',{x:n.x-14,y:n.y-14,width:28,height:28,rx:7,'class':'tleaf'}));
+      T(n.x,n.y,String(n.t),'leafnum');return;
+    }
+    if(n.ring)svg.appendChild(mk('circle',{cx:n.x,cy:n.y,r:(n.r||17)+5,'class':'nring'+(n.ring==='solid'?' solid':'')}));
+    var cls='tnode '+(n.c==='r'?'c-r':n.c==='b'?'c-b':n.c==='g'?'c-g':n.c==='l'?'c-l':'c-u');
+    svg.appendChild(mk('circle',{cx:n.x,cy:n.y,r:n.r||17,'class':cls}));
+    if(n.t!=null)T(n.x,n.y,String(n.t),'nlabel'+(n.lc?' '+n.lc:''));
+  });
+  (spec.arrows||[]).forEach(function(a){
+    svg.appendChild(mk('line',{x1:a.x1,y1:a.y1,x2:a.x2,y2:a.y2,'class':'tarrow'+(a.cls?' '+a.cls:'')}));
+    var dx=a.x2-a.x1,dy=a.y2-a.y1,L=Math.hypot(dx,dy)||1,ux=dx/L,uy=dy/L,px=-uy,py=ux;
+    svg.appendChild(mk('polygon',{points:a.x2+','+a.y2+' '+(a.x2-11*ux+4.5*px)+','+(a.y2-11*uy+4.5*py)+' '+(a.x2-11*ux-4.5*px)+','+(a.y2-11*uy-4.5*py),'class':'tarrowh'}));
+    if(a.label)T(a.lx!=null?a.lx:(a.x1+a.x2)/2+12,a.ly!=null?a.ly:(a.y1+a.y2)/2+4,a.label,a.lc||'tnote strong',a.lan||'start');
+  });
+  (spec.notes||[]).forEach(function(n){T(n.x,n.y,n.t,n.cls||'tnote',n.an||'middle');});
+  box.appendChild(svg);
+}
+
+var FIGS={
+props:{w:340,h:252,nodes:[
+  {id:'r',x:170,y:50,c:'b',t:'20'},{id:'a',x:80,y:130,c:'r',t:'10'},{id:'b',x:260,y:130,c:'r',t:'30'},
+  {id:'a1',x:42,y:208,c:'b',t:'5'},{id:'a2',x:118,y:208,c:'b',t:'15'},
+  {id:'b1',x:222,y:208,c:'b',t:'25'},{id:'b2',x:298,y:208,c:'b',t:'35'}],
+ edges:[{a:'r',b:'a'},{a:'r',b:'b'},{a:'a',b:'a1'},{a:'a',b:'a2'},{a:'b',b:'b1'},{a:'b',b:'b2'}],
+ notes:[{x:170,y:18,t:'每条根到叶路径都恰好 2 个黑节点',cls:'tnote strong'},
+        {x:170,y:172,t:'红节点的孩子均为黑'},
+        {x:42,y:240,t:'2 黑'},{x:118,y:240,t:'2 黑'},{x:222,y:240,t:'2 黑'},{x:298,y:240,t:'2 黑'}]},
+notation:{w:340,h:254,nodes:[
+  {id:'g',x:170,y:70,c:'b',t:'G'},{id:'p',x:92,y:140,c:'r',t:'P'},
+  {id:'s',x:248,y:140,c:'u',t:'S',lc:'nl-dim'},
+  {id:'x',x:55,y:210,c:'r',t:'X',ring:true},
+  {id:'c',shape:'tri',x:152,y:210,t:'c'}],
+ edges:[{a:'g',b:'p'},{a:'g',b:'s'},{a:'p',b:'x'},{a:'p',b:'c'}],
+ notes:[{x:170,y:20,t:'修正开始前 G 必为黑——否则插入前已有连续红节点'},
+        {x:55,y:248,t:'X＝新插入节点'},
+        {x:248,y:206,t:'S＝叔节点'},{x:248,y:221,t:'黑 或 红'}]},
+c1s:{w:340,h:512,nodes:[
+  {id:'g',x:170,y:64,c:'b',t:'G'},{id:'p',x:95,y:134,c:'r',t:'P'},
+  {id:'s',shape:'tri',x:245,y:134,t:'S',tc:'b'},
+  {id:'x',x:55,y:204,c:'r',t:'X',ring:true},
+  {id:'c',shape:'tri',x:150,y:204,t:'c'},
+  {id:'P2',x:170,y:346,c:'b',t:'P'},{id:'X2',x:95,y:414,c:'r',t:'X'},{id:'G2',x:245,y:414,c:'r',t:'G'},
+  {id:'S2',shape:'tri',x:298,y:474,t:'S',tc:'b'},{id:'c2',shape:'tri',x:192,y:474,t:'c'}],
+ edges:[{a:'g',b:'p'},{a:'g',b:'s'},{a:'p',b:'x'},{a:'p',b:'c'},
+        {a:'P2',b:'X2'},{a:'P2',b:'G2'},{a:'G2',b:'c2'},{a:'G2',b:'S2'}],
+ arrows:[{x1:170,y1:240,x2:170,y2:300,label:'单旋 + 染色',lx:186,ly:274}],
+ notes:[{x:14,y:26,t:'修正前',an:'start',cls:'tnote strong'},
+        {x:55,y:246,t:'X 在外侧'},
+        {x:14,y:320,t:'修正后',an:'start',cls:'tnote strong'},
+        {x:200,y:342,t:'P 染黑（新根）',an:'start'},
+        {x:170,y:502,t:'X、G 染红；各路径黑节点数不变'}]},
+c1d:{w:340,h:514,nodes:[
+  {id:'g',x:170,y:64,c:'b',t:'G'},{id:'p',x:95,y:134,c:'r',t:'P'},
+  {id:'s',shape:'tri',x:245,y:134,t:'S',tc:'b'},
+  {id:'a',shape:'tri',x:45,y:204,t:'a'},{id:'x',x:150,y:204,c:'r',t:'X',ring:true},
+  {id:'X2',x:170,y:346,c:'b',t:'X'},{id:'P2',x:95,y:414,c:'r',t:'P'},{id:'G2',x:245,y:414,c:'r',t:'G'},
+  {id:'a2',shape:'tri',x:45,y:474,t:'a'},{id:'S2',shape:'tri',x:298,y:474,t:'S',tc:'b'}],
+ edges:[{a:'g',b:'p'},{a:'g',b:'s'},{a:'p',b:'a'},{a:'p',b:'x'},
+        {a:'X2',b:'P2'},{a:'X2',b:'G2'},{a:'P2',b:'a2'},{a:'G2',b:'S2'}],
+ arrows:[{x1:170,y1:244,x2:170,y2:302,label:'双旋 + 染色',lx:186,ly:266}],
+ notes:[{x:14,y:26,t:'修正前',an:'start',cls:'tnote strong'},
+        {x:196,y:208,t:'X 在内侧',an:'start'},
+        {x:186,y:282,t:'先绕 P，再绕 G',an:'start'},
+        {x:14,y:320,t:'修正后',an:'start',cls:'tnote strong'},
+        {x:198,y:342,t:'X 染黑（新根）',an:'start'},
+        {x:170,y:506,t:'P、G 染红'}]},
+c2:{w:340,h:500,nodes:[
+  {id:'g',x:170,y:68,c:'b',t:'G'},{id:'p',x:95,y:138,c:'r',t:'P'},
+  {id:'s',shape:'tri',x:245,y:138,t:'S',tc:'r'},
+  {id:'x',x:55,y:208,c:'r',t:'X',ring:true},
+  {id:'c',shape:'tri',x:150,y:208,t:'c'},
+  {id:'g2',x:170,y:336,c:'r',t:'G'},{id:'p2',x:95,y:402,c:'b',t:'P'},
+  {id:'s2',shape:'tri',x:245,y:402,t:'S',tc:'b'},
+  {id:'x2',x:58,y:468,c:'r',t:'X'},{id:'c2',shape:'tri',x:148,y:468,t:'c'}],
+ edges:[{a:'g',b:'p'},{a:'g',b:'s'},{a:'p',b:'x'},{a:'p',b:'c'},
+        {a:'g2',b:'p2'},{a:'g2',b:'s2'},{a:'p2',b:'x2'},{a:'p2',b:'c2'}],
+ arrows:[{x1:170,y1:244,x2:170,y2:290,label:'P、S 染黑，G 染红',lx:184,ly:270}],
+ notes:[{x:14,y:26,t:'修正前',an:'start',cls:'tnote strong'},
+        {x:14,y:316,t:'修正后',an:'start',cls:'tnote strong'},
+        {x:252,y:330,t:'G 之上若有红父',an:'start'},
+        {x:252,y:344,t:'重复修正直至根',an:'start'}]},
+dl:{w:340,h:312,nodes:[
+  {id:'v',x:170,y:64,c:'b',t:'v',ring:true},
+  {id:'r',x:258,y:142,c:'b',t:'r'},
+  {id:'u',x:182,y:216,c:'b',t:'u',ring:true},
+  {id:'t',shape:'tri',x:250,y:270}],
+ edges:[{a:'v',b:'r'},{a:'r',b:'u'},{a:'u',b:'t'}],
+ arrows:[{x1:160,y1:90,x2:178,y2:192,cls:'dash',label:'复制键值',lx:96,ly:146}],
+ notes:[{x:170,y:20,t:'要删的值在 v；实际摘除的是右子树最小节点 u',cls:'tnote strong'},
+        {x:140,y:60,t:'逻辑删除点',an:'start'},
+        {x:292,y:146,t:'右子树',an:'start'},
+        {x:146,y:220,t:'结构删除点',an:'start'},
+        {x:250,y:300,t:'u 至多一个孩子'}]},
+de:{w:340,h:426,nodes:[
+  {id:'p',x:170,y:68,c:'b',t:'p'},{id:'u',x:95,y:138,c:'r',t:'u',ring:true},{id:'s',x:245,y:138,c:'r',t:'s'},
+  {id:'p2',x:170,y:306,c:'b',t:'p'},{id:'ug',x:95,y:376,c:'g',t:'u',lc:'nl-dim'},{id:'s2',x:245,y:376,c:'r',t:'s'}],
+ edges:[{a:'p',b:'u'},{a:'p',b:'s'},{a:'p2',b:'s2'}],
+ arrows:[{x1:170,y1:198,x2:170,y2:262,label:'摘除 u',lx:184,ly:234}],
+ notes:[{x:14,y:26,t:'删除前',an:'start',cls:'tnote strong'},
+        {x:95,y:182,t:'1 黑'},{x:245,y:182,t:'1 黑'},
+        {x:14,y:280,t:'删除后',an:'start',cls:'tnote strong'},
+        {x:95,y:352,t:'已摘除'},
+        {x:95,y:414,t:'1 黑'},{x:245,y:414,t:'1 黑'}]},
+trie:{w:280,h:258,nodes:[
+  {id:'rt',x:150,y:34,shape:'dot'},
+  {id:'a',x:85,y:98,c:'l',t:'a',ring:true},
+  {id:'n',x:205,y:98,c:'b',t:'n'},
+  {id:'an',x:52,y:166,c:'b',t:'an'},
+  {id:'na',x:168,y:166,c:'l',t:'na'},
+  {id:'ana',x:52,y:234,c:'l',t:'ana'}],
+ edges:[{a:'rt',b:'a',label:'a',lx:112,ly:60},{a:'rt',b:'n',label:'n',lx:185,ly:60},
+        {a:'a',b:'an',label:'n',lx:54,ly:132},{a:'n',b:'na',label:'a',lx:174,ly:130},
+        {a:'an',b:'ana',label:'a',lx:38,ly:204}],
+ notes:[{x:124,y:92,t:'既是叶',an:'start',cls:'tnote warn'},
+        {x:124,y:106,t:'又要分叉',an:'start',cls:'tnote warn'},
+        {x:200,y:170,t:'叶(1)',an:'start'},
+        {x:84,y:238,t:'叶(0)',an:'start'}]},
+stc:{w:320,h:240,nodes:[
+  {id:'rt',x:150,y:44,shape:'dot'},
+  {id:'l1',x:52,y:140,shape:'leaf',t:'1'},{id:'l3',x:150,y:140,shape:'leaf',t:'3'},
+  {id:'w',x:252,y:140,shape:'dot'},
+  {id:'l2',x:205,y:212,shape:'leaf',t:'2'},{id:'l0',x:300,y:212,shape:'leaf',t:'0'}],
+ edges:[{a:'rt',b:'l1',label:'a$',lx:86,ly:84},
+        {a:'rt',b:'l3',label:'$',lx:162,ly:90,lan:'start'},
+        {a:'rt',b:'w',label:'a',lx:208,ly:84},
+        {a:'w',b:'l2',label:'$',lx:214,ly:176},
+        {a:'w',b:'l0',label:'na$',lx:290,ly:158}],
+ notes:[{x:160,y:18,t:'ana$：4 个叶对应 4 个后缀',cls:'tnote strong'}]},
+sconf:{w:340,h:240,nodes:[
+  {id:'rt',x:170,y:44,shape:'dot'},
+  {id:'A',x:105,y:124,c:'l',t:'a',ring:true},
+  {id:'B',x:70,y:206,c:'l',t:'ana',ring:true},
+  {id:'l1',x:170,y:206,shape:'leaf',t:'1'}],
+ edges:[{a:'rt',b:'A',label:'a',lx:132,ly:78},
+        {a:'A',b:'B',label:'na',lx:70,ly:166},
+        {a:'B',b:'l1',label:'na',lx:120,ly:198}],
+ notes:[{x:170,y:18,t:'banana（未加终止符）：后缀互为前缀',cls:'tnote strong'},
+        {x:134,y:118,t:'既是叶（下标5）',an:'start',cls:'tnote warn'},
+        {x:134,y:132,t:'又要分叉',an:'start',cls:'tnote warn'},
+        {x:30,y:210,t:'叶(3)',an:'end'},
+        {x:212,y:210,t:'= anana',an:'start'},
+        {x:278,y:116,t:'其余分支略',an:'start'}]},
+split:{w:340,h:494,nodes:[
+  {id:'rt',x:170,y:72,shape:'dot'},{id:'l1',x:170,y:168,shape:'leaf',t:'1'},
+  {id:'rt2',x:170,y:320,shape:'dot'},{id:'W',x:170,y:398,shape:'dot'},
+  {id:'l1b',x:95,y:464,shape:'leaf',t:'1'},{id:'l3',x:245,y:464,shape:'leaf',t:'3'}],
+ edges:[{a:'rt',b:'l1',label:'anana$',lx:186,ly:120,lan:'start'},
+        {a:'rt2',b:'W',label:'ana',lx:184,ly:360,lan:'start'},
+        {a:'W',b:'l1b',label:'na$',lx:96,ly:430},
+        {a:'W',b:'l3',label:'$',lx:224,ly:436}],
+ arrows:[{x1:170,y1:200,x2:170,y2:252,label:'匹配到 ana 处分裂',lx:186,ly:230}],
+ notes:[{x:14,y:26,t:'加入 ana$ 之前',an:'start',cls:'tnote strong'},
+        {x:244,y:76,t:'其余分支略',an:'start'},
+        {x:14,y:288,t:'加入 ana$ 之后',an:'start',cls:'tnote strong'},
+        {x:186,y:402,t:'W＝新节点',an:'start'}]}
+};
+document.querySelectorAll('.figbox[data-fig]').forEach(function(el){
+  var s=FIGS[el.getAttribute('data-fig')];if(s)tree(el,s);
+});
+
+/* 交互演示：以红色或黑色插入 25 */
+(function(){
+  var cv=document.getElementById('ins-canvas'),msg=document.getElementById('ins-msg'),pl=document.getElementById('ins-paths');
+  var bR=document.getElementById('ins-red'),bB=document.getElementById('ins-black'),b0=document.getElementById('ins-reset');
+  var st='base';
+  var M={
+    base:'基准树：每条根到空叶的路径都含 2 个黑节点。点按钮试试把 25 插到 30 的左下。',
+    red:'✓ 以红色插入：父节点 30 为黑，没有红红相邻；所有路径仍是 2 个黑节点——无违反，不需要修正。',
+    black:'✗ 以黑色插入：20→30→25 这条路径变成 3 个黑节点，其余路径仍是 2 个——破坏黑高一致。这就是新节点一律先染红的原因。'
+  };
+  function render(){
+    var nodes=[{id:'r',x:170,y:50,c:'b',t:'20'},{id:'a',x:80,y:130,c:'b',t:'10'},{id:'b',x:260,y:130,c:'b',t:'30'}];
+    var edges=[{a:'r',b:'a'},{a:'r',b:'b',cls:st==='b'?'err':''}];
+    var notes=[];
+    if(st==='base'){
+      nodes.push({id:'x',x:204,y:208,c:'g',t:'25',lc:'nl-dim'});
+      edges.push({a:'b',b:'x',cls:'dash'});
+      notes.push({x:204,y:244,t:'在此插入 25'});
+    }else{
+      nodes.push({id:'x',x:204,y:208,c:st,t:'25',ring:'solid'});
+      edges.push({a:'b',b:'x',cls:st==='b'?'err':''});
+    }
+    tree(cv,{w:340,h:250,nodes:nodes,edges:edges,notes:notes});
+    msg.textContent=M[st];
+    msg.className='demo-msg'+(st==='red'?' m-ok':st==='black'?' m-bad':'');
+    var rows=st==='base'
+      ?[['20 → 10',2,''],['20 → 30',2,'']]
+      :[['20 → 10',2,''],['20 → 30 → 25',st==='r'?2:3,st==='r'?'pc-ok':'pc-bad']];
+    pl.innerHTML=rows.map(function(r){
+      return '<span class="pc '+r[2]+'">'+r[0]+'<b>'+r[1]+' 黑</b></span>';
+    }).join('');
+    bR.classList.toggle('on',st==='red');
+    bB.classList.toggle('on',st==='black');
+    bR.setAttribute('aria-pressed',st==='red');
+    bB.setAttribute('aria-pressed',st==='black');
+    b0.setAttribute('aria-pressed',st==='base');
+  }
+  bR.addEventListener('click',function(){st='red';render();});
+  bB.addEventListener('click',function(){st='black';render();});
+  b0.addEventListener('click',function(){st='base';render();});
+  render();
+})();
+})();
+</script>
+<noscript><p style="text-align:center;color:var(--muted);font-size:13px">本页示意图需启用 JavaScript 显示，文字内容不受影响。</p></noscript>
+
+<template id="share-cover"><svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<rect width="512" height="512" fill="#f6f3f4"></rect>
+<g stroke="#2a2e37" stroke-width="9" stroke-linecap="round">
+<line x1="256" y1="146" x2="152" y2="268"></line>
+<line x1="256" y1="146" x2="360" y2="268"></line>
+<line x1="152" y1="268" x2="96" y2="392"></line>
+<line x1="152" y1="268" x2="208" y2="392"></line>
+<line x1="360" y1="268" x2="304" y2="392"></line>
+<line x1="360" y1="268" x2="416" y2="392"></line>
+</g>
+<circle cx="256" cy="146" r="42" fill="#23272f"></circle>
+<circle cx="152" cy="268" r="42" fill="#c9354a"></circle>
+<circle cx="360" cy="268" r="42" fill="#c9354a"></circle>
+<circle cx="96" cy="392" r="42" fill="#23272f"></circle>
+<circle cx="208" cy="392" r="42" fill="#23272f"></circle>
+<circle cx="304" cy="392" r="42" fill="#23272f"></circle>
+<circle cx="416" cy="392" r="42" fill="#23272f"></circle>
+</svg></template>
+
+</body></html>

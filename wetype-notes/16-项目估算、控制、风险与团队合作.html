@@ -1,0 +1,919 @@
+<!DOCTYPE html><html lang="zh-CN" data-recap-state="ok"><head><script>(function () {
+  var RESIZE = 'voice-recorder:resize';
+  var MEASURE = 'voice-recorder:measure';
+  var SCROLL = 'voice-recorder:scroll';
+  var STATE_ATTRIBUTE = 'data-recap-state';
+  var DEFAULT_STATE = 'ok';
+  var MEASURE_FALLBACK_DELAY = 120;
+  var pending = false;
+  var pendingTimer = null;
+  var lastHeight = 0;
+  var lastBackgroundColor;
+  var raf = window.requestAnimationFrame
+    || window.webkitRequestAnimationFrame
+    || function (callback) { return setTimeout(callback, 16); };
+
+  function readState() {
+    try {
+      return document.documentElement.getAttribute(STATE_ATTRIBUTE) || DEFAULT_STATE;
+    } catch (error) {
+      return DEFAULT_STATE;
+    }
+  }
+
+  function isBlankColor(color) {
+    return !color || color === 'transparent' || /^rgba\([^)]*,\s*0\s*\)$/.test(color);
+  }
+
+  function readBackgroundColor() {
+    try {
+      var elements = [document.body, document.documentElement];
+      for (var i = 0; i < elements.length; i += 1) {
+        if (!elements[i]) continue;
+        var color = getComputedStyle(elements[i]).backgroundColor;
+        if (isBlankColor(color)) continue;
+        // 半透明色无法直接作为外层底色，交给现有主题默认色兜底。
+        if (/^rgba\(/.test(color) && !/,\s*1\s*\)$/.test(color)) return '';
+        return color;
+      }
+    } catch (error) {
+      // 取色失败不影响高度同步。
+    }
+    return '';
+  }
+
+  function measure() {
+    pending = false;
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+    var body = document.body;
+    if (!body) return;
+    var style = getComputedStyle(body);
+    var height = Math.ceil(Math.max(body.scrollHeight, body.offsetHeight)
+      + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0));
+    var backgroundColor = readBackgroundColor();
+    if (height <= 0 || (height === lastHeight && backgroundColor === lastBackgroundColor)) return;
+    lastHeight = height;
+    lastBackgroundColor = backgroundColor;
+    window.parent.postMessage({
+      type: RESIZE,
+      height: height,
+      backgroundColor: backgroundColor,
+      state: readState(),
+    }, '*');
+  }
+
+  function reportHeight() {
+    if (pending) return;
+    pending = true;
+    // rAF 在后台标签或被节流时可能长期不触发，用定时器兜底解锁，避免闩锁永久卡住。
+    pendingTimer = setTimeout(measure, MEASURE_FALLBACK_DELAY);
+    raf(measure);
+  }
+
+  window.addEventListener('message', function (event) {
+    if (event.source !== window.parent || !event.data || event.data.type !== MEASURE) return;
+    lastHeight = 0;
+    reportHeight();
+  });
+
+  function scrollToAnchor(hash) {
+    if (window.parent === window || !hash || hash.charAt(0) !== '#') return;
+    // 保留原生导航，直接读取浏览器选中的目标；ID 编码、旧式 name 和 :target 语义均由浏览器处理。
+    var target = document.querySelector(':target');
+    if (!target) {
+      var name = hash.slice(1);
+      try { name = decodeURIComponent(name); } catch (error) { /* 保留非标准编码的 ID。 */ }
+      if (name && name.toLowerCase() !== 'top') return;
+    }
+    if (target && !target.getClientRects().length) return;
+    // :target 或正文 hashchange 处理可能展开内容，先同步高度，避免父页按旧高度截断坐标。
+    measure();
+    // 使用正文文档坐标：原生导航可能先滚动旧尺寸的 iframe，全文扩高后内部滚动会归零。
+    var top = target ? target.getBoundingClientRect().top + (window.pageYOffset || 0) : 0;
+    if (target) top -= parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+    if (!isFinite(top)) return;
+    window.parent.postMessage({ type: SCROLL, top: Math.max(0, top) }, '*');
+  }
+
+  if (document.addEventListener) {
+    document.addEventListener('click', function (event) {
+      if (event.defaultPrevented || event.button !== 0
+        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var link = event.target;
+      while (link && (!link.tagName || link.tagName.toLowerCase() !== 'a')) link = link.parentNode;
+      if (!link || window.parent === window) return;
+      var previousURL = window.location.href;
+      // 捕获阶段只观察。等正文的 document/window 委托及默认动作完成后再检查是否被取消。
+      setTimeout(function () {
+        if (event.defaultPrevented || window.location.href !== previousURL || link.hasAttribute('download')) return;
+        var base = document.querySelector('base[target]');
+        var target = link.getAttribute('target') || (base && base.getAttribute('target'));
+        if (target && target.toLowerCase() !== '_self') return;
+        var href = link.href;
+        if (typeof href !== 'string' || href !== previousURL) return;
+        var separator = href.indexOf('#');
+        // 只补同一 URL 的重复点击；新的 fragment 由原生导航和 hashchange 处理。
+        if (separator >= 0) scrollToAnchor(href.slice(separator));
+      }, 0);
+    }, true);
+  }
+  window.addEventListener('hashchange', function () {
+    var href = window.location.href;
+    setTimeout(function () {
+      if (window.location.href !== href) return;
+      var separator = href.indexOf('#');
+      // location.hash 无法区分没有 fragment 和空 #；前者保留浏览器的历史位置恢复。
+      if (separator >= 0) scrollToAnchor(href.slice(separator));
+    }, 0);
+  });
+
+  function watchImages() {
+    var images = document.images || [];
+    for (var i = 0; i < images.length; i += 1) {
+      if (images[i].complete || !images[i].addEventListener) continue;
+      images[i].addEventListener('load', reportHeight);
+      images[i].addEventListener('error', reportHeight);
+    }
+  }
+
+  function observe() {
+    if (window.ResizeObserver) {
+      var sizeObserver = new ResizeObserver(reportHeight);
+      sizeObserver.observe(document.documentElement);
+      if (document.body) sizeObserver.observe(document.body);
+    }
+    if (window.MutationObserver) {
+      // 子树变化也要观察：未标注宽高的图片和异步样式都会改变正文高度。
+      new MutationObserver(reportHeight).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme'],
+        childList: true,
+        subtree: true,
+      });
+    }
+    if (window.matchMedia) {
+      var theme = window.matchMedia('(prefers-color-scheme: dark)');
+      if (theme.addEventListener) theme.addEventListener('change', reportHeight);
+      else if (theme.addListener) theme.addListener(reportHeight);
+    }
+    watchImages();
+    reportHeight();
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+      document.fonts.ready.then(reportHeight);
+    }
+  }
+
+  if (document.readyState === 'loading' && document.addEventListener) {
+    document.addEventListener('DOMContentLoaded', observe);
+  } else {
+    observe();
+  }
+  window.addEventListener('load', reportHeight);
+  window.addEventListener('resize', reportHeight);
+})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="content-status" content="substantive">
+<meta name="artifact-kind" content="doc">
+<title>项目估算、控制、风险与团队合作</title>
+<style>
+:root{
+  --page-bg:#f4f7f8; --surface:#ffffff; --surface-2:#edf3f5; --text:#1a2b32; --muted:#5c727b;
+  --accent:#0e7490; --accent-soft:#dfeef2; --border:#dbe5e8;
+  --risk-project:#b45309; --risk-project-soft:#fbeed9;
+  --risk-product:#6d28d9; --risk-product-soft:#efe8fb;
+  --risk-business:#be185d; --risk-business-soft:#fbe7f0;
+  --ok:#1a7f43; --ok-soft:#e0f2e6;
+  --warn:#a96a08; --warn-soft:#fbeed9;
+  --danger:#bb2424; --danger-soft:#fbe3e3;
+  --radius:14px;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --page-bg:#0c161b; --surface:#132026; --surface-2:#0f1a20; --text:#e4eef2; --muted:#94abb4;
+    --accent:#38b3cf; --accent-soft:rgba(56,179,207,.14); --border:#23363e;
+    --risk-project:#f2a94f; --risk-project-soft:rgba(242,169,79,.14);
+    --risk-product:#b69bf5; --risk-product-soft:rgba(182,155,245,.14);
+    --risk-business:#f087b7; --risk-business-soft:rgba(240,135,183,.14);
+    --ok:#4fd08a; --ok-soft:rgba(79,208,138,.13);
+    --warn:#f2c14e; --warn-soft:rgba(242,193,78,.13);
+    --danger:#f47a7a; --danger-soft:rgba(244,122,122,.14);
+  }
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+html,body{background-color:var(--page-bg)}
+body{
+  color:var(--text);
+  font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;
+  font-size:15.5px; line-height:1.75; -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:880px;margin:0 auto;padding:0 18px 56px}
+.hero{padding:42px 0 6px}
+.kicker{font-size:12.5px;letter-spacing:.16em;color:var(--accent);font-weight:700}
+h1{font-size:clamp(24px,5.5vw,32px);line-height:1.32;margin:10px 0 8px;font-weight:700}
+.hero .sub{color:var(--muted);font-size:15px}
+.roadmap{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:20px 0 4px}
+.rm-item{background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:6px 14px;font-size:13.5px;font-weight:600;text-decoration:none;color:var(--text)}
+.rm-item b{color:var(--accent);margin-right:6px}
+.rm-arrow{color:var(--muted);font-weight:700}
+.part{margin:40px 0 16px;border-top:2px solid var(--border);padding-top:20px;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.part-num{font-size:12.5px;font-weight:700;color:var(--accent);letter-spacing:.08em;background:var(--accent-soft);padding:4px 11px;border-radius:999px;flex:none}
+.part h2{font-size:21px;font-weight:700}
+.p-sub{color:var(--muted);font-size:13.5px}
+.mod{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:22px 22px 20px;margin:0 0 18px}
+.mod>h3{font-size:18px;font-weight:700;margin-bottom:8px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.mod>h3 .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
+.kp{font-size:11px;font-weight:700;color:var(--accent);background:var(--accent-soft);border-radius:999px;padding:2px 9px;letter-spacing:.04em}
+p{margin:8px 0}
+.muted{color:var(--muted)}
+.kw{color:var(--accent);font-weight:700}
+.sub-h{font-size:14.5px;font-weight:700;margin:16px 0 4px;display:flex;align-items:center;gap:8px}
+.sub-h::before{content:"";width:6px;height:15px;background:var(--accent);border-radius:3px;flex:none}
+.fig{margin:14px 0 6px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:16px 16px 14px}
+.fig h4{font-size:14px;font-weight:700;margin-bottom:4px}
+.figcap{margin-top:10px;font-size:12.5px;color:var(--muted);line-height:1.6}
+.flow{display:flex;align-items:stretch}
+.fstep{flex:1;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 13px 12px}
+.farrow{display:flex;align-items:center;justify-content:center;color:var(--accent);font-weight:700;padding:0 5px;flex:none;font-size:16px}
+.fs-t{font-weight:700;font-size:14px;margin-bottom:4px}
+.fs-d{font-size:12.8px;color:var(--muted);line-height:1.6}
+.paths{display:flex;flex-direction:column;gap:10px}
+.path{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:13.5px}
+.path .lab{font-weight:700;font-size:12.5px;padding:3px 11px;border-radius:999px;flex:none}
+.path-good .lab{background:var(--ok-soft);color:var(--ok)}
+.path-bad .lab{background:var(--danger-soft);color:var(--danger)}
+.pnode{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:5px 11px}
+.parr{color:var(--accent);font-weight:700}
+.pnode.good{border-color:var(--ok);color:var(--ok);font-weight:600}
+.pnode.risk{border-color:var(--danger);color:var(--danger);font-weight:600}
+.stage{position:relative;flex:1;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:18px 14px 12px}
+.stage .num{position:absolute;top:-11px;left:12px;background:var(--accent);color:#fff;font-size:12px;font-weight:700;border-radius:999px;padding:1px 10px}
+.stage p{font-size:12.8px;color:var(--muted);margin:2px 0 0;line-height:1.6}
+.flaw{margin-top:9px;font-size:12.4px;color:var(--warn);background:var(--warn-soft);border-radius:6px;padding:6px 9px;line-height:1.55}
+.flaw b{font-weight:700}
+.failgrid,.ggrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.fgroup,.gcard{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+.fgroup h4,.gcard h4{font-size:13.8px;font-weight:700;color:var(--accent);margin-bottom:5px}
+.fgroup li,.gcard li{list-style:none;position:relative;padding-left:14px;margin:5px 0;font-size:13px;line-height:1.6}
+.fgroup li::before,.gcard li::before{content:"";position:absolute;left:0;top:.66em;width:5px;height:5px;border-radius:50%;background:var(--accent)}
+.sigrow{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0 4px}
+.sig{background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:10px 8px;text-align:center}
+.sig b{display:block;font-size:13.5px}
+.sig span{font-size:11.5px;color:var(--muted)}
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cmp-card{border:1px solid var(--border);border-radius:10px;padding:12px 14px;background:var(--surface)}
+.cmp-card .tag{font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:999px;display:inline-block;margin-bottom:6px}
+.cmp-card p{font-size:12.8px;color:var(--muted);margin:2px 0}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.panel{border:1px solid var(--border);border-radius:10px;background:var(--surface);padding:12px 14px}
+.panel h4{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tagpill{font-size:11px;font-weight:700;border-radius:999px;padding:2px 9px}
+.tp-accent{color:var(--accent);background:var(--accent-soft)}
+.tp-warn{color:var(--warn);background:var(--warn-soft)}
+.panel p{font-size:12.8px;color:var(--muted);margin:4px 0 0}
+.panel .minis{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.mini{font-size:12px;background:var(--surface-2);border:1px solid var(--border);border-radius:999px;padding:3px 10px}
+.brow{margin:11px 0 2px}
+.blabel{display:flex;justify-content:space-between;font-size:13px;margin-bottom:5px;gap:10px}
+.blabel .bv{color:var(--muted);font-size:12.5px;flex:none}
+.track{height:10px;background:var(--accent-soft);border-radius:999px;overflow:hidden}
+.fill{height:100%;background:var(--accent);border-radius:999px}
+.dyn{display:flex;flex-direction:column;align-items:center;gap:6px}
+.dyn-row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.dyn-chip{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:6px 13px;font-size:13px}
+.dyn-arr{color:var(--accent);font-weight:700;font-size:16px}
+.dyn-effect{background:var(--surface);border:1px solid var(--accent);border-radius:10px;padding:10px 16px;font-size:13.5px;text-align:center;max-width:420px}
+.dyn-effect small{display:block;color:var(--muted);font-size:12.3px;margin-top:2px}
+.rcats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.rcat{background:var(--surface);border:1px solid var(--border);border-top:3px solid var(--cc);border-radius:10px;padding:12px 14px}
+.rtag{display:inline-block;font-size:11.5px;font-weight:700;color:var(--cc);background:var(--csoft);border-radius:999px;padding:2px 10px;margin-bottom:6px}
+.rcat p{font-size:12.7px;color:var(--muted);margin:3px 0 0;line-height:1.6}
+.exrow{padding:9px 2px;border-bottom:1px dashed var(--border)}
+.exrow:last-child{border-bottom:none}
+.exline{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.exname{font-weight:600;font-size:13.5px}
+.rtag-s{font-size:11px;font-weight:700;padding:2px 9px;border-radius:999px;color:var(--cc);background:var(--csoft)}
+.exdesc{font-size:12.6px;color:var(--muted);margin-top:3px}
+.strat{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.strat-card{border:1px solid var(--border);border-radius:10px;padding:12px 14px;background:var(--surface)}
+.strat-card p{font-size:12.8px;color:var(--muted);margin:4px 0 0;line-height:1.65}
+.note{margin-top:12px;font-size:12.8px;color:var(--muted);background:var(--surface);border:1px dashed var(--border);border-radius:8px;padding:9px 12px;line-height:1.65}
+.tgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tcell{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 12px}
+.tcell b{font-size:13.5px;display:flex;align-items:center;gap:7px}
+.tcell b::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent);flex:none}
+.tcell p{font-size:12.2px;color:var(--muted);margin-top:4px;line-height:1.55}
+.scales{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.spanel{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+.spanel h4{margin-bottom:8px}
+.schips{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.schip{font-size:11.8px;border-radius:999px;padding:3px 10px;font-weight:600}
+.sarr{color:var(--muted);font-weight:700;font-size:12px}
+.sline{font-size:12.6px;color:var(--muted);margin-top:8px}
+.tscroll{overflow-x:auto;margin-top:12px}
+table.rt{width:100%;border-collapse:collapse;font-size:13px;background:var(--surface);border:1px solid var(--border);border-radius:10px;min-width:420px}
+table.rt caption{caption-side:top;text-align:left;font-size:12.5px;color:var(--muted);padding-bottom:6px}
+table.rt th{font-size:12px;color:var(--muted);font-weight:600;text-align:left;padding:8px 12px;border-bottom:1px solid var(--border);white-space:nowrap}
+table.rt td{padding:9px 12px;border-bottom:1px dashed var(--border);vertical-align:top}
+table.rt tr:last-child td{border-bottom:none}
+.insight{margin-top:14px;background:var(--accent-soft);border-left:3px solid var(--accent);border-radius:0 8px 8px 0;padding:10px 14px;font-size:13.3px;line-height:1.65}
+.insight .tag{font-weight:700;color:var(--accent);margin-right:6px;font-size:12px;letter-spacing:.05em}
+.tlight{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}
+.tl-housing{background:#24343b;border-radius:22px;padding:10px;display:flex;flex-direction:column;gap:8px;flex:none}
+.tl-dot{width:46px;height:46px;border-radius:50%;border:none;cursor:pointer;opacity:.32;transition:opacity .2s,box-shadow .2s;padding:0}
+.tl-dot:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tl-dot.red{background:#ef4444}
+.tl-dot.yellow{background:#f5b301}
+.tl-dot.green{background:#22c55e}
+.tl-dot.active{opacity:1}
+.tl-dot.red.active{box-shadow:0 0 14px rgba(239,68,68,.55)}
+.tl-dot.yellow.active{box-shadow:0 0 14px rgba(245,179,1,.55)}
+.tl-dot.green.active{box-shadow:0 0 14px rgba(34,197,94,.55)}
+.tl-panel{flex:1;min-width:230px;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:13px 15px}
+.tl-h{font-size:15px;font-weight:700}
+.tl-h.green{color:var(--ok)}.tl-h.yellow{color:var(--warn)}.tl-h.red{color:var(--danger)}
+#tl-desc{font-size:13px;color:var(--muted);margin-top:4px;line-height:1.65}
+.tl-hint{font-size:12px;color:var(--muted);margin-top:10px}
+.tfeat{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.tfeat .fcell{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 14px;text-align:center}
+.fcell .fn{font-size:12px;font-weight:700;color:var(--accent);background:var(--accent-soft);width:24px;height:24px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;margin-bottom:6px}
+.fcell h4{font-size:14.5px;margin-bottom:3px}
+.fcell p{font-size:12.5px;color:var(--muted);margin:0}
+.plist{margin-top:8px}
+.plist li{list-style:none;display:flex;gap:11px;padding:9px 0;border-bottom:1px dashed var(--border);font-size:13.8px;line-height:1.65}
+.plist li:last-child{border-bottom:none}
+.pnum{flex:none;width:22px;height:22px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:2px}
+.layers{margin:12px 0 0 10px;border-left:2px solid var(--border);display:flex;flex-direction:column}
+.layer{position:relative;padding:10px 0 12px 20px}
+.layer::before{content:"";position:absolute;left:-7px;top:17px;width:10px;height:10px;border-radius:50%;background:var(--accent);border:2px solid var(--surface)}
+.layer h4{font-size:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.layer p{font-size:12.8px;color:var(--muted);margin:3px 0 0;line-height:1.6}
+.lv{font-size:11px;font-weight:700;color:var(--accent);background:var(--accent-soft);border-radius:999px;padding:1px 9px}
+.dots li{list-style:none;position:relative;padding-left:15px;margin:6px 0;font-size:14px;line-height:1.65}
+.dots li::before{content:"";position:absolute;left:2px;top:.66em;width:5px;height:5px;border-radius:50%;background:var(--accent)}
+.chgroup{margin-top:11px}
+.chgroup h4{font-size:13px;color:var(--accent);margin-bottom:7px}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+.tags .tag{background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:4px 12px;font-size:12.8px}
+.notice{background:var(--surface);border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:var(--radius);padding:16px 20px}
+.notice h3{font-size:15px;margin-bottom:4px;display:flex;align-items:center;gap:8px}
+.notice h3::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.notice p{font-size:13.8px;margin:2px 0}
+.plans{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.plan-card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+.plan-card .etag{font-size:11px;font-weight:700;color:var(--accent);letter-spacing:.05em}
+.plan-card h4{font-size:14.5px;margin:2px 0 3px}
+.plan-card p{font-size:12.7px;color:var(--muted);margin:0;line-height:1.6}
+@media (max-width:700px){
+  .flow{flex-direction:column}
+  .farrow{transform:rotate(90deg);padding:3px 0}
+  .fstep{width:100%}
+  .failgrid,.ggrid,.cmp,.split,.scales,.strat{grid-template-columns:1fr}
+  .rcats,.tfeat{grid-template-columns:1fr}
+  .tgrid{grid-template-columns:repeat(2,1fr)}
+  .sigrow{grid-template-columns:repeat(2,1fr)}
+  .plans{grid-template-columns:1fr}
+  .mod{padding:18px 16px 16px}
+}
+</style>
+<style id="recording-agent-mobile-safety">
+/* Component-name-agnostic mobile safety net.
+   Structural guarantees are expressed against CSS Grid/Flex behaviour and
+   generic attribute hooks rather than a fixed class vocabulary, so generating
+   models may invent component names freely for any recording type. */
+*, *::before, *::after { box-sizing: border-box; }
+html { width: 100%; min-width: 0; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { width: 100%; min-width: 0; margin: 0; overflow-wrap: break-word; }
+main, header, footer, nav, section, article, aside, figure, div, ul, ol, li, dl, dd, details { min-width: 0; }
+img, picture, video, canvas, svg { display: block; max-width: 100%; height: auto; }
+pre, code, kbd, samp { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, blockquote, figcaption { overflow-wrap: anywhere; }
+input, textarea, select, button { max-width: 100%; font: inherit; }
+/* Any table gets a scroll container by intent or by generic hook. */
+.table-scroll, .table-wrap, .matrix-wrap, [data-table-scroll], [data-scroll-x] {
+  max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+.table-scroll > table, .table-wrap > table, .matrix-wrap > table,
+[data-table-scroll] > table, [data-scroll-x] > table { margin: 0; }
+/* Numbered step rows: keep body copy out of the counter track. */
+.step-item, [data-step-item] { grid-template-columns: 32px minmax(0, 1fr) !important; }
+.step-item::before, [data-step-item]::before { grid-column: 1 !important; grid-row: 1 !important; }
+.step-item > :empty, [data-step-item] > :empty { display: none !important; }
+.step-item > *, [data-step-item] > * { grid-column: 2 !important; min-width: 0 !important; }
+.data-value, .metric-value, [data-value] { max-width: 100%; font-variant-numeric: tabular-nums; }
+/* A single surviving child of ANY grid spans the full row. Applied to every
+   element that declares a grid, so unknown component names are covered too. */
+[class*="grid"] > :only-child,
+[class*="board"] > :only-child,
+[class*="cluster"] > :only-child,
+[class*="row"] > :only-child,
+[class*="split"] > :only-child,
+[class*="cols"] > :only-child,
+[class*="columns"] > :only-child,
+[class*="layout"] > :only-child,
+[class*="panel"] > :only-child,
+[data-grid] > :only-child,
+[data-cols] > :only-child {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+}
+@media (max-width: 600px) {
+  body { font-size: 14.5px !important; line-height: 1.62 !important; }
+  :where(body > main, body > .report-shell, body > .report, body > .container, body > [data-shell]) {
+    width: calc(100% - 40px) !important;
+    max-width: 100% !important;
+    margin-inline: auto !important;
+  }
+  h1 { font-size: 29px !important; line-height: 1.22 !important; letter-spacing: 0 !important; }
+  h2 { font-size: 22px !important; line-height: 1.3 !important; letter-spacing: 0 !important; }
+  h3 { font-size: 16px !important; line-height: 1.42 !important; letter-spacing: 0 !important; }
+  /* Generic collapse: every multi-column grid becomes single column unless it
+     explicitly opts into staying paired (data-keep-columns) or is a table. */
+  [class*="grid"]:not([data-keep-columns]),
+  [class*="board"]:not([data-keep-columns]),
+  [class*="split"]:not([data-keep-columns]),
+  [class*="cols"]:not([data-keep-columns]),
+  [class*="columns"]:not([data-keep-columns]),
+  [class*="layout"]:not([data-keep-columns]),
+  [data-grid]:not([data-keep-columns]) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  /* Compact numeric clusters may stay two-up, but a trailing odd card must
+     span both columns so no empty half-row is left on narrow screens. */
+  [data-keep-columns] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  [data-keep-columns] > :last-child:nth-child(odd) { grid-column: 1 / -1 !important; }
+  [data-span-all], [data-value-kind="formula"], [data-value-kind="range"] { grid-column: 1 / -1 !important; }
+  /* Horizontal flows become vertical. */
+  [class*="flow"], [class*="chain"], [class*="timeline"] { flex-direction: column !important; }
+  [class*="arrow"] { transform: rotate(90deg); min-height: 16px !important; }
+  table { font-size: 12.5px; }
+  th, td { padding: 9px 8px !important; }
+  nav { max-width: 100%; }
+  nav[data-scrollable] { overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+  button, summary, [role="button"] { min-width: 44px; min-height: 44px; }
+  nav a { display: inline-flex; min-width: 44px; min-height: 44px; padding: 6px 10px !important; align-items: center; justify-content: center; font-size: 12.5px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+</style>
+<style id="recording-agent-first-viewport-safety">
+body > :first-child { margin-top: 0 !important; }
+:where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+  [class*="hero"], [class*="cover"], [data-hero]
+):first-child {
+  min-height: auto !important;
+  max-height: none !important;
+  margin-top: 0 !important;
+  padding-top: min(40px, 8vw) !important;
+}
+@media (max-width: 600px) {
+  :where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+    [class*="hero"], [class*="cover"], [data-hero]
+  ):first-child { padding-top: 20px !important; }
+}
+</style>
+<style id="rigid-flex-row-v1">@media (max-width:767px){body > div:nth-child(1) > section:nth-child(2) > div:nth-child(5) > figure:nth-child(6) > div:nth-child(1) > div:nth-child(4) > div:nth-child(1) > span:nth-child(2){white-space:normal!important;flex-shrink:1!important;min-width:0!important;overflow-wrap:anywhere!important}}</style></head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <div class="kicker">软件项目管理 · 课堂整理</div>
+  <h1>项目估算、控制、风险与团队合作</h1>
+  <p class="sub">本讲把项目“管起来”：先算准钱，再控过程，管住风险，最后把人带好。</p>
+  <figure class="fig" data-visual-id="lecture-roadmap" data-visual-title="全讲结构导览" data-visual-type="结构导览条" data-visual-relation="估算方法→控制与报告→风险管理→团队合作，四大板块依次展开" data-visual-source="评估有哪些呢……下面呢我们就进入到这个teamwork啊，这个团队合作">
+    <nav class="roadmap">
+      <a class="rm-item" href="#p1"><b>01</b>估算方法</a><span class="rm-arrow">→</span>
+      <a class="rm-item" href="#p1"><b>02</b>控制与报告</a><span class="rm-arrow">→</span>
+      <a class="rm-item" href="#p2"><b>03</b>风险管理</a><span class="rm-arrow">→</span>
+      <a class="rm-item" href="#p3"><b>04</b>团队合作</a>
+    </nav>
+  </figure>
+</header>
+
+<!-- ================= PART 1 ================= -->
+<section id="p1">
+<div class="part"><span class="part-num">PART 1</span><h2>估算与控制</h2><span class="p-sub">花多少钱，怎么管过程</span></div>
+
+<div class="mod">
+  <h3><span class="dot"></span>估算方法：三次演进</h3>
+  <p>做项目无非两种结果：<span class="kw">要么赚，要么赔</span>——赔了撑不了多久。所以动手前必须做项目预算（budget）。有没有做过类似项目，直接决定估算准不准。</p>
+  <figure class="fig" data-visual-id="estimate-experience-paths" data-visual-title="有无经验的两条报价路径" data-visual-type="对比流程图" data-visual-relation="有类似项目经验→估算较准→报价稳；无经验→估算没谱→报少了→项目可能亏损" data-visual-source="如果说我以前做过类似的项目……报价时会有一个比较准的频率；如果说你报少了，那你这个项目很有可能就会亏掉">
+    <div class="paths">
+      <div class="path path-good"><span class="lab">有经验</span><span class="pnode">做过类似项目</span><span class="parr">→</span><span class="pnode">心中有数</span><span class="parr">→</span><span class="pnode good">报价稳</span></div>
+      <div class="path path-bad"><span class="lab">没做过</span><span class="pnode">估算没谱</span><span class="parr">→</span><span class="pnode">报价偏低</span><span class="parr">→</span><span class="pnode risk">项目可能亏损</span></div>
+    </div>
+  </figure>
+  <p>怎么估？至少有三种方式，一种比一种科学：</p>
+  <figure class="fig" data-visual-id="estimate-methods-roadmap" data-visual-title="三种评估方法及其各自缺陷" data-visual-type="步骤演进图" data-visual-relation="数代码行→功能点→剔除重用功能点，每一步修正前一方法的缺陷" data-visual-source="第一个是数代码行……第二个是我算功能点……去掉所有重用的……来评估这个项目的复杂度或者它的成本">
+    <div class="flow">
+      <div class="stage"><span class="num">1</span><h4>数代码行</h4><p>完成功能后数行数，一行代码一份钱，最原始。</p><div class="flaw"><b>缺陷</b> 代码长度≠成本：递归能替代 for 循环，几行顶好几行。</div></div>
+      <div class="farrow">→</div>
+      <div class="stage"><span class="num">2</span><h4>功能点</h4><p>按新类、新对象等工作量计成本，不看行数与文件大小。</p><div class="flaw"><b>缺陷</b> 调用已有模块、重用别人的成果，算不算你的工作量？</div></div>
+      <div class="farrow">→</div>
+      <div class="stage"><span class="num">3</span><h4>剔除重用</h4><p>去掉重用部分，按真正新做的功能点评估复杂度与成本。</p></div>
+    </div>
+  </figure>
+  <p>估算好难度后<span class="kw">分给不同的人</span>，汇总即得总成本。</p>
+  <div class="insight"><span class="tag">洞察</span>三次演进是评估口径不断逼近真实工作量：行数看“实现”，功能点看“产出”，剔除重用看“净增量”。</div>
+</div>
+
+<div class="mod">
+  <h3><span class="dot"></span>估算为何经常失灵</h3>
+  <p>统计报告里，项目<span class="kw">要么超支、要么拖进度</span>。原因很多，可归为四类：</p>
+  <figure class="fig" data-visual-id="estimate-fail-reasons" data-visual-title="估算失灵的原因分类" data-visual-type="分类清单图" data-visual-relation="估算失灵←范围与分解不清、非技术估算与心态、团队与变更失控、不确定性叠加" data-visual-source="Project scope没有很好划分……estimates are done by non technical people……WBS has not been done……Too many uncertainties……Changes are not managed">
+    <div class="failgrid" data-grid="">
+      <div class="fgroup"><h4>范围与分解不清</h4><ul>
+        <li>项目范围没有划分好</li>
+        <li>WBS（工作分解结构）未做，无法逐模块评估</li>
+        <li>细节不清楚，活动被遗漏</li>
+      </ul></div>
+      <div class="fgroup"><h4>估算者与心态</h4><ul>
+        <li>由非技术人员估算——外行领导内行、空降且缺实践</li>
+        <li>过于乐观，对困难估计不足</li>
+      </ul></div>
+      <div class="fgroup"><h4>不确定性叠加</h4><ul>
+        <li>不确定因素太多，如项目突然被砍</li>
+        <li>缺少同类项目经验，或经验未成文</li>
+      </ul></div>
+      <div class="fgroup"><h4>团队与变更失控</h4><ul>
+        <li>团队规模不足</li>
+        <li>变更管理失控</li>
+        <li>总想着“能弥补失去的时间”</li>
+        <li>成员能力未纳入考虑</li>
+      </ul></div>
+    </div>
+  </figure>
+</div>
+
+<div class="mod">
+  <h3><span class="dot"></span>项目控制：意义与四步</h3>
+  <p>估算容易看走眼，所以必须做事中控制（project control）。控制的四个意义：</p>
+  <div class="sigrow" data-grid="">
+    <div class="sig"><b>发起行动</b><span>initiate action</span></div>
+    <div class="sig"><b>引向目标</b><span>guide to goals</span></div>
+    <div class="sig"><b>有效用资源</b><span>effective utilization</span></div>
+    <div class="sig"><b>纠正问题</b><span>correct problems</span></div>
+  </div>
+  <figure class="fig" data-visual-id="control-steps" data-visual-title="项目控制的四个步骤" data-visual-type="流程步骤图" data-visual-relation="评估实际对计划→检查并验证目标→确认项目延续性→检查资源使用、比较实际与预期成本" data-visual-source="assess the actual against plan……review and verify objectives……confirm the continuation of the project……check resource usage and need">
+    <div class="flow">
+      <div class="fstep"><div class="fs-t">① 评估 assess</div><div class="fs-d">实际进展对照计划</div></div>
+      <div class="farrow">→</div>
+      <div class="fstep"><div class="fs-t">② 检查 review &amp; verify</div><div class="fs-d">核对并验证目标</div></div>
+      <div class="farrow">→</div>
+      <div class="fstep"><div class="fs-t">③ 确认 confirm</div><div class="fs-d">项目的延续性</div></div>
+      <div class="farrow">→</div>
+      <div class="fstep"><div class="fs-t">④ 跟踪 check</div><div class="fs-d">资源使用与需求；比较实际与预期成本</div></div>
+    </div>
+  </figure>
+  <p>前面用甘特图等工具把人和资源排进计划；固定资产买断后不必月月付费，<span class="kw">调度重点始终是人</span>。</p>
+  <figure class="fig" data-visual-id="resource-people-vs-equipment" data-visual-title="人力与设备成本结构对比" data-visual-type="对照卡" data-visual-relation="人力成本持续（月薪+绩效奖励），设备一次性投入；调度重点是人力" data-visual-source="人是按月开工资的……完成项目后还有项目绩效奖励……买固定设备一次性投入后……最大的资源就是对人的使用和管理">
+    <div class="cmp" data-grid="">
+      <div class="cmp-card"><span class="tag tagpill tp-warn">持续投入</span><h4>人力</h4><p>按月发工资；项目完成后还有绩效奖励。</p></div>
+      <div class="cmp-card"><span class="tag tagpill tp-accent">一次性投入</span><h4>设备</h4><p>购置后无需按月支出。</p></div>
+    </div>
+    <div class="figcap">结论：项目里最大的资源是“人”的使用与管理。</div>
+  </figure>
+</div>
+
+<div class="mod">
+  <h3><span class="dot"></span>监控与报告：已完成 vs 将完成</h3>
+  <p>监控（monitor）就是<span class="kw">系统化地跟踪与观察</span>，数据要收够：报告什么信息、何时报告，面向子目标与里程碑，覆盖内部与外部。报告里要给“管理指标”——数值一查便知是否在可控范围、是否按计划推进。</p>
+  <figure class="fig" data-visual-id="report-forecast-split" data-visual-title="报告与预报的分工" data-visual-type="分段对照图" data-visual-relation="report覆盖已完成的实际vs计划，forecast覆盖剩余工作与逐项预算对照" data-visual-source="report……actual result versus plan result……forecast remaining work until the work result is finished……compared budget for each item with……">
+    <div class="split" data-grid="">
+      <div class="panel"><h4><span class="tagpill tp-accent">报告 · 已完成</span>Report</h4><p>实际结果对照计划结果，核心是 actual vs plan。</p>
+        <div class="minis"><span class="mini">进度指标</span><span class="mini">成本与时间</span><span class="mini">人员动态</span></div>
+      </div>
+      <div class="panel"><h4><span class="tagpill tp-warn">预报 · 将完成</span>Forecast</h4><p>列出还没做的，面向未来。</p>
+        <div class="minis"><span class="mini">剩余里程碑</span><span class="mini">剩余软件组件</span><span class="mini">逐项预算对照</span></div>
+      </div>
+    </div>
+  </figure>
+
+  <div class="sub-h">报告① 进度指标</div>
+  <p>五类指标都按“<span class="kw">已完成 vs 计划</span>”成对报告：</p>
+  <figure class="fig" data-visual-id="progress-indicators" data-visual-title="进度报告：计划vs已完成对照项" data-visual-type="对照条形示意图" data-visual-relation="五类指标均按'计划vs已完成'成对报告，数值按项目实际填写" data-visual-source="已经完成的里程碑有多少，计划的里程碑有多少……功能模块、文档、测试案例、backlog item completed">
+    <div class="bars">
+      <div class="brow"><div class="blabel"><span>里程碑</span><span class="bv">已完成 6 · 计划 8</span></div><div class="track"><div class="fill" style="width:75%"></div></div></div>
+      <div class="brow"><div class="blabel"><span>软件功能模块</span><span class="bv">已完成 12 · 计划 15</span></div><div class="track"><div class="fill" style="width:80%"></div></div></div>
+      <div class="brow"><div class="blabel"><span>文档</span><span class="bv">已完成 9 · 计划 10</span></div><div class="track"><div class="fill" style="width:90%"></div></div></div>
+      <div class="brow"><div class="blabel"><span>测试用例</span><span class="bv">已完成 46 · 计划 60</span></div><div class="track"><div class="fill" style="width:77%"></div></div></div>
+      <div class="brow"><div class="blabel"><span>Backlog 清理</span><span class="bv">已完成 20 · 计划 25</span></div><div class="track"><div class="fill" style="width:80%"></div></div></div>
+    </div>
+    <div class="figcap">示例数值，仅示意口径，按项目实际填写。Backlog 指仓库里堆积的历史遗留未完成项。</div>
+  </figure>
+
+  <div class="sub-h">报告② 成本与时间</div>
+  <figure class="fig" data-visual-id="cost-days-unit" data-visual-title="成本报告口径：实际vs计划，单位取天" data-visual-type="对照卡" data-visual-relation="时间和开支都按实际vs计划成对报告；小时太精确，应以天为单位" data-visual-source="Actual cost versus planned cost……实际花费的小时和你整个计划的小时……这个小时太精确了，实际上应该是以天为单位">
+    <div class="cmp" data-grid="">
+      <div class="cmp-card"><h4>时间</h4><p>实际花费 vs 计划工期，单位用<span class="kw">“天”</span>——小时太精确。</p></div>
+      <div class="cmp-card"><h4>开支</h4><p>实际花费 vs 计划开支。</p></div>
+    </div>
+    <div class="figcap">如同工地报工期：“按期完成”还是“提前一个月”——盖楼如此，软件项目同理。</div>
+  </figure>
+
+  <div class="sub-h">报告③ 人员动态</div>
+  <p>软件公司流动率不小，人员与团队的变化也要写进报告。</p>
+  <figure class="fig" data-visual-id="team-dynamics-flow" data-visual-title="人员变化如何影响团队" data-visual-type="流程关系图" data-visual-relation="新人加入与成员流失→影响团队效率与团队脉动；流失多时人心惶惶、失去信心" data-visual-source="Resources added and lost……Changes in staffing, team dynamics, affect efficiency and team pass……人心惶惶">
+    <div class="dyn">
+      <div class="dyn-row"><span class="dyn-chip">新成员加入</span><span class="dyn-chip">成员流失（离职、被挖）</span></div>
+      <span class="dyn-arr">↓</span>
+      <div class="dyn-effect">影响团队效率与“脉动”（pulse）<small>流失一多，人心惶惶、信心下降</small></div>
+    </div>
+  </figure>
+
+  <div class="sub-h">预报：将要做的事</div>
+  <ul class="dots">
+    <li>为完成<span class="kw">剩余里程碑</span>还需多少工作</li>
+    <li>为完成<span class="kw">剩余软件组件</span>还需多少工作</li>
+    <li>逐项比较<span class="kw">剩余工作与预算</span></li>
+  </ul>
+</div>
+</section>
+
+<!-- ================= PART 2 ================= -->
+<section id="p2">
+<div class="part"><span class="part-num">PART 2</span><h2>风险管理</h2><span class="p-sub">把负面事件管起来</span></div>
+
+<div class="mod">
+  <h3><span class="dot"></span>什么是风险，分三类</h3>
+  <p>风险（risk）＝<span class="kw">可能对项目造成负面影响的事件</span>。只算负面：促进项目的积极事件不算风险；拖进度、超花费都是负面。而问题（problem）＝已经或将会造成负面影响的事件。</p>
+  <figure class="fig" data-visual-id="risk-three-categories" data-visual-title="风险的三种分类" data-visual-type="分类对照图" data-visual-relation="项目风险影响进度/资源；产品风险影响软件质量/性能；业务风险影响组织开发或采购该软件" data-visual-source="Project risks affect schedule or resources……product risks affect quality or performance……business risks affect organization development or procuring the software">
+    <div class="rcats" data-grid="">
+      <div class="rcat" style="--cc:var(--risk-project);--csoft:var(--risk-project-soft)"><span class="rtag">项目风险</span><h4>Project risks</h4><p>影响项目的进度或资源。</p></div>
+      <div class="rcat" style="--cc:var(--risk-product);--csoft:var(--risk-product-soft)"><span class="rtag">产品风险</span><h4>Product risks</h4><p>影响软件的质量或性能——花大钱买到 bug 一堆、常崩溃的次品。</p></div>
+      <div class="rcat" style="--cc:var(--risk-business);--csoft:var(--risk-business-soft)"><span class="rtag">业务风险</span><h4>Business risks</h4><p>影响组织对该软件的开发或采购——与部门流程不匹配，就得改造软件或组织流程。</p></div>
+    </div>
+  </figure>
+  <p>先分类，才能定位。同一风险可能跨类：</p>
+  <figure class="fig" data-visual-id="risk-examples" data-visual-title="风险示例归类" data-visual-type="对照表" data-visual-relation="人员流失、管理变更属项目；需求变更、规模低估兼属项目与产品；技术变化、竞品抢先属业务" data-visual-source="staff turnover属于Project risk；requirement change既影响进度又影响产品；technology change、product competition属Business risk">
+    <div class="exrow"><div class="exline"><span class="exname">人员流失 staff turnover</span><span class="rtag-s" style="--cc:var(--risk-project);--csoft:var(--risk-project-soft)">项目</span></div><div class="exdesc">有经验的员工在项目完成前离开——离职或被挖走。</div></div>
+    <div class="exrow"><div class="exline"><span class="exname">管理变更 management change</span><span class="rtag-s" style="--cc:var(--risk-project);--csoft:var(--risk-project-soft)">项目</span></div><div class="exdesc">管理层变动影响项目进度。</div></div>
+    <div class="exrow"><div class="exline"><span class="exname">需求变更 requirement change</span><span class="rtag-s" style="--cc:var(--risk-project);--csoft:var(--risk-project-soft)">项目</span><span class="rtag-s" style="--cc:var(--risk-product);--csoft:var(--risk-product-soft)">产品</span></div><div class="exdesc">既拖进度，又改功能，两类都占。</div></div>
+    <div class="exrow"><div class="exline"><span class="exname">规模低估 size underestimate</span><span class="rtag-s" style="--cc:var(--risk-project);--csoft:var(--risk-project-soft)">项目</span><span class="rtag-s" style="--cc:var(--risk-product);--csoft:var(--risk-product-soft)">产品</span></div><div class="exdesc">系统规模被低估——十有八九会亏本。</div></div>
+    <div class="exrow"><div class="exline"><span class="exname">技术变化 technology change</span><span class="rtag-s" style="--cc:var(--risk-business);--csoft:var(--risk-business-soft)">业务</span></div><div class="exdesc">底层技术被新技术取代——如 AI 编程替代测试、客服岗位。</div></div>
+    <div class="exrow"><div class="exline"><span class="exname">竞品抢先 product competition</span><span class="rtag-s" style="--cc:var(--risk-business);--csoft:var(--risk-business-soft)">业务</span></div><div class="exdesc">系统还没做完，竞品已经上市。</div></div>
+  </figure>
+</div>
+
+<div class="mod">
+  <h3><span class="dot"></span>两种应对策略：被动与主动</h3>
+  <figure class="fig" data-visual-id="risk-strategies-two" data-visual-title="被动与主动两种风险策略" data-visual-type="对照卡" data-visual-relation="被动：拖到风险成为关键因素才处理；主动：风险一出现甚至预计会发生时就采取措施" data-visual-source="一种是reactive risk strategies，另一种是proactive……被动是delay handling risks until they become critical">
+    <div class="strat" data-grid="">
+      <div class="strat-card"><span class="tagpill tp-warn">被动 reactive</span><h4>拖到临界才处理</h4><p>问题产生了却一直拖着，直到变成关键因素才动手。例：项目完成 80%，失败风险仍可能高达 50%——养虎为患。</p></div>
+      <div class="strat-card"><span class="tagpill tp-accent">主动 proactive</span><h4>尽早行动</h4><p>风险一出现就采取措施，甚至预判到会发生就提前规避。例：台风进入 24/48 小时圈，立即转移人群、停工——不能等造成损失再处理。</p></div>
+    </div>
+    <div class="note">两者无绝对优劣：被动有时随形势变化，风险会自行消解——如一门心思要跳槽的人，看到大厂裁员便打消了念头。按情况评估选择。</div>
+  </figure>
+</div>
+
+<div class="mod">
+  <h3><span class="dot"></span>管理过程：四步走<span class="kp">课上强调需记住</span></h3>
+  <figure class="fig" data-visual-id="risk-process-four-steps" data-visual-title="风险管理过程四步" data-visual-type="流程步骤图" data-visual-relation="识别列清单→分析排优先级→规划定规避/预案→监控评估是否解除，逐个处理" data-visual-source="Risk identification……potential risk list……risk analysis……prioritize risk list……risk planning……risk monitoring">
+    <div class="flow">
+      <div class="fstep"><div class="fs-t">① 识别 identification</div><div class="fs-d">列出潜在风险清单</div></div>
+      <div class="farrow">→</div>
+      <div class="fstep"><div class="fs-t">② 分析 analysis</div><div class="fs-d">按严重程度排优先级</div></div>
+      <div class="farrow">→</div>
+      <div class="fstep"><div class="fs-t">③ 规划 planning</div><div class="fs-d">选规避策略，或定预案（contingency plans）</div></div>
+      <div class="farrow">→</div>
+      <div class="fstep"><div class="fs-t">④ 监控 monitoring</div><div class="fs-d">评估风险是否解除；解除后处理下一个</div></div>
+    </div>
+  </figure>
+</div>
+
+<div class="mod">
+  <h3><span class="dot"></span>识别：风险从哪来<span class="kp">过程第1步</span></h3>
+  <figure class="fig" data-visual-id="risk-types-dimensions" data-visual-title="风险的六个类型维度" data-visual-type="分类标签图" data-visual-relation="技术、人员、组织、工具、需求、估算六个维度，各有限定性例子" data-visual-source="technology……people……organizational……tools……requirements……estimation……software component that should be reused contain defect……">
+    <div class="tgrid" data-grid="">
+      <div class="tcell"><b>技术 technology</b><p>待重用的软件组件含缺陷，限制功能。</p></div>
+      <div class="tcell"><b>人员 people</b><p>招不到所需技能人才——如 AI 人才紧缺；关键人员恰在关键时刻生病、不可用。</p></div>
+      <div class="tcell"><b>组织 organizational</b><p>组织层面的变动与限制。</p></div>
+      <div class="tcell"><b>工具 tools</b><p>开发与协作工具的问题。</p></div>
+      <div class="tcell"><b>需求 requirements</b><p>需求层面的变化与不明。</p></div>
+      <div class="tcell"><b>估算 estimation</b><p>估算失准带来的连锁风险。</p></div>
+    </div>
+    <div class="figcap">此外，书中还提到客户需求、其他项目等相关类型。</div>
+  </figure>
+</div>
+
+<div class="mod">
+  <h3><span class="dot"></span>分析：可能性 × 影响<span class="kp">过程第2步</span></h3>
+  <p>评估风险有两条尺子：<span class="kw">发生的可能性</span>（likelihood / probability）与<span class="kw">负面影响的程度</span>，两者分开评。</p>
+  <figure class="fig" data-visual-id="risk-analysis-scales" data-visual-title="可能性与影响的评级尺度" data-visual-type="对照标尺图" data-visual-relation="可能性：5级程度词或9级概率10%–90%；影响：5级严重程度" data-visual-source="very likely quite possible……Nine point scale, 10%……直到90%……5级制的负面影响，灾难性的、严重的">
+    <div class="scales" data-grid="">
+      <div class="spanel"><h4>可能性</h4>
+        <div class="schips"><span class="schip" style="background:var(--danger-soft);color:var(--danger)">very likely</span><span class="sarr">→</span><span class="schip" style="background:var(--warn-soft);color:var(--warn)">quite possible</span><span class="sarr">→</span><span class="schip" style="background:var(--ok-soft);color:var(--ok)">unlikely</span><span class="sarr">→</span><span class="schip" style="background:var(--ok-soft);color:var(--ok)">improbable</span></div>
+        <div class="sline">五级程度词（由高到低）；或九级概率制：10%、20% …… 90%。</div>
+      </div>
+      <div class="spanel"><h4>负面影响</h4>
+        <div class="schips"><span class="schip" style="background:var(--danger-soft);color:var(--danger)">灾难性</span><span class="sarr">→</span><span class="schip" style="background:var(--warn-soft);color:var(--warn)">严重 serious</span><span class="sarr">→</span><span class="schip" style="background:var(--ok-soft);color:var(--ok)">可忍受 tolerable</span><span class="sarr">→</span><span class="schip" style="background:var(--ok-soft);color:var(--ok)">影响较小 marginal</span></div>
+        <div class="sline">五级负面程度，从最重到最轻。</div>
+      </div>
+    </div>
+  </figure>
+  <p>评估时一般参照四类风险：<span class="kw">进度、预算、性能、可支持性</span>。</p>
+  <figure class="fig" data-visual-id="risk-analysis-examples" data-visual-title="风险评级示例" data-visual-type="对照表" data-visual-relation="财务问题概率低但影响很大；关键人员生病概率中等、影响严重——两维独立评级" data-visual-source="organizational financial problems force in the project budget……可能性虽然发生很低，但是它造成的影响是很大的……key staff are ill at critical times……moderate……serious">
+    <div class="tscroll">
+    <table class="rt">
+      <tbody><tr><th>风险描述</th><th>可能性</th><th>影响</th></tr>
+      <tr><td>组织财务问题迫使削减项目预算</td><td>低</td><td>很大</td></tr>
+      <tr><td>关键人员恰在关键时期生病</td><td>中等 moderate</td><td>严重 serious</td></tr>
+    </tbody></table>
+    </div>
+  </figure>
+  <div class="insight"><span class="tag">洞察</span>可能性与影响要分开评——概率低的风险，也可能带来灾难级影响。</div>
+</div>
+
+<div class="mod">
+  <h3><span class="dot"></span>规划：三种策略<span class="kp">过程第3步</span></h3>
+  <figure class="fig" data-visual-id="risk-planning-strategies" data-visual-title="风险规划的三种策略" data-visual-type="对照卡" data-visual-relation="规避降低发生概率；最小化降低影响；预案是风险发生后的应对方案" data-visual-source="avoidance strategy……the probability that risk will arise is reduced……minimization……contingency plans">
+    <div class="plans" data-grid="">
+      <div class="plan-card"><span class="etag">AVOIDANCE</span><h4>规避</h4><p>让风险不再发生——降低其发生概率。</p></div>
+      <div class="plan-card"><span class="etag">MINIMIZATION</span><h4>最小化</h4><p>躲不开就减损——降低风险对项目或产品的影响。</p></div>
+      <div class="plan-card"><span class="etag">CONTINGENCY</span><h4>预案</h4><p>风险发生后的应对方案——如备好后备人员，随时顶上。</p></div>
+    </div>
+    <div class="note"><b>实例</b>　招聘困难 → 提前告知客户可能的困难与延期；考虑购买现成组件，尽量不延期。员工生病 → 重组团队，让工作相互重叠、成员熟悉彼此的活，随时可顶岗。</div>
+  </figure>
+</div>
+
+<div class="mod">
+  <h3><span class="dot"></span>监控：交通灯机制<span class="kp">过程第4步</span></h3>
+  <p>定期评估每个已识别风险：它变得<span class="kw">更可能</span>了还是<span class="kw">更不可能</span>了？以此判断措施是否有效。监测因子沿用六类维度：技术、人员、组织、工具、需求、估算。</p>
+  <figure class="fig" data-visual-id="risk-traffic-light" data-visual-title="风险监控的交通灯机制" data-visual-type="交互演示" data-visual-relation="绿灯正常推进，黄灯预警关注，红灯立即干预，对应风险状态分级" data-visual-source="一般的是采用Traffic light signing……就像我们学校对学生成绩管理一样……红灯黄灯绿灯">
+    <div class="tlight">
+      <div class="tl-housing">
+        <button class="tl-dot red" data-state="red" aria-label="红灯"></button>
+        <button class="tl-dot yellow" data-state="yellow" aria-label="黄灯"></button>
+        <button class="tl-dot green active" data-state="green" aria-label="绿灯"></button>
+      </div>
+      <div class="tl-panel">
+        <div class="tl-h green" id="tl-title">绿灯 · 正常推进</div>
+        <p id="tl-desc">风险在可控范围内，按计划推进，保持常规监控。</p>
+        <div class="tl-hint">点击左侧灯泡切换风险状态</div>
+      </div>
+    </div>
+  </figure>
+  <p>这套机制生活里随处可见：学校对绩点过低的约谈警示、食堂卫生评级的红黄绿分级。项目风险监控同理——项目进行到哪盏灯，一看便知。</p>
+</div>
+</section>
+
+<!-- ================= PART 3 ================= -->
+<section id="p3">
+<div class="part"><span class="part-num">PART 3</span><h2>团队合作</h2><span class="p-sub">从沟通到处世之道</span></div>
+
+<div class="mod">
+  <h3><span class="dot"></span>高效团队三特征<span class="kp">课上提到考过几次</span></h3>
+  <p>起码 <span class="kw">3 人以上</span>才谈得上团队合作——如足球、排球、曲棍球那样的运动队，需要分工；乒乓球单打不算。个人利益基于团队利益，有时需为全局让步。</p>
+  <p>没有构建高效团队的<span class="kw">唯一法则</span>：华为、阿里的团队机制与风格就不同（如阿里人人有花名）。但有两条底线：人人都应有贡献（all must contribute）、有参与感（all must participate）——只靠一两个人是“个人英雄主义”，不是团队。</p>
+  <figure class="fig" data-visual-id="teamwork-features" data-visual-title="高效团队的三特征" data-visual-type="要点卡片" data-visual-relation="良好沟通（公开透明、无隐藏议程）→履行承诺→参与团队活动，三者共同构成高效团队" data-visual-source="communication among team members……making and meeting commitment……participation in the teams activities">
+    <div class="tfeat" data-grid="">
+      <div class="fcell"><span class="fn">1</span><h4>沟通</h4><p>成员之间保持良好沟通</p></div>
+      <div class="fcell"><span class="fn">2</span><h4>承诺</h4><p>承诺了就做到（make &amp; meet commitments）</p></div>
+      <div class="fcell"><span class="fn">3</span><h4>参与</h4><p>参与团队的活动</p></div>
+    </div>
+  </figure>
+</div>
+
+<div class="mod">
+  <h3><span class="dot"></span>沟通：六条原则</h3>
+  <p>小团队靠非正式交流就够；团队再大再讲机制。六条原则：</p>
+  <figure class="fig" data-visual-id="team-communication-principles" data-visual-title="团队沟通六条原则" data-visual-type="要点列表" data-visual-relation="公开透明、小团队非正式沟通、避免猜疑拉帮结派、积极倾听不假装、沟通含协商、留足时间" data-visual-source="visibility, no hidden agendas……In small teams informal communication is best……Avoid suspicious……Active listening……negotiate……take enough time for communication">
+    <ol class="plist">
+      <li><span class="pnum">1</span><span><b>公开透明，没有隐藏议程</b>——日程彼此可见，如公开的课程表。</span></li>
+      <li><span class="pnum">2</span><span><b>小团队用非正式沟通</b>最好，不必固定每周开会。</span></li>
+      <li><span class="pnum">3</span><span><b>避免猜疑</b>——不拉帮结派；靠公开沟通消除猜忌。</span></li>
+      <li><span class="pnum">4</span><span><b>积极倾听</b>——不忽视、不假装听见了。</span></li>
+      <li><span class="pnum">5</span><span><b>沟通包含协商</b>（negotiate）——人的沟通免不了讨价还价。</span></li>
+      <li><span class="pnum">6</span><span><b>留足沟通时间</b>——成员之间要能聊透。</span></li>
+    </ol>
+  </figure>
+</div>
+
+<div class="mod">
+  <h3><span class="dot"></span>承诺的四个层次</h3>
+  <p>承诺就是你答应要做的事。认领任务的前提：有相应的<span class="kw">技术知识</span>、<span class="kw">愿意</span>承担责任、敢于面对挑战、有基本自尊——自尊自爱，才会认真把事做完。</p>
+  <figure class="fig" data-visual-id="commitment-layers" data-visual-title="承诺的四个层次" data-visual-type="层级对照图" data-visual-relation="个人任务→对客户（尊重与信任）→团队内部（互相尊重倾听）→子团队之间（彼此尊重），逐层扩展" data-visual-source="Keep individual coming to the client……Treat the client with respect……share commitment within the team……show respect to other sub teams">
+    <div class="layers">
+      <div class="layer"><h4><span class="lv">L1 个人任务</span>完成认领的事</h4><p>遇到困难，用商定的沟通与组织方式解决。</p></div>
+      <div class="layer"><h4><span class="lv">L2 对客户</span>尊重与信任</h4><p>客户是买单人——待之以尊重；履行义务，赢得信任（own credibility）。</p></div>
+      <div class="layer"><h4><span class="lv">L3 团队内部</span>彼此尊重</h4><p>倾听其他成员的意见与担忧；共享承诺。</p></div>
+      <div class="layer"><h4><span class="lv">L4 子团队之间</span>尊重兄弟团队</h4><p>子团队之间同样彼此尊重、共担承诺。</p></div>
+    </div>
+  </figure>
+</div>
+
+<div class="mod">
+  <h3><span class="dot"></span>参与：照顾每个人</h3>
+  <p>团建、年会等团队活动要真正参与。具体有这些讲究：</p>
+  <ul class="dots">
+    <li><b>不先入为主</b>——即使自己有强烈意见，也别抢先定调。</li>
+    <li><b>照顾不同意见者</b>（holdout）——不排斥、不孤立、不打击报复；反对声音可能是对的、理性的。</li>
+    <li><b>看见每个人的专长</b>——智商型的可承担挑战性任务；情商型的适合对外，与客户、产品打交道。</li>
+    <li><b>直面“刺头”成员</b>（difficult members）——领导者与普通成员立场不同，处理角度也不同，课上留作各自思考。</li>
+  </ul>
+</div>
+
+<div class="mod">
+  <h3><span class="dot"></span>团队合作的挑战</h3>
+  <p>顶级配置的团队未必打出顶级战力，配置平平的团队也可能融洽高效——挑战来自多方面：</p>
+  <figure class="fig" data-visual-id="team-challenges" data-visual-title="团队合作的主要挑战" data-visual-type="分类标签图" data-visual-relation="沟通障碍、信任缺失、风格/时区/性格差异、目标不清、管理差、资源与工具不足等交织成挑战" data-visual-source="communication barriers, Lack of trust, Different working styles, Time zone differences……personality clashes……lack of resources……inefficient meetings">
+    <div class="chgroup"><h4>沟通与信任</h4><div class="tags"><span class="tag">沟通障碍</span><span class="tag">缺乏信任</span><span class="tag">缺乏共识</span><span class="tag">低效会议</span><span class="tag">反馈不一致</span></div></div>
+    <div class="chgroup"><h4>差异与冲突</h4><div class="tags"><span class="tag">工作风格不同</span><span class="tag">时区与作息差异</span><span class="tag">性格冲突</span><span class="tag">文化差异</span></div></div>
+    <div class="chgroup"><h4>目标与管理</h4><div class="tags"><span class="tag">目标不清</span><span class="tag">管理差</span><span class="tag">抵触变化</span><span class="tag">训练不足</span><span class="tag">项目管理一团糟</span></div></div>
+    <div class="chgroup"><h4>资源与工具</h4><div class="tags"><span class="tag">资源缺乏</span><span class="tag">协作工具不足</span></div></div>
+  </figure>
+  <p class="muted" style="font-size:13px">现在电话、微信、线上会议随时可达，“工具不足”已少见——更多的坎在人与管理。</p>
+</div>
+
+<div class="mod">
+  <h3><span class="dot"></span>相处之道：实践清单</h3>
+  <p>为什么人天生不善于合作？人偏好有自己的空间——不像豺狼那样群居，本性上就有障碍。所以更要有意识地练习：</p>
+  <figure class="fig" data-visual-id="cooperation-principles" data-visual-title="团队相处实践清单" data-visual-type="要点卡片组" data-visual-relation="自省认错、当面沟通、互助倾听、不捂坏消息、有底线妥协、敢担风险等处世实践" data-visual-source="be self critical……Do not delay bad news……A promise is often the best solution……Take risks……give responsibility and trust">
+    <div class="ggrid" data-grid="">
+      <div class="gcard"><h4>自省与认错</h4><ul>
+        <li>自我批判：吾日三省吾身</li>
+        <li>认错能把对抗转成合作</li>
+        <li>容忍别人，别人才会容忍你</li>
+      </ul></div>
+      <div class="gcard"><h4>当面与换位</h4><ul>
+        <li>不背后批评，当面就事论事</li>
+        <li>把观点讲清，而不制造敌人</li>
+        <li>换位思考：己所不欲，勿施于人</li>
+      </ul></div>
+      <div class="gcard"><h4>互助与倾听</h4><ul>
+        <li>乐于助人，也敢于求助</li>
+        <li>想发言，先耐心倾听</li>
+        <li>常表达感谢</li>
+      </ul></div>
+      <div class="gcard"><h4>坏消息与未决问题</h4><ul>
+        <li>坏消息不要拖——捂得越久越臭（old garbage stinks）</li>
+        <li>悬而未决的问题会瓦解合作，要动手解决</li>
+      </ul></div>
+      <div class="gcard"><h4>分寸与变通</h4><ul>
+        <li>说话讲策略，不一根筋</li>
+        <li>妥协常是良方，但要有底线——如评分不能无原则放水</li>
+        <li>必要时打破旧习惯</li>
+      </ul></div>
+      <div class="gcard"><h4>失败与冒险</h4><ul>
+        <li>不怕失败、不责怪失败的人——失败是通往成功之路</li>
+        <li>接受批评：批评你的人盼你变好</li>
+        <li>敢冒风险：风浪越大，鱼越贵</li>
+        <li>用人不疑：给责任，也给信任（empower others）</li>
+      </ul></div>
+    </div>
+  </figure>
+  <div class="insight"><span class="tag">洞察</span>这套英文教材的相处原则，几乎都能对应一句中文老话——“吾日三省吾身”“己所不欲勿施于人”“失败乃成功之母”。管理智慧相通。</div>
+</div>
+</section>
+
+<div class="notice">
+  <h3>课程安排</h3>
+  <p>本周五停课一次；下周三照常上课；下周五交<b>作业二（打印稿）</b>。</p>
+</div>
+
+</div>
+
+<script>
+(function(){
+  var STATES={
+    red:{t:"红灯 · 立即干预",d:"风险已到临界，需要马上处理，暂停或调整相关安排。",c:"red"},
+    yellow:{t:"黄灯 · 预警关注",d:"出现预警信号，需复查应对措施是否有效，防止升级。",c:"yellow"},
+    green:{t:"绿灯 · 正常推进",d:"风险在可控范围内，按计划推进，保持常规监控。",c:"green"}
+  };
+  var dots=document.querySelectorAll(".tl-dot");
+  var title=document.getElementById("tl-title");
+  var desc=document.getElementById("tl-desc");
+  dots.forEach(function(btn){
+    btn.setAttribute("aria-pressed", btn.classList.contains("active")?"true":"false");
+    btn.addEventListener("click",function(){
+      dots.forEach(function(b){b.classList.remove("active");b.setAttribute("aria-pressed","false");});
+      btn.classList.add("active");btn.setAttribute("aria-pressed","true");
+      var s=STATES[btn.dataset.state];
+      if(title&&desc&&s){title.textContent=s.t;title.className="tl-h "+s.c;desc.textContent=s.d;}
+    });
+  });
+})();
+</script>
+
+<template id="share-cover"><svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#f4f7f8"></rect>
+  <rect x="238" y="362" width="36" height="84" rx="6" fill="#0e7490"></rect>
+  <rect x="204" y="438" width="104" height="18" rx="9" fill="#0e7490"></rect>
+  <rect x="196" y="56" width="120" height="312" rx="60" fill="#0e7490"></rect>
+  <rect x="208" y="68" width="96" height="288" rx="48" fill="#0b3b47"></rect>
+  <circle cx="256" cy="120" r="32" fill="#ef4444"></circle>
+  <circle cx="246" cy="110" r="8" fill="#ffffff" opacity="0.35"></circle>
+  <circle cx="256" cy="212" r="32" fill="#f5b301"></circle>
+  <circle cx="246" cy="202" r="8" fill="#ffffff" opacity="0.35"></circle>
+  <circle cx="256" cy="304" r="32" fill="#22c55e"></circle>
+  <circle cx="246" cy="294" r="8" fill="#ffffff" opacity="0.35"></circle>
+</svg></template>
+
+
+</body></html>

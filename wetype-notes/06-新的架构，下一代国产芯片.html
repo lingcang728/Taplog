@@ -1,0 +1,407 @@
+<!DOCTYPE html><html lang="zh-CN" data-recap-state="ok"><head><script>(function () {
+  var RESIZE = 'voice-recorder:resize';
+  var MEASURE = 'voice-recorder:measure';
+  var SCROLL = 'voice-recorder:scroll';
+  var STATE_ATTRIBUTE = 'data-recap-state';
+  var DEFAULT_STATE = 'ok';
+  var MEASURE_FALLBACK_DELAY = 120;
+  var pending = false;
+  var pendingTimer = null;
+  var lastHeight = 0;
+  var lastBackgroundColor;
+  var raf = window.requestAnimationFrame
+    || window.webkitRequestAnimationFrame
+    || function (callback) { return setTimeout(callback, 16); };
+
+  function readState() {
+    try {
+      return document.documentElement.getAttribute(STATE_ATTRIBUTE) || DEFAULT_STATE;
+    } catch (error) {
+      return DEFAULT_STATE;
+    }
+  }
+
+  function isBlankColor(color) {
+    return !color || color === 'transparent' || /^rgba\([^)]*,\s*0\s*\)$/.test(color);
+  }
+
+  function readBackgroundColor() {
+    try {
+      var elements = [document.body, document.documentElement];
+      for (var i = 0; i < elements.length; i += 1) {
+        if (!elements[i]) continue;
+        var color = getComputedStyle(elements[i]).backgroundColor;
+        if (isBlankColor(color)) continue;
+        // 半透明色无法直接作为外层底色，交给现有主题默认色兜底。
+        if (/^rgba\(/.test(color) && !/,\s*1\s*\)$/.test(color)) return '';
+        return color;
+      }
+    } catch (error) {
+      // 取色失败不影响高度同步。
+    }
+    return '';
+  }
+
+  function measure() {
+    pending = false;
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+    var body = document.body;
+    if (!body) return;
+    var style = getComputedStyle(body);
+    var height = Math.ceil(Math.max(body.scrollHeight, body.offsetHeight)
+      + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0));
+    var backgroundColor = readBackgroundColor();
+    if (height <= 0 || (height === lastHeight && backgroundColor === lastBackgroundColor)) return;
+    lastHeight = height;
+    lastBackgroundColor = backgroundColor;
+    window.parent.postMessage({
+      type: RESIZE,
+      height: height,
+      backgroundColor: backgroundColor,
+      state: readState(),
+    }, '*');
+  }
+
+  function reportHeight() {
+    if (pending) return;
+    pending = true;
+    // rAF 在后台标签或被节流时可能长期不触发，用定时器兜底解锁，避免闩锁永久卡住。
+    pendingTimer = setTimeout(measure, MEASURE_FALLBACK_DELAY);
+    raf(measure);
+  }
+
+  window.addEventListener('message', function (event) {
+    if (event.source !== window.parent || !event.data || event.data.type !== MEASURE) return;
+    lastHeight = 0;
+    reportHeight();
+  });
+
+  function scrollToAnchor(hash) {
+    if (window.parent === window || !hash || hash.charAt(0) !== '#') return;
+    // 保留原生导航，直接读取浏览器选中的目标；ID 编码、旧式 name 和 :target 语义均由浏览器处理。
+    var target = document.querySelector(':target');
+    if (!target) {
+      var name = hash.slice(1);
+      try { name = decodeURIComponent(name); } catch (error) { /* 保留非标准编码的 ID。 */ }
+      if (name && name.toLowerCase() !== 'top') return;
+    }
+    if (target && !target.getClientRects().length) return;
+    // :target 或正文 hashchange 处理可能展开内容，先同步高度，避免父页按旧高度截断坐标。
+    measure();
+    // 使用正文文档坐标：原生导航可能先滚动旧尺寸的 iframe，全文扩高后内部滚动会归零。
+    var top = target ? target.getBoundingClientRect().top + (window.pageYOffset || 0) : 0;
+    if (target) top -= parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+    if (!isFinite(top)) return;
+    window.parent.postMessage({ type: SCROLL, top: Math.max(0, top) }, '*');
+  }
+
+  if (document.addEventListener) {
+    document.addEventListener('click', function (event) {
+      if (event.defaultPrevented || event.button !== 0
+        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var link = event.target;
+      while (link && (!link.tagName || link.tagName.toLowerCase() !== 'a')) link = link.parentNode;
+      if (!link || window.parent === window) return;
+      var previousURL = window.location.href;
+      // 捕获阶段只观察。等正文的 document/window 委托及默认动作完成后再检查是否被取消。
+      setTimeout(function () {
+        if (event.defaultPrevented || window.location.href !== previousURL || link.hasAttribute('download')) return;
+        var base = document.querySelector('base[target]');
+        var target = link.getAttribute('target') || (base && base.getAttribute('target'));
+        if (target && target.toLowerCase() !== '_self') return;
+        var href = link.href;
+        if (typeof href !== 'string' || href !== previousURL) return;
+        var separator = href.indexOf('#');
+        // 只补同一 URL 的重复点击；新的 fragment 由原生导航和 hashchange 处理。
+        if (separator >= 0) scrollToAnchor(href.slice(separator));
+      }, 0);
+    }, true);
+  }
+  window.addEventListener('hashchange', function () {
+    var href = window.location.href;
+    setTimeout(function () {
+      if (window.location.href !== href) return;
+      var separator = href.indexOf('#');
+      // location.hash 无法区分没有 fragment 和空 #；前者保留浏览器的历史位置恢复。
+      if (separator >= 0) scrollToAnchor(href.slice(separator));
+    }, 0);
+  });
+
+  function watchImages() {
+    var images = document.images || [];
+    for (var i = 0; i < images.length; i += 1) {
+      if (images[i].complete || !images[i].addEventListener) continue;
+      images[i].addEventListener('load', reportHeight);
+      images[i].addEventListener('error', reportHeight);
+    }
+  }
+
+  function observe() {
+    if (window.ResizeObserver) {
+      var sizeObserver = new ResizeObserver(reportHeight);
+      sizeObserver.observe(document.documentElement);
+      if (document.body) sizeObserver.observe(document.body);
+    }
+    if (window.MutationObserver) {
+      // 子树变化也要观察：未标注宽高的图片和异步样式都会改变正文高度。
+      new MutationObserver(reportHeight).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme'],
+        childList: true,
+        subtree: true,
+      });
+    }
+    if (window.matchMedia) {
+      var theme = window.matchMedia('(prefers-color-scheme: dark)');
+      if (theme.addEventListener) theme.addEventListener('change', reportHeight);
+      else if (theme.addListener) theme.addListener(reportHeight);
+    }
+    watchImages();
+    reportHeight();
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+      document.fonts.ready.then(reportHeight);
+    }
+  }
+
+  if (document.readyState === 'loading' && document.addEventListener) {
+    document.addEventListener('DOMContentLoaded', observe);
+  } else {
+    observe();
+  }
+  window.addEventListener('load', reportHeight);
+  window.addEventListener('resize', reportHeight);
+})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="content-status" content="substantive">
+<title>新的架构，下一代国产芯片</title>
+<meta name="artifact-kind" content="doc">
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{
+    color-scheme: light dark;
+    --page-bg:#f2f5fa;
+    --card-bg:#ffffff;
+    --card-border:#dfe7f0;
+    --text:#182430;
+    --text-dim:#5d6f81;
+    --accent:#0b6bcb;
+    --accent-soft:#e9f1fb;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --page-bg:#0c1219;
+      --card-bg:#141c27;
+      --card-border:#26313f;
+      --text:#e7eef6;
+      --text-dim:#93a4b6;
+      --accent:#67aaf2;
+      --accent-soft:#1a2836;
+    }
+  }
+  html,body{background-color:var(--page-bg)}
+  body{
+    color:var(--text);
+    font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",system-ui,-apple-system,sans-serif;
+    line-height:1.65;
+    padding:30px 18px 60px;
+  }
+  main{max-width:680px;margin:0 auto}
+  .hero{margin-bottom:24px}
+  .eyebrow{font-size:12px;letter-spacing:.2em;color:var(--text-dim);margin-bottom:10px}
+  h1{font-size:clamp(24px,5.6vw,32px);line-height:1.32;font-weight:700}
+  .sub{margin-top:10px;color:var(--text-dim);font-size:15px}
+  .card{
+    background:var(--card-bg);
+    border:1px solid var(--card-border);
+    border-radius:16px;
+    padding:26px 22px;
+    margin-top:18px;
+  }
+  .quote-card{position:relative;border-top:3px solid var(--accent);overflow:hidden}
+  .quote-label{font-size:12.5px;color:var(--accent);font-weight:600;letter-spacing:.08em;margin-bottom:14px}
+  .quote{font-size:clamp(27px,7vw,38px);font-weight:700;line-height:1.34;letter-spacing:.02em}
+  .quote-meta{margin-top:14px;font-size:13.5px;color:var(--text-dim);max-width:34em}
+  .deco{position:absolute;right:14px;top:14px;color:var(--accent);opacity:.14;pointer-events:none}
+  h2{font-size:17px;font-weight:700;margin-bottom:18px}
+  figure{margin:0}
+  .tl{position:relative;margin:2px 0 2px;padding-left:24px}
+  .tl::before{content:"";position:absolute;left:6px;top:10px;bottom:20px;width:2px;background:var(--card-border)}
+  .tl-item{position:relative;padding:0 0 24px}
+  .tl-item:last-child{padding-bottom:4px}
+  .tl-dot{
+    position:absolute;left:-24px;top:7px;width:10px;height:10px;border-radius:50%;
+    background:var(--accent);box-shadow:0 0 0 3px var(--card-bg),0 0 0 4.5px var(--accent);
+  }
+  .tl-item.pending .tl-dot{background:var(--card-bg);box-shadow:0 0 0 3px var(--card-bg);border:2px dashed var(--text-dim)}
+  .tl-time{font-size:12.5px;font-weight:700;color:var(--accent);letter-spacing:.04em;margin-bottom:4px}
+  .tl-body{font-size:14.5px}
+  .tl-body b{font-weight:700}
+  .tl-note{font-size:12.5px;color:var(--text-dim);margin-top:6px}
+  .insight{
+    margin-top:20px;background:var(--accent-soft);
+    border-left:3px solid var(--accent);
+    border-radius:0 10px 10px 0;
+    padding:12px 14px;font-size:13.5px;line-height:1.75;
+  }
+  .insight .tag{font-weight:700;color:var(--accent)}
+</style>
+<style id="recording-agent-mobile-safety">
+/* Component-name-agnostic mobile safety net.
+   Structural guarantees are expressed against CSS Grid/Flex behaviour and
+   generic attribute hooks rather than a fixed class vocabulary, so generating
+   models may invent component names freely for any recording type. */
+*, *::before, *::after { box-sizing: border-box; }
+html { width: 100%; min-width: 0; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { width: 100%; min-width: 0; margin: 0; overflow-wrap: break-word; }
+main, header, footer, nav, section, article, aside, figure, div, ul, ol, li, dl, dd, details { min-width: 0; }
+img, picture, video, canvas, svg { display: block; max-width: 100%; height: auto; }
+pre, code, kbd, samp { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, blockquote, figcaption { overflow-wrap: anywhere; }
+input, textarea, select, button { max-width: 100%; font: inherit; }
+/* Any table gets a scroll container by intent or by generic hook. */
+.table-scroll, .table-wrap, .matrix-wrap, [data-table-scroll], [data-scroll-x] {
+  max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+.table-scroll > table, .table-wrap > table, .matrix-wrap > table,
+[data-table-scroll] > table, [data-scroll-x] > table { margin: 0; }
+/* Numbered step rows: keep body copy out of the counter track. */
+.step-item, [data-step-item] { grid-template-columns: 32px minmax(0, 1fr) !important; }
+.step-item::before, [data-step-item]::before { grid-column: 1 !important; grid-row: 1 !important; }
+.step-item > :empty, [data-step-item] > :empty { display: none !important; }
+.step-item > *, [data-step-item] > * { grid-column: 2 !important; min-width: 0 !important; }
+.data-value, .metric-value, [data-value] { max-width: 100%; font-variant-numeric: tabular-nums; }
+/* A single surviving child of ANY grid spans the full row. Applied to every
+   element that declares a grid, so unknown component names are covered too. */
+[class*="grid"] > :only-child,
+[class*="board"] > :only-child,
+[class*="cluster"] > :only-child,
+[class*="row"] > :only-child,
+[class*="split"] > :only-child,
+[class*="cols"] > :only-child,
+[class*="columns"] > :only-child,
+[class*="layout"] > :only-child,
+[class*="panel"] > :only-child,
+[data-grid] > :only-child,
+[data-cols] > :only-child {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+}
+@media (max-width: 600px) {
+  body { font-size: 14.5px !important; line-height: 1.62 !important; }
+  :where(body > main, body > .report-shell, body > .report, body > .container, body > [data-shell]) {
+    width: calc(100% - 40px) !important;
+    max-width: 100% !important;
+    margin-inline: auto !important;
+  }
+  h1 { font-size: 29px !important; line-height: 1.22 !important; letter-spacing: 0 !important; }
+  h2 { font-size: 22px !important; line-height: 1.3 !important; letter-spacing: 0 !important; }
+  h3 { font-size: 16px !important; line-height: 1.42 !important; letter-spacing: 0 !important; }
+  /* Generic collapse: every multi-column grid becomes single column unless it
+     explicitly opts into staying paired (data-keep-columns) or is a table. */
+  [class*="grid"]:not([data-keep-columns]),
+  [class*="board"]:not([data-keep-columns]),
+  [class*="split"]:not([data-keep-columns]),
+  [class*="cols"]:not([data-keep-columns]),
+  [class*="columns"]:not([data-keep-columns]),
+  [class*="layout"]:not([data-keep-columns]),
+  [data-grid]:not([data-keep-columns]) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  /* Compact numeric clusters may stay two-up, but a trailing odd card must
+     span both columns so no empty half-row is left on narrow screens. */
+  [data-keep-columns] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  [data-keep-columns] > :last-child:nth-child(odd) { grid-column: 1 / -1 !important; }
+  [data-span-all], [data-value-kind="formula"], [data-value-kind="range"] { grid-column: 1 / -1 !important; }
+  /* Horizontal flows become vertical. */
+  [class*="flow"], [class*="chain"], [class*="timeline"] { flex-direction: column !important; }
+  [class*="arrow"] { transform: rotate(90deg); min-height: 16px !important; }
+  table { font-size: 12.5px; }
+  th, td { padding: 9px 8px !important; }
+  nav { max-width: 100%; }
+  nav[data-scrollable] { overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+  button, summary, [role="button"] { min-width: 44px; min-height: 44px; }
+  nav a { display: inline-flex; min-width: 44px; min-height: 44px; padding: 6px 10px !important; align-items: center; justify-content: center; font-size: 12.5px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+</style>
+<style id="recording-agent-first-viewport-safety">
+body > :first-child { margin-top: 0 !important; }
+:where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+  [class*="hero"], [class*="cover"], [data-hero]
+):first-child {
+  min-height: auto !important;
+  max-height: none !important;
+  margin-top: 0 !important;
+  padding-top: min(40px, 8vw) !important;
+}
+@media (max-width: 600px) {
+  :where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+    [class*="hero"], [class*="cover"], [data-hero]
+  ):first-child { padding-top: 20px !important; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header class="hero">
+    <p class="eyebrow">录音纪要 · AI 与国产芯片</p>
+    <h1>新的架构，下一代国产芯片</h1>
+    <p class="sub">DeepSeek 3.1 发布后的一条官方留言，与它背后的算力落子</p>
+  </header>
+
+  <section class="card quote-card">
+    <svg class="deco" width="104" height="104" viewBox="0 0 104 104" aria-hidden="true">
+      <g stroke="currentColor" stroke-width="4" fill="none" stroke-linecap="round">
+        <rect x="26" y="26" width="52" height="52" rx="10"></rect>
+        <rect x="42" y="42" width="20" height="20" rx="5"></rect>
+        <path d="M38 26V14M52 26V14M66 26V14M38 78v12M52 78v12M66 78v12M26 38H14M26 52H14M26 66H14M78 38h12M78 52h12M78 66h12"></path>
+      </g>
+    </svg>
+    <p class="quote-label">DeepSeek 3.1 发布后 · 官方留言</p>
+    <p class="quote">新的架构，<br>下一代国产芯片</p>
+    <p class="quote-meta">总共不到 12 个字，被评价为蕴含巨大信息量，在整个 AI 圈引起轰动；开场将其概括为「专注于下一代国产芯片设计」的公开战略。</p>
+  </section>
+
+  <section class="card">
+    <h2>从留言到算力的三步</h2>
+    <figure data-visual-id="chip-path-timeline" data-visual-title="从留言到算力的时间线" data-visual-type="时间线示意图" data-visual-relation="官方留言点明方向，核心库昇腾适配落地，再到乌兰察布算力部署，按时间推进" data-visual-source="新的架构，下一代国产芯片；9月30日核心库已有华为昇腾版；乌兰察布部署16万颗跑模型">
+      <div class="tl">
+        <div class="tl-item">
+          <span class="tl-dot"></span>
+          <p class="tl-time">DeepSeek 3.1 发布后</p>
+          <p class="tl-body"><b>战略表态</b>：官方留言点明「新的架构，下一代国产芯片」方向，引发全网热议。</p>
+        </div>
+        <div class="tl-item">
+          <span class="tl-dot"></span>
+          <p class="tl-time">今年 9 月 30 日</p>
+          <p class="tl-body"><b>底层计算库适配</b>：核心算子推出国产芯片的适配版本——被形容为「跑得飞快」的核心库，已推出<b>华为昇腾版</b>。</p>
+          <p class="tl-note">演讲中将底层计算库列为其中的「第三层」。</p>
+        </div>
+        <div class="tl-item">
+          <span class="tl-dot"></span>
+          <p class="tl-time">本月官宣</p>
+          <p class="tl-body"><b>自建算力</b>：在有「风电之都」之称的<b>乌兰察布</b>部署 <b>16 万颗</b>芯片，用于跑这个模型。</p>
+          <p class="tl-note">部署规模的后续数字在转写末尾不完整，未纳入整理。</p>
+        </div>
+        <div class="tl-item pending">
+          <span class="tl-dot"></span>
+          <p class="tl-time" style="color:var(--text-dim)">……</p>
+          <p class="tl-body" style="color:var(--text-dim);font-size:13px">转写在此处中断</p>
+        </div>
+      </div>
+    </figure>
+    <aside class="insight">
+      <span class="tag">可能提示</span>：节奏上是「先跑通软件，再上量算力」——9 月 30 日核心库先完成昇腾适配，随后才官宣大规模集群；结合留言本身，整体指向与国产芯片的深度绑定。
+    </aside>
+  </section>
+</main>
+
+<template id="share-cover"><svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><rect width="512" height="512" fill="#eef3f9"></rect><g fill="#0b6bcb"><rect x="180" y="112" width="26" height="36" rx="7"></rect><rect x="243" y="112" width="26" height="36" rx="7"></rect><rect x="306" y="112" width="26" height="36" rx="7"></rect><rect x="180" y="364" width="26" height="36" rx="7"></rect><rect x="243" y="364" width="26" height="36" rx="7"></rect><rect x="306" y="364" width="26" height="36" rx="7"></rect><rect x="112" y="180" width="36" height="26" rx="7"></rect><rect x="112" y="243" width="36" height="26" rx="7"></rect><rect x="112" y="306" width="36" height="26" rx="7"></rect><rect x="364" y="180" width="36" height="26" rx="7"></rect><rect x="364" y="243" width="36" height="26" rx="7"></rect><rect x="364" y="306" width="36" height="26" rx="7"></rect></g><rect x="148" y="148" width="216" height="216" rx="34" fill="#0b6bcb"></rect><rect x="180" y="180" width="152" height="152" rx="22" fill="#eef3f9"></rect><g stroke="#0b6bcb" stroke-width="10" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M204 216h48l28 28"></path><path d="M308 204v44l-24 24"></path><path d="M204 296h40l22 22"></path><path d="M308 308h-44"></path></g><g fill="#0b6bcb"><circle cx="204" cy="216" r="11"></circle><circle cx="308" cy="204" r="11"></circle><circle cx="204" cy="296" r="11"></circle><circle cx="308" cy="308" r="11"></circle><rect x="240" y="240" width="32" height="32" rx="8"></rect></g></svg></template>
+
+</body></html>

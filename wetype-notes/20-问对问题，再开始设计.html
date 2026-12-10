@@ -1,0 +1,783 @@
+<!DOCTYPE html><html lang="zh-CN" data-recap-state="ok"><head><script>(function () {
+  var RESIZE = 'voice-recorder:resize';
+  var MEASURE = 'voice-recorder:measure';
+  var SCROLL = 'voice-recorder:scroll';
+  var STATE_ATTRIBUTE = 'data-recap-state';
+  var DEFAULT_STATE = 'ok';
+  var MEASURE_FALLBACK_DELAY = 120;
+  var pending = false;
+  var pendingTimer = null;
+  var lastHeight = 0;
+  var lastBackgroundColor;
+  var raf = window.requestAnimationFrame
+    || window.webkitRequestAnimationFrame
+    || function (callback) { return setTimeout(callback, 16); };
+
+  function readState() {
+    try {
+      return document.documentElement.getAttribute(STATE_ATTRIBUTE) || DEFAULT_STATE;
+    } catch (error) {
+      return DEFAULT_STATE;
+    }
+  }
+
+  function isBlankColor(color) {
+    return !color || color === 'transparent' || /^rgba\([^)]*,\s*0\s*\)$/.test(color);
+  }
+
+  function readBackgroundColor() {
+    try {
+      var elements = [document.body, document.documentElement];
+      for (var i = 0; i < elements.length; i += 1) {
+        if (!elements[i]) continue;
+        var color = getComputedStyle(elements[i]).backgroundColor;
+        if (isBlankColor(color)) continue;
+        // 半透明色无法直接作为外层底色，交给现有主题默认色兜底。
+        if (/^rgba\(/.test(color) && !/,\s*1\s*\)$/.test(color)) return '';
+        return color;
+      }
+    } catch (error) {
+      // 取色失败不影响高度同步。
+    }
+    return '';
+  }
+
+  function measure() {
+    pending = false;
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+    var body = document.body;
+    if (!body) return;
+    var style = getComputedStyle(body);
+    var height = Math.ceil(Math.max(body.scrollHeight, body.offsetHeight)
+      + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0));
+    var backgroundColor = readBackgroundColor();
+    if (height <= 0 || (height === lastHeight && backgroundColor === lastBackgroundColor)) return;
+    lastHeight = height;
+    lastBackgroundColor = backgroundColor;
+    window.parent.postMessage({
+      type: RESIZE,
+      height: height,
+      backgroundColor: backgroundColor,
+      state: readState(),
+    }, '*');
+  }
+
+  function reportHeight() {
+    if (pending) return;
+    pending = true;
+    // rAF 在后台标签或被节流时可能长期不触发，用定时器兜底解锁，避免闩锁永久卡住。
+    pendingTimer = setTimeout(measure, MEASURE_FALLBACK_DELAY);
+    raf(measure);
+  }
+
+  window.addEventListener('message', function (event) {
+    if (event.source !== window.parent || !event.data || event.data.type !== MEASURE) return;
+    lastHeight = 0;
+    reportHeight();
+  });
+
+  function scrollToAnchor(hash) {
+    if (window.parent === window || !hash || hash.charAt(0) !== '#') return;
+    // 保留原生导航，直接读取浏览器选中的目标；ID 编码、旧式 name 和 :target 语义均由浏览器处理。
+    var target = document.querySelector(':target');
+    if (!target) {
+      var name = hash.slice(1);
+      try { name = decodeURIComponent(name); } catch (error) { /* 保留非标准编码的 ID。 */ }
+      if (name && name.toLowerCase() !== 'top') return;
+    }
+    if (target && !target.getClientRects().length) return;
+    // :target 或正文 hashchange 处理可能展开内容，先同步高度，避免父页按旧高度截断坐标。
+    measure();
+    // 使用正文文档坐标：原生导航可能先滚动旧尺寸的 iframe，全文扩高后内部滚动会归零。
+    var top = target ? target.getBoundingClientRect().top + (window.pageYOffset || 0) : 0;
+    if (target) top -= parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+    if (!isFinite(top)) return;
+    window.parent.postMessage({ type: SCROLL, top: Math.max(0, top) }, '*');
+  }
+
+  if (document.addEventListener) {
+    document.addEventListener('click', function (event) {
+      if (event.defaultPrevented || event.button !== 0
+        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var link = event.target;
+      while (link && (!link.tagName || link.tagName.toLowerCase() !== 'a')) link = link.parentNode;
+      if (!link || window.parent === window) return;
+      var previousURL = window.location.href;
+      // 捕获阶段只观察。等正文的 document/window 委托及默认动作完成后再检查是否被取消。
+      setTimeout(function () {
+        if (event.defaultPrevented || window.location.href !== previousURL || link.hasAttribute('download')) return;
+        var base = document.querySelector('base[target]');
+        var target = link.getAttribute('target') || (base && base.getAttribute('target'));
+        if (target && target.toLowerCase() !== '_self') return;
+        var href = link.href;
+        if (typeof href !== 'string' || href !== previousURL) return;
+        var separator = href.indexOf('#');
+        // 只补同一 URL 的重复点击；新的 fragment 由原生导航和 hashchange 处理。
+        if (separator >= 0) scrollToAnchor(href.slice(separator));
+      }, 0);
+    }, true);
+  }
+  window.addEventListener('hashchange', function () {
+    var href = window.location.href;
+    setTimeout(function () {
+      if (window.location.href !== href) return;
+      var separator = href.indexOf('#');
+      // location.hash 无法区分没有 fragment 和空 #；前者保留浏览器的历史位置恢复。
+      if (separator >= 0) scrollToAnchor(href.slice(separator));
+    }, 0);
+  });
+
+  function watchImages() {
+    var images = document.images || [];
+    for (var i = 0; i < images.length; i += 1) {
+      if (images[i].complete || !images[i].addEventListener) continue;
+      images[i].addEventListener('load', reportHeight);
+      images[i].addEventListener('error', reportHeight);
+    }
+  }
+
+  function observe() {
+    if (window.ResizeObserver) {
+      var sizeObserver = new ResizeObserver(reportHeight);
+      sizeObserver.observe(document.documentElement);
+      if (document.body) sizeObserver.observe(document.body);
+    }
+    if (window.MutationObserver) {
+      // 子树变化也要观察：未标注宽高的图片和异步样式都会改变正文高度。
+      new MutationObserver(reportHeight).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme'],
+        childList: true,
+        subtree: true,
+      });
+    }
+    if (window.matchMedia) {
+      var theme = window.matchMedia('(prefers-color-scheme: dark)');
+      if (theme.addEventListener) theme.addEventListener('change', reportHeight);
+      else if (theme.addListener) theme.addListener(reportHeight);
+    }
+    watchImages();
+    reportHeight();
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+      document.fonts.ready.then(reportHeight);
+    }
+  }
+
+  if (document.readyState === 'loading' && document.addEventListener) {
+    document.addEventListener('DOMContentLoaded', observe);
+  } else {
+    observe();
+  }
+  window.addEventListener('load', reportHeight);
+  window.addEventListener('resize', reportHeight);
+})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="content-status" content="substantive">
+<title>问对问题，再开始设计</title>
+<meta name="artifact-kind" content="doc">
+<style>
+:root{
+  color-scheme: light dark;
+  --page-bg:#f2f5fa;
+  --surface:#ffffff;
+  --surface-2:#f6f8fc;
+  --text:#1b2436;
+  --muted:#5c6980;
+  --accent:#2f56d6;
+  --accent-soft:#e9eefb;
+  --secondary:#0e7c74;
+  --secondary-soft:#e0f1ee;
+  --border:#dbe2ee;
+  --risk:#b3453c;
+  --risk-soft:#faecea;
+  --bar-neutral:#c3cede;
+  --on-accent:#ffffff;
+  --shadow:0 1px 2px rgba(20,30,60,.05),0 10px 28px rgba(20,30,60,.06);
+  --radius:16px;
+  --font:-apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI","Microsoft YaHei",sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --page-bg:#12151d;
+    --surface:#1a212c;
+    --surface-2:#212a38;
+    --text:#e7eaf2;
+    --muted:#9aa5ba;
+    --accent:#93aaf8;
+    --accent-soft:#242f4e;
+    --secondary:#5cc8c0;
+    --secondary-soft:#17312e;
+    --border:#2b3444;
+    --risk:#e3918a;
+    --risk-soft:#3c2523;
+    --bar-neutral:#46536d;
+    --on-accent:#10131a;
+    --shadow:none;
+  }
+}
+html,body{background-color:var(--page-bg);}
+body{margin:0;font-family:var(--font);color:var(--text);font-size:15px;line-height:1.78;-webkit-font-smoothing:antialiased;}
+.wrap{max-width:860px;margin:0 auto;padding:30px 18px 76px;}
+p{margin:8px 0;}
+ul,ol{margin:8px 0;}
+.muted{color:var(--muted);}
+.small{font-size:13px;}
+strong{font-weight:650;}
+.kicker{font-size:12px;font-weight:700;letter-spacing:.14em;color:var(--accent);text-transform:uppercase;}
+h1{font-size:30px;line-height:1.3;margin:6px 0 10px;letter-spacing:.01em;}
+.lede{color:var(--muted);font-size:14.5px;margin-bottom:4px;}
+.part{margin-top:46px;}
+.part-head{display:flex;align-items:baseline;gap:12px;border-bottom:1px solid var(--border);padding-bottom:10px;}
+.part-no{font-size:12px;font-weight:700;color:var(--accent);letter-spacing:.12em;white-space:nowrap;}
+.part-head h2{margin:0;font-size:19.5px;font-weight:700;}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:20px 20px 18px;margin-top:18px;box-shadow:var(--shadow);}
+.card h3{margin:0 0 10px;font-size:16.5px;font-weight:700;display:flex;align-items:center;gap:9px;}
+.card h3::before{content:"";flex:none;width:4px;height:16px;border-radius:2px;background:var(--accent);}
+.card.hero{border-top:3px solid var(--accent);}
+.fig{background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:14px 14px 12px;margin:14px 0;}
+.fig svg{display:block;width:100%;height:auto;}
+.fig svg text{font-family:var(--font);}
+figcaption{font-size:12.5px;color:var(--muted);margin-top:8px;line-height:1.6;}
+.note{background:var(--secondary-soft);border-left:3px solid var(--secondary);border-radius:0 10px 10px 0;padding:10px 14px;font-size:13.5px;margin:12px 0 2px;line-height:1.7;}
+.warn{background:var(--risk-soft);border-left:3px solid var(--risk);border-radius:0 10px 10px 0;padding:10px 14px;font-size:13.5px;margin:12px 0 2px;line-height:1.7;}
+.duo{display:grid;gap:12px;margin:14px 0;}
+@media(min-width:620px){.duo{grid-template-columns:1fr 1fr;}}
+.panel{border:1px solid var(--border);border-radius:12px;padding:13px 15px;background:var(--surface);}
+.panel p{margin:6px 0 0;font-size:13.5px;}
+.pt{font-size:12.5px;font-weight:700;letter-spacing:.04em;color:var(--muted);}
+.panel.mq{background:var(--accent-soft);border-color:transparent;}
+.panel.pp{background:var(--secondary-soft);border-color:transparent;}
+.panel.ok{background:var(--secondary-soft);border-color:transparent;}
+.panel.no{background:var(--risk-soft);border-color:transparent;}
+.steps{margin:6px 0 0;padding:0;list-style:none;}
+.step{position:relative;display:flex;gap:14px;padding:11px 0;}
+.step::before{content:"";position:absolute;left:15px;top:46px;bottom:-6px;width:2px;background:var(--border);}
+.step:last-child::before{display:none;}
+.step .n{flex:none;width:31px;height:31px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-weight:700;font-size:13.5px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);}
+.step b{display:block;font-size:14.5px;}
+.step span{display:block;font-size:13.5px;color:var(--muted);line-height:1.65;}
+.road{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 4px;}
+.st{border:1px solid var(--border);border-radius:11px;padding:7px 12px;background:var(--surface);min-width:104px;}
+.st b{display:block;font-size:13.5px;}
+.st i{font-style:normal;font-size:11.5px;color:var(--muted);}
+.st.done{background:var(--secondary-soft);border-color:transparent;}
+.st.done b{color:var(--secondary);}
+.st.now{background:var(--accent-soft);border-color:var(--accent);}
+.st.now b{color:var(--accent);}
+.loopline{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;margin:12px 0 2px;}
+.lchip{display:inline-flex;flex-direction:column;justify-content:center;border:1px solid var(--border);background:var(--surface);border-radius:10px;padding:8px 13px;font-size:13px;font-weight:650;line-height:1.4;}
+.lchip span{font-size:11px;color:var(--muted);font-weight:500;}
+.lchip.inner{width:100%;box-sizing:border-box;background:var(--secondary-soft);border-color:transparent;font-weight:600;}
+.arr{align-self:center;color:var(--muted);font-size:15px;}
+.bar-row{display:grid;grid-template-columns:58px 1fr 66px;gap:10px;align-items:center;margin:10px 0;}
+.bl{font-size:13px;color:var(--muted);text-align:right;}
+.bartrack{background:var(--surface);border:1px solid var(--border);border-radius:7px;height:26px;overflow:hidden;}
+.bar{height:100%;border-radius:6px;}
+.bar.slow{background:var(--bar-neutral);width:100%;}
+.bar.fast{background:var(--secondary);width:17%;}
+.bd{font-size:13px;font-weight:650;}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--surface);margin:4px 0 2px;}
+.seg button{border:0;background:transparent;padding:9px 16px;font:inherit;font-size:13.5px;color:var(--muted);cursor:pointer;}
+.seg button.on{background:var(--accent);color:var(--on-accent);font-weight:650;}
+.seg-hint{font-size:12px;color:var(--muted);margin:4px 0 10px;}
+.case{display:none;background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:14px 16px;}
+.case.show{display:block;}
+.case .q{border-left:3px solid var(--border);padding-left:12px;font-size:14px;}
+.case .a{margin-top:9px;font-size:14px;}
+.tag{display:inline-block;font-size:12px;padding:3px 10px;border-radius:999px;margin-top:10px;}
+.tag.n{background:var(--surface);border:1px solid var(--border);color:var(--muted);}
+.tag.g{background:var(--secondary-soft);color:var(--secondary);font-weight:650;}
+.outcome{border:1px dashed var(--secondary);background:var(--secondary-soft);border-radius:10px;padding:10px 14px;font-size:13.5px;margin-top:12px;line-height:1.7;}
+.foot{font-size:12.5px;color:var(--muted);margin-top:10px;line-height:1.65;}
+.mtl{border-left:2px solid var(--border);padding:2px 0 2px 14px;margin:10px 0;}
+.mtl b{display:block;font-size:14px;}
+.mtl span{font-size:13px;color:var(--muted);line-height:1.65;display:block;}
+.rsteps{margin:6px 0 0;padding:0;list-style:none;counter-reset:rs;}
+.rsteps li{position:relative;display:block;padding:11px 0 11px 46px;}
+.rsteps li::before{counter-increment:rs;content:counter(rs);position:absolute;left:0;top:12px;width:30px;height:30px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-weight:700;font-size:13.5px;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);}
+.rsteps li+li{border-top:1px dashed var(--border);}
+.rsteps b{font-size:14.5px;}
+.rsteps span{display:block;font-size:13.5px;color:var(--muted);line-height:1.7;}
+.rsteps .eg{display:block;font-style:normal;background:var(--surface-2);border:1px solid var(--border);border-radius:9px;padding:8px 11px;margin-top:7px;font-size:12.5px;color:var(--muted);}
+.tips{list-style:none;padding:0;margin:8px 0 0;}
+.tips li{position:relative;padding:7px 0 7px 24px;font-size:14px;line-height:1.7;}
+.tips li::before{content:"";position:absolute;left:3px;top:16px;width:8px;height:8px;border-radius:2px;background:var(--secondary);}
+/* SVG shared classes */
+.f-acc{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.5;}
+.f-sec{fill:var(--surface);stroke:var(--secondary);stroke-width:1.5;}
+.f-secbg{fill:var(--secondary-soft);stroke:transparent;}
+.f-sur{fill:var(--surface);stroke:var(--border);stroke-width:1.5;}
+.ln{stroke:var(--border);stroke-width:1.5;}
+.ln-acc{stroke:var(--accent);stroke-width:2;fill:none;}
+.ln-dash{stroke:var(--muted);stroke-width:1.4;stroke-dasharray:5 5;fill:none;opacity:.75;}
+.t-main{fill:var(--text);}
+.t-mut{fill:var(--muted);}
+.t-acc{fill:var(--accent);}
+.t-sec{fill:var(--secondary);}
+.t-onacc{fill:var(--on-accent);}
+.cap-accent{stroke:var(--accent);stroke-width:2.5;}
+.cap-sec{stroke:var(--secondary);stroke-width:2.5;}
+</style>
+<style id="recording-agent-mobile-safety">
+/* Component-name-agnostic mobile safety net.
+   Structural guarantees are expressed against CSS Grid/Flex behaviour and
+   generic attribute hooks rather than a fixed class vocabulary, so generating
+   models may invent component names freely for any recording type. */
+*, *::before, *::after { box-sizing: border-box; }
+html { width: 100%; min-width: 0; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { width: 100%; min-width: 0; margin: 0; overflow-wrap: break-word; }
+main, header, footer, nav, section, article, aside, figure, div, ul, ol, li, dl, dd, details { min-width: 0; }
+img, picture, video, canvas, svg { display: block; max-width: 100%; height: auto; }
+pre, code, kbd, samp { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, blockquote, figcaption { overflow-wrap: anywhere; }
+input, textarea, select, button { max-width: 100%; font: inherit; }
+/* Any table gets a scroll container by intent or by generic hook. */
+.table-scroll, .table-wrap, .matrix-wrap, [data-table-scroll], [data-scroll-x] {
+  max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+.table-scroll > table, .table-wrap > table, .matrix-wrap > table,
+[data-table-scroll] > table, [data-scroll-x] > table { margin: 0; }
+/* Numbered step rows: keep body copy out of the counter track. */
+.step-item, [data-step-item] { grid-template-columns: 32px minmax(0, 1fr) !important; }
+.step-item::before, [data-step-item]::before { grid-column: 1 !important; grid-row: 1 !important; }
+.step-item > :empty, [data-step-item] > :empty { display: none !important; }
+.step-item > *, [data-step-item] > * { grid-column: 2 !important; min-width: 0 !important; }
+.data-value, .metric-value, [data-value] { max-width: 100%; font-variant-numeric: tabular-nums; }
+/* A single surviving child of ANY grid spans the full row. Applied to every
+   element that declares a grid, so unknown component names are covered too. */
+[class*="grid"] > :only-child,
+[class*="board"] > :only-child,
+[class*="cluster"] > :only-child,
+[class*="row"] > :only-child,
+[class*="split"] > :only-child,
+[class*="cols"] > :only-child,
+[class*="columns"] > :only-child,
+[class*="layout"] > :only-child,
+[class*="panel"] > :only-child,
+[data-grid] > :only-child,
+[data-cols] > :only-child {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+}
+@media (max-width: 600px) {
+  body { font-size: 14.5px !important; line-height: 1.62 !important; }
+  :where(body > main, body > .report-shell, body > .report, body > .container, body > [data-shell]) {
+    width: calc(100% - 40px) !important;
+    max-width: 100% !important;
+    margin-inline: auto !important;
+  }
+  h1 { font-size: 29px !important; line-height: 1.22 !important; letter-spacing: 0 !important; }
+  h2 { font-size: 22px !important; line-height: 1.3 !important; letter-spacing: 0 !important; }
+  h3 { font-size: 16px !important; line-height: 1.42 !important; letter-spacing: 0 !important; }
+  /* Generic collapse: every multi-column grid becomes single column unless it
+     explicitly opts into staying paired (data-keep-columns) or is a table. */
+  [class*="grid"]:not([data-keep-columns]),
+  [class*="board"]:not([data-keep-columns]),
+  [class*="split"]:not([data-keep-columns]),
+  [class*="cols"]:not([data-keep-columns]),
+  [class*="columns"]:not([data-keep-columns]),
+  [class*="layout"]:not([data-keep-columns]),
+  [data-grid]:not([data-keep-columns]) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  /* Compact numeric clusters may stay two-up, but a trailing odd card must
+     span both columns so no empty half-row is left on narrow screens. */
+  [data-keep-columns] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  [data-keep-columns] > :last-child:nth-child(odd) { grid-column: 1 / -1 !important; }
+  [data-span-all], [data-value-kind="formula"], [data-value-kind="range"] { grid-column: 1 / -1 !important; }
+  /* Horizontal flows become vertical. */
+  [class*="flow"], [class*="chain"], [class*="timeline"] { flex-direction: column !important; }
+  [class*="arrow"] { transform: rotate(90deg); min-height: 16px !important; }
+  table { font-size: 12.5px; }
+  th, td { padding: 9px 8px !important; }
+  nav { max-width: 100%; }
+  nav[data-scrollable] { overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+  button, summary, [role="button"] { min-width: 44px; min-height: 44px; }
+  nav a { display: inline-flex; min-width: 44px; min-height: 44px; padding: 6px 10px !important; align-items: center; justify-content: center; font-size: 12.5px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+</style>
+<style id="recording-agent-first-viewport-safety">
+body > :first-child { margin-top: 0 !important; }
+:where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+  [class*="hero"], [class*="cover"], [data-hero]
+):first-child {
+  min-height: auto !important;
+  max-height: none !important;
+  margin-top: 0 !important;
+  padding-top: min(40px, 8vw) !important;
+}
+@media (max-width: 600px) {
+  :where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+    [class*="hero"], [class*="cover"], [data-hero]
+  ):first-child { padding-top: 20px !important; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="kicker">课程纪要 · 项目启动 × 科研方法</div>
+  <h1>问对问题，再开始设计</h1>
+  <p class="lede">本节课完成项目启动交底，收束绪论的"人机分水岭"，并进入科研方法：先问对问题，再动手设计。</p>
+</header>
+
+<section class="part">
+  <div class="part-head"><span class="part-no">PART 01</span><h2>本周做什么：角色、渠道与启动</h2></div>
+
+  <div class="card">
+    <h3>订购方、PO 与组间互通</h3>
+    <p>讲者以<strong>产品订购方</strong>身份参与项目：不接触产品第一线成员，只对接签合同的<strong>项目带头人（Product Owner）</strong>。情境虽是模拟，要尽量贴近现实——呼应 BTH "it's real life" 的提法。</p>
+    <figure class="fig" data-visual-id="collab-network" data-visual-title="协作架构：订购方—PO—各组" data-visual-type="关系示意图" data-visual-relation="订购方只对接签合同的项目带头人（PO）；组与组 peer-to-peer 互通，构成沟通协调平台" data-visual-source="我作为订购方不可能跟产品第一线的人接触……胡老师是这个组的product owner……组与组之间可以展开协调">
+      <svg viewBox="0 0 680 258" role="img" aria-label="订购方经 PO 对接各组，组间互通">
+        <circle cx="96" cy="104" r="48" class="f-acc"></circle>
+        <text x="96" y="100" text-anchor="middle" font-size="14" font-weight="700" class="t-acc">订购方</text>
+        <text x="96" y="119" text-anchor="middle" font-size="11" class="t-acc">（讲者）</text>
+        <line x1="144" y1="104" x2="260" y2="104" class="ln-acc"></line>
+        <text x="202" y="90" text-anchor="middle" font-size="11" class="t-mut">签合同 · 唯一对接</text>
+        <rect x="260" y="72" width="152" height="64" rx="14" class="f-acc"></rect>
+        <text x="336" y="100" text-anchor="middle" font-size="14" font-weight="700" class="t-acc">项目带头人</text>
+        <text x="336" y="120" text-anchor="middle" font-size="11" class="t-mut">Product Owner</text>
+        <line x1="412" y1="104" x2="543" y2="44" class="ln"></line>
+        <line x1="412" y1="104" x2="540" y2="124" class="ln"></line>
+        <line x1="412" y1="104" x2="543" y2="204" class="ln"></line>
+        <circle cx="572" cy="40" r="32" class="f-sec"></circle><text x="572" y="45" text-anchor="middle" font-size="13" class="t-main">组 A</text>
+        <circle cx="572" cy="124" r="32" class="f-sec"></circle><text x="572" y="129" text-anchor="middle" font-size="13" class="t-main">组 B</text>
+        <circle cx="572" cy="208" r="32" class="f-sec"></circle><text x="572" y="213" text-anchor="middle" font-size="13" class="t-main">组 C</text>
+        <path d="M602,24 C650,55 650,93 602,124" class="ln-dash"></path>
+        <path d="M602,124 C650,155 650,193 602,208" class="ln-dash"></path>
+        <text x="572" y="248" text-anchor="middle" font-size="11.5" class="t-sec" font-weight="600">peer-to-peer 互通</text>
+        <path d="M96,156 C170,232 420,236 536,196" class="ln-dash"></path>
+        <line x1="294" y1="213" x2="306" y2="225" class="ln-dash"></line>
+        <line x1="306" y1="213" x2="294" y2="225" class="ln-dash"></line>
+        <text x="300" y="248" text-anchor="middle" font-size="11" class="t-mut">一线成员 · 不直接对接订购方</text>
+      </svg>
+      <figcaption>订购方 ← 签合同 → PO → 各组；组与组之间双向互补：你清楚的别组可能不清楚，反之亦然。</figcaption>
+    </figure>
+    <ul class="tips">
+      <li><strong>胡老师是各组 PO</strong>，而且一直是；讲者与他同为 PO。讲者在杭州期间可直接向他提问，离杭后由胡老师对接——只是上课期间，胡老师与大家联系更方便。</li>
+      <li>这个组群是<strong>沟通与协调平台</strong>：共同问题可以互相协调解决。</li>
+      <li>平台只用于沟通协调，<strong>不发广告</strong>类内容。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>启动四步与答疑时间</h3>
+    <p>项目的铺垫到此<strong>完成第一个步骤</strong>，接下来按四步走：</p>
+    <figure class="fig" data-visual-id="kickoff-flow" data-visual-title="项目启动：组队→研读任务→首次组会" data-visual-type="流程时间线" data-visual-relation="组队约5人，PO带队研读任务描述，首次组会记为第1篇项目日志即正式启动，周三至最迟周四答疑" data-visual-source="组队5个人就好了……把task description文件搞懂你要做什么……第一个meeting记录下来作为第一个project diary……星期三或最迟星期四有答疑机会">
+      <ol class="steps">
+        <li class="step"><span class="n">1</span><div><b>组队 · 每队约 5 人</b><span>组队后即进入项目准备。</span></div></li>
+        <li class="step"><span class="n">2</span><div><b>研读任务描述文件</b><span>PO / 组长带队，把 task description 搞懂：你要做什么。</span></div></li>
+        <li class="step"><span class="n">3</span><div><b>首次组会 → 项目启动</b><span>把会议记录下来，作为第 1 篇项目日志（project diary），项目就算正式启动。</span></div></li>
+        <li class="step"><span class="n">4</span><div><b>答疑</b><span>周三至最迟周四；组内分工等问题届时提出。具体时间视讲课进度——AI 方法部分收尾之后。</span></div></li>
+      </ol>
+    </figure>
+    <div class="note">答疑时讲者会集中回答大家的问题；课后大项目仍需继续推进。</div>
+  </div>
+</section>
+
+<section class="part">
+  <div class="part-head"><span class="part-no">PART 02</span><h2>从课程主线到人机分水岭</h2></div>
+
+  <div class="card">
+    <h3>课程路线：进行到哪了</h3>
+    <figure class="fig" data-visual-id="course-roadmap" data-visual-title="课程主线：绪论→AI方法→科研方法→任务分解" data-visual-type="流程路线图" data-visual-relation="绪论已完成，AI方法收尾后进入科研方法（设计方法是其下属），再到认知论、可用性与任务分解" data-visual-source="AI方法争取完成之后下一章讲科研方法，不是设计方法，设计方法是科研方法的下属……第5章有usability……最后一章是任务分解">
+      <div class="road">
+        <div class="st done"><b>✓ 绪论</b><i>interaction 概念讲完</i></div>
+        <div class="st now"><b>● AI 方法</b><i>收尾中</i></div>
+        <div class="st now"><b>→ 科研方法</b><i>本次开讲</i></div>
+        <div class="st"><b>系统评估</b><i>简要介绍</i></div>
+        <div class="st"><b>认知论 × 设计准则</b><i>大脑原理 → 设计原理</i></div>
+        <div class="st"><b>可用性 usability</b><i>区别于 usefulness</i></div>
+        <div class="st"><b>任务分解</b><i>子任务 → 界面与功能</i></div>
+      </div>
+      <figcaption>项目要当成 research 来做：先科研确定"做什么、为什么做"，再进入设计。</figcaption>
+    </figure>
+    <div class="note">科研方法在 <strong>WHY 层</strong>——提出正确的问题、做正确的事；设计方法在 action 层，是科研方法的下属。认知论一章会把大脑原理与设计准则对照讲：feedback principle 是 interaction 的一环 loop，把它 breakdown 断了，用户就 "I really don't know"。</div>
+  </div>
+
+  <div class="card">
+    <h3>绪论收束：外在三路与内在认知</h3>
+    <figure class="fig" data-visual-id="interaction-loop-recap" data-visual-title="interaction：外在三路串成 loop" data-visual-type="流程示意" data-visual-relation="外在物理层由怎么做、反馈、怎么知道三路串成loop；内在由诺曼解释模型刻画大脑怎么想" data-visual-source="feedback路就是这个how do you do，How do you know about，这是外在的；诺曼的解释模型解释了大脑内部到底怎么想">
+      <div class="loopline">
+        <span class="lchip">怎么做<span>How do you do</span></span>
+        <span class="arr">→</span>
+        <span class="lchip">反馈<span>Feedback</span></span>
+        <span class="arr">→</span>
+        <span class="lchip">怎么知道<span>How do you know</span></span>
+        <span class="arr">⟲</span>
+      </div>
+      <div class="loopline"><span class="lchip inner">内在 · 诺曼解释模型（认知层）：大脑里怎么想、为什么这么做</span></div>
+      <figcaption>外在三路是看得到、感觉得到的物理层；诺曼模型回答内部认知。</figcaption>
+    </figure>
+    <p>PACT 四字母中，本节聚焦 <strong>A（Activity）</strong>：Activity Theory 自成体系，可自行检索。组织活动前，还要用后面介绍的"组成模型"检查要素是否齐备。认知方面后续还将讨论：记忆、学习与知识的分类、如何做决策。</p>
+  </div>
+
+  <div class="card hero">
+    <h3>活动三层次：机器停在 WHY 之外</h3>
+    <figure class="fig" data-visual-id="activity-levels" data-visual-title="活动三层次：机器可达 operation 与 action" data-visual-type="层次对比图" data-visual-relation="人做事经operation→action→activity三层；机器可达前两层，activity需要motive（WHY），是人机分水岭" data-visual-source="人做事情要从operation到action然后才能形成activity……机器人只做两个层次……motive是一个动机……这就是我们与机器人的一个分水岭">
+      <svg viewBox="0 0 680 400" role="img" aria-label="三层活动结构，机器只达下两层">
+        <rect x="24" y="36" width="430" height="86" rx="14" class="f-acc"></rect>
+        <text x="44" y="70" font-size="16" font-weight="700" class="t-main">Activity · 活动</text>
+        <text x="44" y="96" font-size="12" class="t-mut">集体行为 · 需要 motive（WHY）</text>
+        <rect x="352" y="64" width="86" height="30" rx="15" fill="var(--accent)"></rect>
+        <text x="395" y="84" text-anchor="middle" font-size="12.5" font-weight="600" class="t-onacc">仅人类</text>
+        <line x1="24" y1="150" x2="656" y2="150" class="ln-dash"></line>
+        <text x="656" y="142" text-anchor="end" font-size="11.5" class="t-mut">人机分水岭</text>
+        <rect x="24" y="172" width="430" height="86" rx="14" class="f-secbg" stroke="var(--secondary)"></rect>
+        <text x="44" y="206" font-size="16" font-weight="700" class="t-main">Action · 行动</text>
+        <text x="44" y="232" font-size="12" class="t-mut">有 goal：可定义的终点状态</text>
+        <rect x="352" y="200" width="86" height="30" rx="15" fill="var(--secondary)"></rect>
+        <text x="395" y="220" text-anchor="middle" font-size="12.5" font-weight="600" fill="#ffffff">机器可做</text>
+        <rect x="24" y="308" width="430" height="86" rx="14" class="f-secbg" stroke="var(--secondary)"></rect>
+        <text x="44" y="342" font-size="16" font-weight="700" class="t-main">Operation · 操作</text>
+        <text x="44" y="368" font-size="12" class="t-mut">自动化、常规化：开车看灯不用想</text>
+        <rect x="338" y="336" width="100" height="30" rx="15" fill="var(--secondary)"></rect>
+        <text x="388" y="356" text-anchor="middle" font-size="12.5" font-weight="600" fill="#ffffff">机器最拿手</text>
+        <line x1="486" y1="36" x2="486" y2="394" class="cap-accent"></line>
+        <line x1="480" y1="36" x2="492" y2="36" class="cap-accent"></line>
+        <line x1="480" y1="394" x2="492" y2="394" class="cap-accent"></line>
+        <text x="498" y="46" font-size="12" font-weight="600" class="t-acc">人：三层都能做</text>
+        <line x1="520" y1="172" x2="520" y2="394" class="cap-sec"></line>
+        <line x1="514" y1="172" x2="526" y2="172" class="cap-sec"></line>
+        <line x1="514" y1="394" x2="526" y2="394" class="cap-sec"></line>
+        <text x="532" y="182" font-size="12" font-weight="600" class="t-sec">机器：止步于此</text>
+      </svg>
+      <figcaption>operation 是自动化常规操作；action 有 goal（程序里以 end / finish 收尾）；activity 需要 motive（WHY）。</figcaption>
+    </figure>
+    <div class="duo" data-grid="">
+      <div class="panel"><div class="pt">自动驾驶为何"不难"</div><p>技术上只是把条件变量收集完整——云与模拟训练都已具备。讲者判断：其事故率用不了多久会远低于人工（酒驾、情绪驾驶、违规驾驶）。真正的障碍在<strong>法律</strong>：出了事，责任谁来"背锅"。</p></div>
+      <div class="panel"><div class="pt">goal 是一个点或状态</div><p>能用具体现状定下来的就是 goal：机器人抓杯子，抓到即达成——<strong>机器可做</strong>。但 activity 是集体行为，还要回答 WHY：机器人不会坐在台下听课。</p></div>
+    </div>
+    <p>只为目标（考过试）而学、从不问为什么，就没有 motivation——动机包含情感、价值标准、美学，是<strong>内在驱动力</strong>。凡能定义 goal 的活（流水线、外卖）都可交给机器人；人要往上一层走。别拿短处去拼对方的长处——分清边界，才知道人做什么、机器做什么。</p>
+  </div>
+
+  <div class="card">
+    <h3>usability ≠ usefulness</h3>
+    <figure class="fig" data-visual-id="usability-booking" data-visual-title="可用性对比：订票 60 分钟对 10 分钟" data-visual-type="条形对比图" data-visual-relation="两系统功能相同（usefulness相同），订票耗时60分钟对10分钟，usability决定用户体验" data-visual-source="也同样的功能，但是它10分钟就订完票了……一个小时订完票，那user的experience是肯定不一样的">
+      <div class="bar-row" data-grid=""><span class="bl">系统 A</span><div class="bartrack"><div class="bar slow"></div></div><span class="bd">60 分钟</span></div>
+      <div class="bar-row" data-grid=""><span class="bl">系统 B</span><div class="bartrack"><div class="bar fast"></div></div><span class="bd">10 分钟</span></div>
+      <figcaption>同样的功能（usefulness 相同）——差距全在 usability。</figcaption>
+    </figure>
+    <p>功能都在 ≠ 好用。课程重点不是功能性设计，而是<strong>可用性设计</strong>：同样订一张票，10 分钟与 1 小时，用户体验完全是两回事。</p>
+  </div>
+</section>
+
+<section class="part">
+  <div class="part-head"><span class="part-no">PART 03</span><h2>科研第一步：提出正确的问题</h2></div>
+  <p class="small muted" style="margin-top:10px;">科研与生产的区别：科研是创新的源泉；照原样造一个已存在的东西，只是生产，不是科研。</p>
+
+  <div class="card">
+    <h3>回答端是机器，提问端是人</h3>
+    <figure class="fig" data-visual-id="ai-question-division" data-visual-title="人机分工：提问端是人，回答端是机器" data-visual-type="对比图" data-visual-relation="回答端机器极强（云端汇总上百篇文献），提问端全是人：同一件事不同问法得到不同答案" data-visual-source="现在回答这个问题的这一部分非常先进，但是提问问题这一部分没有……你更smart在哪呢，在于你提出正确的问题">
+      <div class="duo" data-grid="">
+        <div class="panel mq"><div class="pt">回答端 · 机器极强</div><p>云端大数据汇总上百篇文献、组合关键词——找现成答案，机器比人快得多。</p></div>
+        <div class="panel pp"><div class="pt">提问端 · 全是人</div><p>同一件事，不同问法会得到不同答案；提问这一端，目前还完全属于人。</p></div>
+      </div>
+    </figure>
+    <p>把题目喂给 ChatGPT，它给出的答案"比多少课堂学习都高效"——因为答案建立在群体智慧之上。所以将来高人一筹的地方，在于<strong>提出正确的问题</strong>，而不是只会找答案。</p>
+  </div>
+
+  <div class="card">
+    <h3>一个探望决定：问法不同，答案相反</h3>
+    <p>讲者的弟弟癌症晚期在上海住院，他想去看望，连发 3 次信息均无回复。同一件事，两种问法：</p>
+    <figure class="fig" data-visual-id="visit-decision-case" data-visual-title="探望决策：问法不同，答案相反" data-visual-type="交互对比图" data-visual-relation="问法①信息不全→建议去；问法②补充三次未回复等条件→强烈不建议；实际寄礼品线上慰问获得即时回应" data-visual-source="我给发了3次信息他都没有回……豆包就给了我一个完全相反的一个答复，因为我给他条件完善了">
+      <div class="seg" role="group" aria-label="切换问法">
+        <button type="button" class="on" data-i="0">问法① 只说想探望</button>
+        <button type="button" data-i="1">问法② 补全条件</button>
+      </div>
+      <div class="seg-hint">点击切换两种问法</div>
+      <div class="case show">
+        <div class="q">「弟弟病重在上海，我路过想去看望他，不知道该怎么去看望。」</div>
+        <div class="a">豆包：应该去看望——并给出探望安排建议。</div>
+        <span class="tag n">信息不全 → 不完整的答案</span>
+      </div>
+      <div class="case">
+        <div class="q">「我很想看他，但已发 3 次信息都没有回，也无法确定时间。」</div>
+        <div class="a">豆包：强烈不建议去——站在照护者角度想：不回复其实已是答复；可寄点礼品、线上简短慰问。</div>
+        <span class="tag g">条件补全 → 结论相反</span>
+      </div>
+      <div class="outcome"><strong>实际做法：</strong>寄 2 斤海参，在家庭群里写慰问信（"知道你们很累，这次就不过去了"）——弟媳约 5 分钟即回复致谢。</div>
+    </figure>
+    <div class="note">不急于找答案——先反复检查：问题问对了吗？条件给全了吗？条件不全，"正确"的答案可能建立在错误的前提上。</div>
+  </div>
+
+  <div class="card">
+    <h3>谁来提出问题：两种培养模式</h3>
+    <figure class="fig" data-visual-id="masters-question-origin" data-visual-title="研究生模式：导师命题与学生带问题" data-visual-type="对照矩阵" data-visual-relation="导师命题使人只被告诉做什么、不问为什么；另一模式中学生按兴趣选课、带着自己的question主动找导师" data-visual-source="ask the right question发自于学生的方向，而不是give you a question；导师命题……造成了你只知道被告诉去做某件事">
+      <div class="duo" data-grid="">
+        <div class="panel"><div class="pt">被命题</div><p>导师指定"要设计一个什么东西"→ 学生习惯被告诉做事，不问"为什么做、对我有什么意义"。</p></div>
+        <div class="panel pp"><div class="pt">带问题</div><p>第一年按兴趣与能力选课（养老、宠物、AI……方向决定选修），论文阶段<strong>学生带着自己的 question 找方向匹配的导师</strong>——问题从学生发出，而不是 "give you a question"。</p></div>
+      </div>
+    </figure>
+    <p class="foot">讲者转述：一名博士生回原校后，因未做导师指定的任务被压住学位，讲者曾当面交涉——被命题模式的现实代价。讲者并引述观点：教育框架与方法可能受到 AI 冲击，学生的主动性是关键。</p>
+  </div>
+
+  <div class="card">
+    <h3>科学的两个基础</h3>
+    <figure class="fig" data-visual-id="science-foundations" data-visual-title="科学的两个基础：实证主义与理性" data-visual-type="双支柱示意图" data-visual-relation="科学建立在实证主义（经实践检验、有证据）与理性（因果可寻、他人可复现同样结果）之上" data-visual-source="科学首先它是建立在两个基础之上，一个是实证主义……做事情要有一个rational，要有因果关系，能够验证这个关系是存在的">
+      <div class="duo" data-grid="">
+        <div class="panel"><div class="pt">支柱一 · 实证主义</div><p>结论必须经实践检验，要有证据：实验、观察、访谈。访谈也是在验证——"这东西有人要、有价值"。无法验证、只凭共识"觉得对"的，常被叫作伪科学。</p></div>
+        <div class="panel"><div class="pt">支柱二 · 理性</div><p>凡事有因（reason &amp; cause）。找到关系并验证：A+B→C，任何人按同样条件复现出同样结果，才称真理与事实。"我认为"不是科学。</p></div>
+      </div>
+    </figure>
+    <figure class="fig" data-visual-id="hypothesis-compass" data-visual-title="假设是指南针：定向后收集证据" data-visual-type="比喻示意图" data-visual-relation="hypothesis像指南针：定方向、挑选要看的事实；据此收集证据，验证后才能进入下一步" data-visual-source="这个Hypothesis假设就像你进了原始森林有一个指南针一样……指导你去验证你的这个事实，但是你不能在没有验证之前，它是它不是事实">
+      <svg viewBox="0 0 340 132" role="img" aria-label="假设如指南针，指向要收集的事实">
+        <circle cx="62" cy="62" r="40" class="f-acc"></circle>
+        <polygon points="62,30 70,62 54,62" fill="var(--accent)"></polygon>
+        <polygon points="62,94 70,62 54,62" fill="var(--secondary)"></polygon>
+        <circle cx="62" cy="62" r="4.5" fill="var(--text)"></circle>
+        <text x="62" y="122" text-anchor="middle" font-size="11.5" class="t-acc" font-weight="600">假设 Hypothesis</text>
+        <text x="156" y="42" text-anchor="middle" font-size="11" class="t-mut">定向：看什么、往哪看</text>
+        <line x1="112" y1="62" x2="192" y2="62" class="ln-dash"></line>
+        <polygon points="192,55 192,69 206,62" fill="var(--muted)"></polygon>
+        <rect x="222" y="30" width="104" height="20" rx="6" class="f-sec"></rect>
+        <text x="274" y="44" text-anchor="middle" font-size="10.5" class="t-sec">要收集的事实</text>
+        <rect x="222" y="56" width="104" height="20" rx="6" class="f-sec"></rect>
+        <text x="274" y="70" text-anchor="middle" font-size="10.5" class="t-sec">证据 · 访谈</text>
+        <rect x="222" y="82" width="104" height="20" rx="6" class="f-sec"></rect>
+        <text x="274" y="96" text-anchor="middle" font-size="10.5" class="t-sec">观察 · 实验</text>
+      </svg>
+      <figcaption>验证之前，假设不是事实——它只负责定向。</figcaption>
+    </figure>
+    <p><strong>假设像原始森林里的指南针</strong>：定方向，决定去看什么、往哪看；据此收集证据——为养老机器人去老人院访谈、观察老人的生活，就是在验证"这东西对人真有帮助"。"实践是检验真理的唯一标准"，正是科学的第一步。</p>
+  </div>
+
+  <div class="card">
+    <h3>主体中立：写作规范与价值争议</h3>
+    <figure class="fig" data-visual-id="sci-writing-style" data-visual-title="科技文献语态：被动语态，主体中立" data-visual-type="对照图" data-visual-relation="科技写作大量用被动语态、事实放前面，不论谁发现；避免 I think / I believe 等主观表述" data-visual-source="在科技文献当中大量的采用是被动语态……很少在科技文章里头说I believe我相信，I think it may be这种词">
+      <div class="duo" data-grid="">
+        <div class="panel ok"><div class="pt">科技文献这样写</div><p>多用被动语态、事实前置："A is found in …"。不论谁发现，事实就是事实。</p></div>
+        <div class="panel no"><div class="pt">避免出现</div><p>I think / I believe / We believe / "你、你们"——先给人主观臆断的观感。</p></div>
+      </div>
+      <figcaption>写 master 报告同理：不带入个人情感与价值判断（subject-free &amp; value-free）。</figcaption>
+    </figure>
+    <p><strong>价值中立并非绝对。</strong>爱因斯坦早期坚信事实与价值无关；原子弹投入使用后，他痛苦地转向：价值无法从科学中剥离。造刀子只求更快，科学上没错，价值上须深思——为电商欺诈做的软件再科学、再好用，也逃不开这层约束。做出东西要问：会不会伤害他人？</p>
+  </div>
+
+  <div class="card">
+    <h3>洞察 · 科学管理的回声</h3>
+    <figure class="fig" data-visual-id="taylor-management" data-visual-title="科学管理：从流水线到外卖平台" data-visual-type="时间线" data-visual-relation="科学管理从流水线定额到外卖平台回执，形式更高级但逻辑相似；欧洲福利国家提倡在科学基础上的人性化管理" data-visual-source="卓别林摩登时代……就是讽刺那个时候的科学管理造成的对人的那种摧残……现在的外卖小哥他们就是科学管理的一个牺牲品">
+      <div class="mtl"><b>流水线时代</b><span>定额、把动作分解到步骤；福特流水线是代表，卓别林《摩登时代》讽刺它把人当机器。</span></div>
+      <div class="mtl"><b>今天的外卖平台</b><span>定额、逐步反馈、回执——讲者目睹一位骑手因收不到回执蹲地哭：交不了差，可能白跑半月、降星减收。</span></div>
+      <div class="mtl"><b>正在发生</b><span>机器人挤压的是脑力劳动；电工、修理工、护理员等体力工作重新吃香。</span></div>
+      <figcaption>形式在变，逻辑相似——上一轮榨取体力，这一轮指向脑力。</figcaption>
+    </figure>
+    <div class="note">历史常以新形式重演。欧洲福利国家提倡"人性化管理"：在科学之上加人性因素——先回答"人到底为什么要工作"。</div>
+  </div>
+</section>
+
+<section class="part">
+  <div class="part-head"><span class="part-no">PART 04</span><h2>科研设计五步与选题实践</h2></div>
+
+  <div class="card">
+    <h3>科研设计五步</h3>
+    <p>科研的第一步不是设计产品，而是<strong>科研设计</strong>——把问题建立起来（conceptualization &amp; definition）。</p>
+    <figure class="fig" data-visual-id="research-design-steps" data-visual-title="科研设计五步：定义→边界→采集→建模→报告" data-visual-type="流程示意图" data-visual-relation="科研第一步是科研设计：概念化定义问题，画边界选对象，采集数据，分析建模，写出报告后转入产品设计" data-visual-source="科研的第一步是……ask the right question, establishing the problem conceptualization and definition……总是要画一个界限">
+      <ol class="rsteps">
+        <li><b>概念化与定义</b><span>要解决的问题是什么？用哪些词汇与概念沟通？给组起名字，也是概念化。</span></li>
+        <li><b>画边界、选对象</b><span>从一个点出发扩散，扩到一定程度必须画 boundary。<em class="eg">例：家政机器人——在养老院、家中算服务；老人休假、住院手术算不算？总要画一条线：强关联优先纳入；可拆的交给别的系统，本系统的输出数据供其使用。</em></span></li>
+        <li><b>收集数据</b><span>实验、访谈、观察、视频、笔记——按定义好的单元采。</span></li>
+        <li><b>分析与建模</b><span>梳理数据间的逻辑关系与相互影响，得出 A+B→C 式的结论。</span></li>
+        <li><b>撰写报告</b><span>讲清"为什么要设计这个应用"——此后才进入产品设计方法。</span></li>
+      </ol>
+    </figure>
+    <div class="warn">别一上来把圈子框得太大——任何点都能与其他点相连，面面俱到不现实。</div>
+  </div>
+
+  <div class="card">
+    <h3>两种思考路径：星形与顺序</h3>
+    <figure class="fig" data-visual-id="star-thinking" data-visual-title="星形思考：问题居中，向五个方向展开" data-visual-type="星形关系图" data-visual-relation="日常小问题以question为中心，向目的、方式、知识、信息、范围五向展开；大问题仍需按五步顺序走" data-visual-source="脑袋里头是有一种星状的一种结构……比如说今天晚上要去哪吃饭啊……这也是个科研">
+      <svg viewBox="0 0 680 350" role="img" aria-label="以问题为中心的星形思考">
+        <line x1="340" y1="175" x2="340" y2="49" class="ln"></line>
+        <line x1="340" y1="175" x2="114" y2="117" class="ln"></line>
+        <line x1="340" y1="175" x2="566" y2="117" class="ln"></line>
+        <line x1="340" y1="175" x2="149" y2="295" class="ln"></line>
+        <line x1="340" y1="175" x2="536" y2="295" class="ln"></line>
+        <circle cx="340" cy="175" r="56" class="f-acc"></circle>
+        <text x="340" y="172" text-anchor="middle" font-size="14" font-weight="700" class="t-onacc">今晚去哪吃？</text>
+        <text x="340" y="192" text-anchor="middle" font-size="10.5" class="t-onacc">question</text>
+        <rect x="258" y="24" width="164" height="50" rx="11" class="f-sec"></rect>
+        <text x="340" y="45" text-anchor="middle" font-size="13" font-weight="700" class="t-main">目的 Purpose</text>
+        <text x="340" y="64" text-anchor="middle" font-size="10.5" class="t-mut">吃饱 · 口味 · 社交</text>
+        <rect x="24" y="92" width="180" height="50" rx="11" class="f-sec"></rect>
+        <text x="114" y="113" text-anchor="middle" font-size="13" font-weight="700" class="t-main">方式 Method</text>
+        <text x="114" y="132" text-anchor="middle" font-size="10.5" class="t-mut">到店 · 外卖 · 野炊</text>
+        <rect x="476" y="92" width="180" height="50" rx="11" class="f-sec"></rect>
+        <text x="566" y="113" text-anchor="middle" font-size="13" font-weight="700" class="t-main">知识</text>
+        <text x="566" y="132" text-anchor="middle" font-size="10.5" class="t-mut">菜系偏好：杭帮 · 川 · 鲁</text>
+        <rect x="54" y="268" width="190" height="54" rx="11" class="f-sec"></rect>
+        <text x="149" y="290" text-anchor="middle" font-size="13" font-weight="700" class="t-main">信息收集</text>
+        <text x="149" y="310" text-anchor="middle" font-size="10.5" class="t-mut">附近餐馆 · 距离 · 价格</text>
+        <rect x="436" y="268" width="200" height="54" rx="11" class="f-sec"></rect>
+        <text x="536" y="290" text-anchor="middle" font-size="13" font-weight="700" class="t-main">范围 Scope</text>
+        <text x="536" y="310" text-anchor="middle" font-size="10.5" class="t-mut">一两公里内</text>
+      </svg>
+      <figcaption>日常小问题星形走一圈即可；大决策仍按五步顺序走。</figcaption>
+    </figure>
+    <p>日常小问题，步骤都在脑子里，只是不必系统化。<strong>大决策</strong>——跨半学期的项目、买房、出国——要按五步顺序走、尽量不跳：信息给不全，就像问豆包漏了"三次未回复"，会得到错误决策。</p>
+  </div>
+
+  <div class="card">
+    <h3>演绎与归纳：学生走半环</h3>
+    <figure class="fig" data-visual-id="deductive-loop" data-visual-title="理论↔实践闭环：学生走演绎半环" data-visual-type="闭环示意图" data-visual-relation="完整科研是理论与实践的闭环；学生走演绎半环（理论→实践验证），归纳半环需长期数据积累，是博士要求" data-visual-source="你们大部分做的是把学的东西做一个验证……是理论到实践……归纳法……需要时间、经验和充分的数据积累">
+      <svg viewBox="0 0 680 340" role="img" aria-label="理论与实践的闭环，学生走演绎半环">
+        <circle cx="340" cy="170" r="110" fill="none" stroke="var(--border)" stroke-width="1.5" stroke-dasharray="4 6"></circle>
+        <path d="M340,60 A110,110 0 0 1 340,280" fill="none" stroke="var(--accent)" stroke-width="3"></path>
+        <polygon points="340,272 340,288 324,280" fill="var(--accent)"></polygon>
+        <path d="M340,280 A110,110 0 0 1 340,60" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="6 6"></path>
+        <polygon points="340,52 340,68 356,60" fill="var(--muted)"></polygon>
+        <text x="340" y="163" text-anchor="middle" font-size="14" font-weight="700" class="t-main">理论与实践</text>
+        <text x="340" y="185" text-anchor="middle" font-size="14" font-weight="700" class="t-main">的闭环</text>
+        <text x="468" y="130" font-size="14" font-weight="700" class="t-acc">演绎 · 自上而下</text>
+        <text x="468" y="152" font-size="12" class="t-mut">理论 → 实践</text>
+        <text x="468" y="174" font-size="11.5" class="t-mut">本课程作业所走的半环：</text>
+        <text x="468" y="192" font-size="11.5" class="t-mut">把所学用到具体案例</text>
+        <text x="212" y="130" text-anchor="end" font-size="14" font-weight="700" class="t-sec">归纳 · 自下而上</text>
+        <text x="212" y="152" text-anchor="end" font-size="12" class="t-mut">实践 → 理论</text>
+        <text x="212" y="174" text-anchor="end" font-size="11.5" class="t-mut">从大量数据提炼通用模型</text>
+        <text x="212" y="192" text-anchor="end" font-size="11.5" class="t-mut">博士阶段要求 · 约 4–5 年</text>
+      </svg>
+      <figcaption>作业 = 演绎半环；归纳闭环是博士阶段的要求。</figcaption>
+    </figure>
+    <p><strong>演绎</strong>：把所学理论应用到具体案例——这正是课程作业所处的位置。<strong>归纳</strong>：从大量数据中提炼通用模型，需要时间、经验与充分的数据积累。别指望一个案例就造出新设计方法或新模型——现阶段，把所学用好、用对，就是本分。</p>
+  </div>
+
+  <div class="card">
+    <h3>原创性与选题建议</h3>
+    <p><strong>原创性不高不可攀</strong>：工具或技术的新用法、过程中的方法创新、补上现有产品的缺陷、产品独有的特性、未知领域的探索（如养老护理机器人）、数据的创新使用——都算原创。做出你自己的东西，就带有原创性。</p>
+    <ul class="tips">
+      <li><strong>Brainstorming</strong>：自由发言，<strong>禁止批评、禁止说"不"</strong>、禁止取笑；可以提改进方式；争执不下，无记名投票。</li>
+      <li><strong>翻看往届作品</strong>与现有系统，扫一遍找启发。</li>
+      <li><strong>组间 peer-to-peer</strong>：共享 idea；我的输出可以是你的输入。</li>
+      <li><strong>Reading around</strong>：多浏览，不局限于课堂内容。</li>
+      <li><strong>Clustering</strong>：把关键词（人工智能、老人护理、大数据……）写在纸上串起来——可能就找到了你想做的事。</li>
+    </ul>
+  </div>
+</section>
+
+</div>
+<template id="share-cover"><svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><rect width="512" height="512" fill="#f4f6fa"></rect><circle cx="256" cy="256" r="188" fill="none" stroke="#c9d4ea" stroke-width="2" stroke-dasharray="6 10"></circle><circle cx="389" cy="123" r="9" fill="#0e7c74"></circle><circle cx="433" cy="192" r="6" fill="#0e7c74" opacity="0.7"></circle><circle cx="256" cy="256" r="132" fill="#ffffff" stroke="#2f56d6" stroke-width="7"></circle><line x1="256" y1="140" x2="256" y2="158" stroke="#2f56d6" stroke-width="6" stroke-linecap="round"></line><line x1="256" y1="354" x2="256" y2="372" stroke="#c9d4ea" stroke-width="6" stroke-linecap="round"></line><line x1="142" y1="256" x2="160" y2="256" stroke="#c9d4ea" stroke-width="6" stroke-linecap="round"></line><line x1="352" y1="256" x2="370" y2="256" stroke="#c9d4ea" stroke-width="6" stroke-linecap="round"></line><polygon points="256,162 274,256 238,256" fill="#2f56d6"></polygon><polygon points="256,350 274,256 238,256" fill="#0e7c74"></polygon><circle cx="256" cy="256" r="17" fill="#ffffff" stroke="#1c2333" stroke-width="6"></circle><circle cx="256" cy="256" r="6" fill="#2f56d6"></circle></svg></template>
+<script>
+(function(){
+  var btns=document.querySelectorAll('.seg button');
+  var cases=document.querySelectorAll('.case');
+  btns.forEach(function(b){
+    b.addEventListener('click',function(){
+      btns.forEach(function(x){x.classList.remove('on');});
+      b.classList.add('on');
+      var i=parseInt(b.getAttribute('data-i'),10);
+      cases.forEach(function(c,j){c.classList.toggle('show', j===i);});
+    });
+  });
+})();
+</script>
+
+</body></html>

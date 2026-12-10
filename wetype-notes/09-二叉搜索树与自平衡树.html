@@ -1,0 +1,1123 @@
+<!DOCTYPE html><html lang="zh-CN" data-recap-state="ok"><head><script>(function () {
+  var RESIZE = 'voice-recorder:resize';
+  var MEASURE = 'voice-recorder:measure';
+  var SCROLL = 'voice-recorder:scroll';
+  var STATE_ATTRIBUTE = 'data-recap-state';
+  var DEFAULT_STATE = 'ok';
+  var MEASURE_FALLBACK_DELAY = 120;
+  var pending = false;
+  var pendingTimer = null;
+  var lastHeight = 0;
+  var lastBackgroundColor;
+  var raf = window.requestAnimationFrame
+    || window.webkitRequestAnimationFrame
+    || function (callback) { return setTimeout(callback, 16); };
+
+  function readState() {
+    try {
+      return document.documentElement.getAttribute(STATE_ATTRIBUTE) || DEFAULT_STATE;
+    } catch (error) {
+      return DEFAULT_STATE;
+    }
+  }
+
+  function isBlankColor(color) {
+    return !color || color === 'transparent' || /^rgba\([^)]*,\s*0\s*\)$/.test(color);
+  }
+
+  function readBackgroundColor() {
+    try {
+      var elements = [document.body, document.documentElement];
+      for (var i = 0; i < elements.length; i += 1) {
+        if (!elements[i]) continue;
+        var color = getComputedStyle(elements[i]).backgroundColor;
+        if (isBlankColor(color)) continue;
+        // 半透明色无法直接作为外层底色，交给现有主题默认色兜底。
+        if (/^rgba\(/.test(color) && !/,\s*1\s*\)$/.test(color)) return '';
+        return color;
+      }
+    } catch (error) {
+      // 取色失败不影响高度同步。
+    }
+    return '';
+  }
+
+  function measure() {
+    pending = false;
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+    var body = document.body;
+    if (!body) return;
+    var style = getComputedStyle(body);
+    var height = Math.ceil(Math.max(body.scrollHeight, body.offsetHeight)
+      + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0));
+    var backgroundColor = readBackgroundColor();
+    if (height <= 0 || (height === lastHeight && backgroundColor === lastBackgroundColor)) return;
+    lastHeight = height;
+    lastBackgroundColor = backgroundColor;
+    window.parent.postMessage({
+      type: RESIZE,
+      height: height,
+      backgroundColor: backgroundColor,
+      state: readState(),
+    }, '*');
+  }
+
+  function reportHeight() {
+    if (pending) return;
+    pending = true;
+    // rAF 在后台标签或被节流时可能长期不触发，用定时器兜底解锁，避免闩锁永久卡住。
+    pendingTimer = setTimeout(measure, MEASURE_FALLBACK_DELAY);
+    raf(measure);
+  }
+
+  window.addEventListener('message', function (event) {
+    if (event.source !== window.parent || !event.data || event.data.type !== MEASURE) return;
+    lastHeight = 0;
+    reportHeight();
+  });
+
+  function scrollToAnchor(hash) {
+    if (window.parent === window || !hash || hash.charAt(0) !== '#') return;
+    // 保留原生导航，直接读取浏览器选中的目标；ID 编码、旧式 name 和 :target 语义均由浏览器处理。
+    var target = document.querySelector(':target');
+    if (!target) {
+      var name = hash.slice(1);
+      try { name = decodeURIComponent(name); } catch (error) { /* 保留非标准编码的 ID。 */ }
+      if (name && name.toLowerCase() !== 'top') return;
+    }
+    if (target && !target.getClientRects().length) return;
+    // :target 或正文 hashchange 处理可能展开内容，先同步高度，避免父页按旧高度截断坐标。
+    measure();
+    // 使用正文文档坐标：原生导航可能先滚动旧尺寸的 iframe，全文扩高后内部滚动会归零。
+    var top = target ? target.getBoundingClientRect().top + (window.pageYOffset || 0) : 0;
+    if (target) top -= parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+    if (!isFinite(top)) return;
+    window.parent.postMessage({ type: SCROLL, top: Math.max(0, top) }, '*');
+  }
+
+  if (document.addEventListener) {
+    document.addEventListener('click', function (event) {
+      if (event.defaultPrevented || event.button !== 0
+        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var link = event.target;
+      while (link && (!link.tagName || link.tagName.toLowerCase() !== 'a')) link = link.parentNode;
+      if (!link || window.parent === window) return;
+      var previousURL = window.location.href;
+      // 捕获阶段只观察。等正文的 document/window 委托及默认动作完成后再检查是否被取消。
+      setTimeout(function () {
+        if (event.defaultPrevented || window.location.href !== previousURL || link.hasAttribute('download')) return;
+        var base = document.querySelector('base[target]');
+        var target = link.getAttribute('target') || (base && base.getAttribute('target'));
+        if (target && target.toLowerCase() !== '_self') return;
+        var href = link.href;
+        if (typeof href !== 'string' || href !== previousURL) return;
+        var separator = href.indexOf('#');
+        // 只补同一 URL 的重复点击；新的 fragment 由原生导航和 hashchange 处理。
+        if (separator >= 0) scrollToAnchor(href.slice(separator));
+      }, 0);
+    }, true);
+  }
+  window.addEventListener('hashchange', function () {
+    var href = window.location.href;
+    setTimeout(function () {
+      if (window.location.href !== href) return;
+      var separator = href.indexOf('#');
+      // location.hash 无法区分没有 fragment 和空 #；前者保留浏览器的历史位置恢复。
+      if (separator >= 0) scrollToAnchor(href.slice(separator));
+    }, 0);
+  });
+
+  function watchImages() {
+    var images = document.images || [];
+    for (var i = 0; i < images.length; i += 1) {
+      if (images[i].complete || !images[i].addEventListener) continue;
+      images[i].addEventListener('load', reportHeight);
+      images[i].addEventListener('error', reportHeight);
+    }
+  }
+
+  function observe() {
+    if (window.ResizeObserver) {
+      var sizeObserver = new ResizeObserver(reportHeight);
+      sizeObserver.observe(document.documentElement);
+      if (document.body) sizeObserver.observe(document.body);
+    }
+    if (window.MutationObserver) {
+      // 子树变化也要观察：未标注宽高的图片和异步样式都会改变正文高度。
+      new MutationObserver(reportHeight).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme'],
+        childList: true,
+        subtree: true,
+      });
+    }
+    if (window.matchMedia) {
+      var theme = window.matchMedia('(prefers-color-scheme: dark)');
+      if (theme.addEventListener) theme.addEventListener('change', reportHeight);
+      else if (theme.addListener) theme.addListener(reportHeight);
+    }
+    watchImages();
+    reportHeight();
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+      document.fonts.ready.then(reportHeight);
+    }
+  }
+
+  if (document.readyState === 'loading' && document.addEventListener) {
+    document.addEventListener('DOMContentLoaded', observe);
+  } else {
+    observe();
+  }
+  window.addEventListener('load', reportHeight);
+  window.addEventListener('resize', reportHeight);
+})();</script>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1" name="viewport">
+<meta content="substantive" name="content-status">
+<title>二叉搜索树与自平衡树</title>
+<meta content="mixed" name="artifact-kind">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  color-scheme:light dark;
+  --page-bg:#f4f5f8; --surface:#ffffff; --surface-2:#eef1f6; --inset:#f7f8fb;
+  --text:#1b2130; --text-2:#5b6375; --border:#e3e6ec; --edge:#c3c9d6;
+  --accent:#4f46e5; --accent-soft:#eceafd; --pivot-line:#c9c6f7;
+  --teal:#0d9488; --teal-soft:#dcf2ef;
+  --danger:#dc2626; --danger-soft:#fdeaea;
+  --node-fill:#eef0ff;
+  --radius:14px;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --page-bg:#0f1218; --surface:#181d28; --surface-2:#1f2532; --inset:#141924;
+    --text:#e6e9f2; --text-2:#9aa3b8; --border:#2a3140; --edge:#3a4358;
+    --accent:#8f95f8; --accent-soft:#23264a; --pivot-line:#414684;
+    --teal:#3ecfbc; --teal-soft:#12312e;
+    --danger:#f87171; --danger-soft:#3a1d1f;
+    --node-fill:#252b43;
+  }
+}
+html{scroll-behavior:smooth}
+html,body{background-color:var(--page-bg)}
+body{font-family:-apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;color:var(--text);font-size:15.5px;line-height:1.68;-webkit-font-smoothing:antialiased}
+.page{max-width:860px;margin:0 auto;padding:26px 16px 72px}
+
+.hero{padding:22px 4px 8px}
+.kicker{display:inline-block;font-size:12.5px;font-weight:700;color:var(--accent);letter-spacing:.09em;border:1px solid var(--border);background:var(--surface);padding:5px 13px;border-radius:999px}
+h1{font-size:clamp(25px,5.4vw,34px);line-height:1.26;margin:14px 0 10px;font-weight:700;letter-spacing:.01em}
+.lead{color:var(--text-2);max-width:660px;font-size:15px}
+
+.toc{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 6px}
+.toc a{font-size:13px;font-weight:600;color:var(--text-2);text-decoration:none;border:1px solid var(--border);background:var(--surface);padding:6px 14px;border-radius:999px;transition:.18s}
+.toc a:hover{color:var(--accent);border-color:var(--accent)}
+
+.part{margin-top:36px;scroll-margin-top:16px}
+.part-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 2px 14px}
+.part-no{font-size:11.5px;font-weight:700;color:var(--accent);letter-spacing:.14em;background:var(--accent-soft);padding:4px 11px;border-radius:999px}
+.part-head h2{font-size:20px;font-weight:700}
+
+.module{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:20px;margin-bottom:16px;scroll-margin-top:16px}
+.module h3{font-size:17px;font-weight:700;margin-bottom:10px}
+.module p{margin-bottom:8px}
+.muted{color:var(--text-2);font-size:13.5px}
+.subh{font-weight:700;font-size:14.5px;margin:16px 0 6px}
+.hl{color:var(--accent);font-weight:600}
+ol.props{padding-left:1.35em;margin:6px 0 10px}
+ol.props li{margin:3px 0}
+.module.pivot{background:var(--accent-soft);border-color:var(--pivot-line)}
+.kstrip{background:var(--teal-soft);border-left:3px solid var(--teal);border-radius:10px;padding:10px 14px;font-size:13.8px;margin-top:12px}
+
+.viz{margin-top:6px}
+.viz + .viz{margin-top:16px}
+.viz-ctrl{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 10px}
+.viz-ctrl .grp{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.btn{font:inherit;font-size:13px;font-weight:600;color:var(--text);background:var(--surface-2);border:1px solid var(--border);border-radius:9px;padding:7px 13px;cursor:pointer;transition:.18s}
+.btn:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.btn.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn:disabled{opacity:.45;cursor:default}
+@media (prefers-color-scheme: dark){.btn.on{color:#10131c}}
+#avlIn{width:86px;font:inherit;font-size:13px;padding:6px 9px;border:1px solid var(--border);border-radius:9px;background:var(--surface);color:var(--text)}
+.viz-stage{overflow-x:auto;padding:4px 2px;border-radius:10px}
+.viz-stage svg{display:block;margin:0 auto;transition:opacity .18s}
+.viz-stage svg.dim{opacity:.2}
+.viz-stage.clickable .nwrap circle{cursor:pointer}
+.viz-cap{font-size:13.5px;color:var(--text-2);min-height:2.4em;margin-top:8px}
+.oplog{background:var(--inset);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-top:10px;font-size:13px;max-height:150px;overflow-y:auto}
+.oplog div{padding:2px 0;color:var(--text-2)}
+.oplog div.rot{color:var(--text)}
+.oplog div.rot b{color:var(--danger)}
+
+.hgrid{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px}
+.hmini{flex:1 1 260px;min-width:236px}
+.hlabel{font-size:13.5px;font-weight:700;margin-bottom:4px}
+.hcap{font-size:13px;color:var(--text-2);margin-top:4px}
+
+.tablewrap{overflow-x:auto;margin-top:10px}
+.cmp{width:100%;border-collapse:collapse;font-size:13.5px;min-width:480px}
+.cmp th,.cmp td{border:1px solid var(--border);padding:9px 11px;text-align:left;vertical-align:top;line-height:1.55}
+.cmp thead th{background:var(--surface-2);font-size:13px}
+.cmp tbody th{color:var(--text-2);font-weight:600;white-space:nowrap;background:var(--inset);font-size:12.5px}
+
+svg .edge{stroke:var(--edge);stroke-width:2}
+svg .edge.enew{stroke:var(--teal);stroke-dasharray:5 4}
+svg .edge.edel{stroke:var(--danger);stroke-dasharray:4 4;opacity:.85}
+svg .edge.eghost{stroke:var(--text-2);stroke-dasharray:3 4;opacity:.7}
+.edges line{animation:efade .45s ease both}
+@keyframes efade{from{opacity:0}}
+.nwrap{transition:transform .5s cubic-bezier(.22,.8,.3,1)}
+.nwrap.born{animation:npop .45s ease}
+@keyframes npop{from{opacity:0}}
+.nwrap.off,.gone{display:none}
+.nwrap circle{fill:var(--node-fill);stroke:var(--accent);stroke-width:1.6}
+.nwrap text.k{fill:var(--text);font-size:12.5px;font-weight:600;text-anchor:middle;pointer-events:none}
+.nwrap.sm text.k{font-size:10.5px}
+.nwrap.md text.k{font-size:11.5px}
+.nwrap path.tri{fill:var(--inset);stroke:var(--edge);stroke-width:1.4}
+.nwrap text.tlabel{fill:var(--text-2);font-size:10.5px;text-anchor:middle;font-weight:600;pointer-events:none}
+.nwrap.hot circle{fill:var(--accent);stroke:var(--accent)}
+.nwrap.hot text.k{fill:#fff}
+.nwrap.found circle{fill:var(--teal);stroke:var(--teal)}
+.nwrap.found text.k{fill:#fff}
+.nwrap.bad circle{stroke:var(--danger);stroke-width:2.4;fill:var(--danger-soft)}
+.nwrap.up circle,.nwrap.copy circle{fill:var(--teal-soft);stroke:var(--teal);stroke-width:2.2}
+.nwrap.mark circle{stroke:var(--teal);stroke-width:2.2;stroke-dasharray:3 3}
+.nwrap.newmark circle{stroke-dasharray:4 3}
+.nwrap.ghost circle{fill:none;stroke:var(--text-2);stroke-dasharray:4 4;stroke-width:1.4}
+.nwrap.ghost text.k{fill:var(--text-2);font-weight:500}
+.nwrap rect.boxr{fill:var(--inset);stroke:var(--edge);stroke-dasharray:5 4}
+@media (prefers-color-scheme: dark){
+  .nwrap.hot text.k{fill:#10131c}
+  .nwrap.found text.k{fill:#0c1a18}
+}
+text.tag{font-size:10px;text-anchor:middle;font-weight:700;fill:var(--danger)}
+text.tag.tc-teal{fill:var(--teal)}
+text.tag.tc-mut{fill:var(--text-2);font-weight:600}
+text.tag.tc-bf{fill:var(--text-2);font-size:9.5px;font-weight:600}
+text.tag.bf-bad{fill:var(--danger);font-weight:700}
+text.lab{fill:var(--text-2);font-size:11px;text-anchor:middle}
+text.lab.acc{fill:var(--accent);font-weight:600}
+
+@media (max-width:560px){
+  .page{padding:20px 13px 56px}
+  .module{padding:16px}
+  .part-head h2{font-size:18px}
+}
+</style>
+<style id="recording-agent-mobile-safety">
+/* Component-name-agnostic mobile safety net.
+   Structural guarantees are expressed against CSS Grid/Flex behaviour and
+   generic attribute hooks rather than a fixed class vocabulary, so generating
+   models may invent component names freely for any recording type. */
+*, *::before, *::after { box-sizing: border-box; }
+html { width: 100%; min-width: 0; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { width: 100%; min-width: 0; margin: 0; overflow-wrap: break-word; }
+main, header, footer, nav, section, article, aside, figure, div, ul, ol, li, dl, dd, details { min-width: 0; }
+img, picture, video, canvas, svg { display: block; max-width: 100%; height: auto; }
+pre, code, kbd, samp { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, blockquote, figcaption { overflow-wrap: anywhere; }
+input, textarea, select, button { max-width: 100%; font: inherit; }
+/* Any table gets a scroll container by intent or by generic hook. */
+.table-scroll, .table-wrap, .matrix-wrap, [data-table-scroll], [data-scroll-x] {
+  max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+.table-scroll > table, .table-wrap > table, .matrix-wrap > table,
+[data-table-scroll] > table, [data-scroll-x] > table { margin: 0; }
+/* Numbered step rows: keep body copy out of the counter track. */
+.step-item, [data-step-item] { grid-template-columns: 32px minmax(0, 1fr) !important; }
+.step-item::before, [data-step-item]::before { grid-column: 1 !important; grid-row: 1 !important; }
+.step-item > :empty, [data-step-item] > :empty { display: none !important; }
+.step-item > *, [data-step-item] > * { grid-column: 2 !important; min-width: 0 !important; }
+.data-value, .metric-value, [data-value] { max-width: 100%; font-variant-numeric: tabular-nums; }
+/* A single surviving child of ANY grid spans the full row. Applied to every
+   element that declares a grid, so unknown component names are covered too. */
+[class*="grid"] > :only-child,
+[class*="board"] > :only-child,
+[class*="cluster"] > :only-child,
+[class*="row"] > :only-child,
+[class*="split"] > :only-child,
+[class*="cols"] > :only-child,
+[class*="columns"] > :only-child,
+[class*="layout"] > :only-child,
+[class*="panel"] > :only-child,
+[data-grid] > :only-child,
+[data-cols] > :only-child {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+}
+@media (max-width: 600px) {
+  body { font-size: 14.5px !important; line-height: 1.62 !important; }
+  :where(body > main, body > .report-shell, body > .report, body > .container, body > [data-shell]) {
+    width: calc(100% - 40px) !important;
+    max-width: 100% !important;
+    margin-inline: auto !important;
+  }
+  h1 { font-size: 29px !important; line-height: 1.22 !important; letter-spacing: 0 !important; }
+  h2 { font-size: 22px !important; line-height: 1.3 !important; letter-spacing: 0 !important; }
+  h3 { font-size: 16px !important; line-height: 1.42 !important; letter-spacing: 0 !important; }
+  /* Generic collapse: every multi-column grid becomes single column unless it
+     explicitly opts into staying paired (data-keep-columns) or is a table. */
+  [class*="grid"]:not([data-keep-columns]),
+  [class*="board"]:not([data-keep-columns]),
+  [class*="split"]:not([data-keep-columns]),
+  [class*="cols"]:not([data-keep-columns]),
+  [class*="columns"]:not([data-keep-columns]),
+  [class*="layout"]:not([data-keep-columns]),
+  [data-grid]:not([data-keep-columns]) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  /* Compact numeric clusters may stay two-up, but a trailing odd card must
+     span both columns so no empty half-row is left on narrow screens. */
+  [data-keep-columns] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  [data-keep-columns] > :last-child:nth-child(odd) { grid-column: 1 / -1 !important; }
+  [data-span-all], [data-value-kind="formula"], [data-value-kind="range"] { grid-column: 1 / -1 !important; }
+  /* Horizontal flows become vertical. */
+  [class*="flow"], [class*="chain"], [class*="timeline"] { flex-direction: column !important; }
+  [class*="arrow"] { transform: rotate(90deg); min-height: 16px !important; }
+  table { font-size: 12.5px; }
+  th, td { padding: 9px 8px !important; }
+  nav { max-width: 100%; }
+  nav[data-scrollable] { overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+  button, summary, [role="button"] { min-width: 44px; min-height: 44px; }
+  nav a { display: inline-flex; min-width: 44px; min-height: 44px; padding: 6px 10px !important; align-items: center; justify-content: center; font-size: 12.5px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+</style>
+<style id="recording-agent-first-viewport-safety">
+body > :first-child { margin-top: 0 !important; }
+:where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+  [class*="hero"], [class*="cover"], [data-hero]
+):first-child {
+  min-height: auto !important;
+  max-height: none !important;
+  margin-top: 0 !important;
+  padding-top: min(40px, 8vw) !important;
+}
+@media (max-width: 600px) {
+  :where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+    [class*="hero"], [class*="cover"], [data-hero]
+  ):first-child { padding-top: 20px !important; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+<header class="hero">
+<span class="kicker">数据结构 · 讲座整理</span>
+<h1>二叉搜索树与自平衡树</h1>
+<p class="lead">从二叉搜索树的<span class="hl">有序性质</span>出发：树形决定查找、插入与删除的代价。随后介绍三种自平衡树——AVL 严格维护平衡、Splay 访问即调整、红黑树用颜色约束。</p>
+<nav class="toc">
+<a href="#p1">BST 基础</a><a href="#p2">AVL 树</a><a href="#p3">Splay 树</a><a href="#p4">红黑树</a><a href="#p-cmp">三者对比</a>
+</nav>
+</header>
+<section class="part" id="p1">
+<div class="part-head"><span class="part-no">Part 1</span><h2>二叉搜索树：性质与基本操作</h2></div>
+<article class="module">
+<h3>有序性质：左小右大</h3>
+<p>任一节点的键，大于其左子树中的所有键，小于其右子树中的所有键；且对每个节点<span class="hl">递归成立</span>。这就是二叉搜索树（BST）的有序性质——查找、插入、删除都靠它导航。</p>
+<figure class="viz" data-visual-id="fig-order-property" data-visual-relation="任一节点的键大于左子树全部键、小于右子树全部键，并对每个节点递归成立" data-visual-source="larger than the keys of all nodes in his left subtree, and smaller than ... in its right subtree" data-visual-title="二叉搜索树的有序性质" data-visual-type="结构示意图">
+<div class="viz-stage"><svg></svg></div>
+<figcaption class="viz-cap">示例树：任一节点的左子树键都更小、右子树键都更大，且对每个节点递归成立。</figcaption>
+</figure>
+</article>
+<article class="module">
+<h3>查找与最值：交互演示</h3>
+<p>查找从根开始逐节点比较：相等即命中；走到空位仍未命中，说明该值<span class="hl">不在树中</span>。最小值一路向左，最大值一路向右。</p>
+<figure class="viz" data-visual-id="fig-search-demo" data-visual-relation="从根比较下行，相等命中；到空位不匹配则不存在；最小值一直向左，最大值一直向右" data-visual-source="we reach a leaf that doesn't match X ... the tree doesn't contain the value we're searching for" data-visual-title="查找路径交互演示" data-visual-type="交互图示">
+<div class="viz-ctrl grp">
+<button class="btn" id="sd-13" type="button">查找 13</button>
+<button class="btn" id="sd-19" type="button">查找 19（不存在）</button>
+<button class="btn" id="sd-min" type="button">最小值</button>
+<button class="btn" id="sd-max" type="button">最大值</button>
+<button class="btn" id="sd-reset" type="button">重置</button>
+</div>
+<div class="viz-stage"><svg></svg></div>
+<figcaption class="viz-cap"></figcaption>
+</figure>
+</article>
+<article class="module">
+<h3>插入与删除的三种情形</h3>
+<p>插入沿用查找：比较下行，落到空位成为新叶子。</p>
+<p>删除先区分两个层面：<span class="hl">逻辑删除</span>只移除值（节点保留在树中）；<span class="hl">结构删除</span>才真正摘除节点。结构删除分三种情形：</p>
+<figure class="viz" data-visual-id="fig-delete-cases" data-visual-relation="叶子直接摘除；单孩子由父直连绕过；双孩子取右子树最小值覆盖后摘除原节点" data-visual-source="there are three cases, if the node is a leaf ... bypass ... find the smallest value in the right subtree" data-visual-title="删除的三种情形" data-visual-type="交互分栏图示">
+<div class="viz-ctrl"></div>
+<div class="viz-stage"><svg></svg></div>
+<figcaption class="viz-cap"></figcaption>
+</figure>
+<p class="muted">右子树的最小节点必无左孩子，因此情形③最终归结为情形①或②。</p>
+</article>
+<article class="module pivot">
+<h3>形状决定代价</h3>
+<p>把 1–10 依次插入空树，会得到一条高度为 10 的链；同样的键换成平衡形态，高度只有 4。有序性质不能唯一确定树形——真正决定查找、插入、删除步数的是<span class="hl">树高</span>。</p>
+<figure class="viz" data-visual-id="fig-height-compare" data-visual-relation="同组键的树形决定代价：链形高 n 操作 O(n)，平衡形态高约 log n 操作 O(log n)" data-visual-source="start inserting ... one two three ... requires n steps ... the height of a balanced tree is log n" data-visual-title="链形与平衡树的代价对比" data-visual-type="对比示意图">
+<div class="hgrid">
+<div class="hmini">
+<div class="hlabel">依次插入 1–10 → 退化成链</div>
+<div class="viz-stage"><svg></svg></div>
+<div class="hcap">高度 10 → 操作需 O(n) 步</div>
+</div>
+<div class="hmini">
+<div class="hlabel">同样的键 → 平衡形态（示例）</div>
+<div class="viz-stage"><svg></svg></div>
+<div class="hcap">高度 4 ≈ log₂10 → 操作 O(log n)</div>
+</div>
+</div>
+</figure>
+<div class="kstrip">平衡判据：任一节点的左右子树高度差 ≤ 1 ⇒ 树高约 log₂N，查找、插入、删除都是 O(log n)；链形退化则需 O(n) 步。</div>
+<p class="muted" style="margin-top:10px">下面看三种守住这条判据的树：AVL、Splay、红黑树。</p>
+</article>
+</section>
+<section class="part" id="p2">
+<div class="part-head"><span class="part-no">Part 2</span><h2>AVL 树：随时严格平衡</h2></div>
+<article class="module">
+<h3>AVL：平衡条件与两种旋转</h3>
+<p>AVL 取自发明者 Adelson-Velsky 与 Landis。它随时维护严格平衡：任一节点左右子树高度差达到 2 即<span class="hl">失衡</span>，就地旋转修复。失衡出现在“左左 / 右右”用单旋转；“左右 / 右左”要双旋转。失衡节点可以出现在树中任何位置，不一定是根。</p>
+<figure class="viz" data-visual-id="fig-single-rotation" data-visual-relation="左左或右右失衡时一次旋转：孩子上移、a 下沉，中间子树换父，中序顺序不变" data-visual-source="we do a single rotation ... p when we rotate it down ... b will be the left child of p" data-visual-title="单旋转（左左 / 右右）" data-visual-type="交互结构示意">
+<div class="viz-ctrl"></div>
+<div class="viz-stage"><svg></svg></div>
+<figcaption class="viz-cap"></figcaption>
+</figure>
+<figure class="viz" data-visual-id="fig-double-rotation" data-visual-relation="左右或右左失衡先转一次变成同侧情形，再单旋转完成，共两次旋转" data-visual-source="not sufficient with single ... we instead need to use double rotation, two different rotations" data-visual-title="双旋转（左右 / 右左）" data-visual-type="交互结构示意">
+<div class="viz-ctrl"></div>
+<div class="viz-stage"><svg></svg></div>
+<figcaption class="viz-cap"></figcaption>
+</figure>
+<p class="muted">完整讲义已发布在课程平台，可以对照自行推演、动手尝试。</p>
+</article>
+<article class="module">
+<h3>AVL 插入模拟器</h3>
+<p>课上演示序列：1、2、3、4、5、6、7、16、15、14——插入 3、5、6 触发右右失衡（单旋转）；插入 15 与 14 出现<span class="hl">右左</span>失衡，用双旋转修复。</p>
+<figure class="viz" data-visual-id="fig-avl-demo" data-visual-relation="插入后自底向上检查高度差，右右用单旋转、右左用双旋转恢复平衡" data-visual-source="imbalance occurred in the right left and that means that we have to do a double rotation" data-visual-title="AVL 插入模拟器" data-visual-type="交互模拟">
+<div class="viz-ctrl">
+<button class="btn" id="avlPlay" type="button">▶ 播放讲座序列</button>
+<button class="btn" id="avlPlay2" type="button">依次插入 1–10</button>
+<span class="grp"><input id="avlIn" max="999" min="-99" placeholder="值" type="number"><button class="btn" id="avlAdd" type="button">插入</button></span>
+<button class="btn" id="avlReset" type="button">重置</button>
+</div>
+<div class="viz-stage"><svg></svg></div>
+<figcaption class="viz-cap"></figcaption>
+<div class="oplog" id="avlLog"></div>
+<p class="muted" style="margin-top:8px">红圈：本轮失衡节点 · 节点旁徽标：左高 − 右高 · 每次插入后自底向上逐点检查。</p>
+</figure>
+</article>
+</section>
+<section class="part" id="p3">
+<div class="part-head"><span class="part-no">Part 3</span><h2>Splay 树：访问即调整</h2></div>
+<article class="module">
+<h3>Splay 的核心思想</h3>
+<p>与普通 BST 不同，Splay 树在<span class="hl">查找时也修改结构</span>：被访问的节点一路旋转到根。刚访问过、或藏得深访问代价高的节点会靠近根部，后续访问随之变快。</p>
+<div class="kstrip">代价是摊还的：任意 n 次操作合计 O(n log n)；单次操作最坏可达 O(n)。摊还界不约束单次最坏值。</div>
+</article>
+<article class="module">
+<h3>zig / zig-zig / zig-zag</h3>
+<p>每次展开由三种基本步骤拼成，方向取决于 x、父、祖三代的相对位置；<span class="hl">zig</span> 只出现在最后一步（父节点即根）。</p>
+<figure class="viz" data-visual-id="fig-splay-ops" data-visual-relation="x 为根的孩子一次旋转；与父同侧两次同向；异侧两次异向，均把 x 送到根" data-visual-source="only one rotation when X is a child ... same direction ... zig-zag means going the opposite direction" data-visual-title="zig / zig-zig / zig-zag 三种展开" data-visual-type="交互结构示意">
+<div class="viz-ctrl"></div>
+<div class="viz-stage"><svg></svg></div>
+<figcaption class="viz-cap"></figcaption>
+</figure>
+</article>
+<article class="module">
+<h3>插入与删除</h3>
+<div class="subh">插入</div>
+<p>与查找几乎相同：按 BST 规则把新节点落为叶子，然后把它<span class="hl">展开到根</span>。</p>
+<figure class="viz" data-visual-id="fig-splay-insert" data-visual-relation="新节点按 BST 规则落为叶子，再经 zig-zag、zig-zig、zig 逐层展开到根" data-visual-source="the new node is inserted as a leaf ... inserted ... and then splay to the root" data-visual-title="Splay 插入：插入后展开到根" data-visual-type="交互步骤图">
+<div class="viz-ctrl"></div>
+<div class="viz-stage"><svg></svg></div>
+<figcaption class="viz-cap"></figcaption>
+</figure>
+<div class="subh">删除：两种等价做法</div>
+<p><b>自底向上：</b>按 BST 规则删除，然后展开被删节点的父节点；值不存在时，展开搜索中最后经过的节点——无论成败，都以一次展开收尾。</p>
+<p><b>自顶向下：</b>先把目标展开到根再删除：摘根得 TL、TR 两棵子树；把 TL 的最大值转到 TL 根（它必无右孩子），TR 接到它右边。</p>
+<figure class="viz" data-visual-id="fig-splay-delete" data-visual-relation="自底向上删后展开父节点；自顶向下展开到根摘除，左子树最大值接管右子树" data-visual-source="splay the parent ... splay it to the root, remove it, you get two subtrees ... largest element in the left" data-visual-title="Splay 删除的两种方式" data-visual-type="交互分栏图示">
+<div class="viz-ctrl"></div>
+<div class="viz-stage"><svg></svg></div>
+<figcaption class="viz-cap"></figcaption>
+</figure>
+</article>
+<article class="module">
+<h3>自顶向下展开</h3>
+<p>自顶向下（top-down）版本把旋转放到<span class="hl">下行途中</span>完成：维护 L（键小于当前 x）与 R（键大于当前 x）两棵收集树，路径外的子树按大小分流；下行结束时 x 自然位于根，L、R 归位为左右子树。zig-zag 在下行中可以简化、所需旋转更少；这种写法实践中常被认为比自底向上更快。</p>
+<figure class="viz" data-visual-id="fig-topdown-splay" data-visual-relation="下行途中旋转，路径外子树按键分入 L/R 两棵收集树，结束后归位；zig-zag 可简化" data-visual-source="top down ... L contains nodes whose key is smaller ... considered faster ... zigzag can be simplified" data-visual-title="自顶向下展开的分流结构" data-visual-type="结构示意图">
+<div class="viz-ctrl"></div>
+<div class="viz-stage"><svg></svg></div>
+<figcaption class="viz-cap"></figcaption>
+</figure>
+</article>
+</section>
+<section class="part" id="p4">
+<div class="part-head"><span class="part-no">Part 4</span><h2>红黑树：用颜色约束平衡</h2></div>
+<article class="module">
+<h3>红黑树：三条性质</h3>
+<p>红黑树不靠旋转时机，而靠<span class="hl">颜色约束</span>：给每个节点染红或黑，限制节点的摆放方式，从而限制树的最大不平衡。</p>
+<ol class="props">
+<li>每个节点要么红、要么黑；</li>
+<li>根节点为黑色；</li>
+<li>从任一节点到其叶子的每条路径，都包含<span class="hl">相同数量</span>的黑节点。</li>
+</ol>
+<figure class="viz" data-visual-id="fig-redblack-props" data-visual-relation="节点染红黑、根为黑，每条根到叶路径黑节点数相同，约束最大不平衡" data-visual-source="each node should be colored either red or black ... the root is black ... every path ... same number" data-visual-title="红黑树性质示意" data-visual-type="结构示意图">
+<div class="viz-stage"><svg></svg></div>
+<figcaption class="viz-cap">示意图：着色满足三条性质；具体字母不代表真实键值。</figcaption>
+</figure>
+<p class="muted">录音讲到红黑树的插入操作处结束，具体的插入与删除调整规则本次未展开。</p>
+</article>
+</section>
+<article class="module" id="p-cmp">
+<h3>三种自平衡树对比</h3>
+<div class="tablewrap">
+<table class="cmp">
+<thead><tr><th></th><th>AVL 树</th><th>Splay 树</th><th>红黑树</th></tr></thead>
+<tbody>
+<tr><th>何时调整</th><td>每次插入、删除后旋转修复失衡</td><td>每次访问、更新后把节点展开到根</td><td>插入、删除时按规则调整着色与结构（细节录音未展开）</td></tr>
+<tr><th>平衡保证</th><td>任一节点高度差 ≤ 1；高 ≈ log n，操作 O(log n)</td><td>任意操作序列摊还 O(log n)；单次最坏 O(n)</td><td>三条性质约束最大不平衡，始终保持大致平衡</td></tr>
+</tbody>
+</table>
+</div>
+<div class="kstrip">同一目标：不让树退化成链。三种路径：严格维护 / 摊还调整 / 颜色约束。</div>
+</article>
+</div>
+<template id="share-cover"><svg height="512" viewBox="0 0 512 512" width="512" xmlns="http://www.w3.org/2000/svg"><rect fill="#f4f5f8" height="512" width="512"></rect><g stroke="#4f46e5" stroke-linecap="round" stroke-width="7"><line x1="256" x2="166" y1="146" y2="258"></line><line x1="256" x2="346" y1="146" y2="258"></line><line x1="166" x2="120" y1="258" y2="370"></line><line x1="166" x2="212" y1="258" y2="370"></line><line x1="346" x2="300" y1="258" y2="370"></line><line x1="346" x2="392" y1="258" y2="370"></line></g><g fill="#ffffff" stroke="#4f46e5" stroke-width="7"><circle cx="166" cy="258" r="26"></circle><circle cx="346" cy="258" r="26"></circle><circle cx="120" cy="370" r="26"></circle><circle cx="300" cy="370" r="26"></circle><circle cx="392" cy="370" r="26"></circle></g><circle cx="212" cy="370" fill="#0d9488" r="26" stroke="#0d9488"></circle><circle cx="256" cy="146" fill="#4f46e5" r="30"></circle></svg></template>
+<script>
+(function(){
+'use strict';
+const NS='http://www.w3.org/2000/svg';
+const qs=s=>document.querySelector(s);
+function elNS(parent,tag,attrs){const e=document.createElementNS(NS,tag);for(const k in (attrs||{}))e.setAttribute(k,attrs[k]);parent.appendChild(e);return e;}
+function h(tag,cls,parent){const e=document.createElement(tag);if(cls)e.className=cls;parent.appendChild(e);return e;}
+const cp=o=>JSON.parse(JSON.stringify(o));
+const N=(id,x,y,o)=>Object.assign({id:id,x:x,y:y},o||{});
+const TRI=(id,x,y,l,o)=>Object.assign({id:id,x:x,y:y,t:'tri',label:l},o||{});
+const LBL=(id,x,y,t,o)=>Object.assign({id:id,x:x,y:y,t:'lab',label:t},o||{});
+const BOX=(id,x,y,t,o)=>Object.assign({id:id,x:x,y:y,t:'box',label:t},o||{});
+const STATCLS=['tgt','bad','up','copy','mark','ghost','found','hot','newmark'];
+
+function TreeStage(svg){
+  const eg=elNS(svg,'g',{class:'edges'});
+  const ng=elNS(svg,'g',{class:'nodes'});
+  const els={};
+  function shapeEl(n){
+    const g=elNS(ng,'g',{class:'nwrap born'});
+    if(n.t==='tri'){
+      elNS(g,'path',{d:'M -17 11 L 0 -11 L 17 11 Z',class:'tri'});
+      const t=elNS(g,'text',{y:5,class:'tlabel'}); t.textContent=n.label||'';
+    }else if(n.t==='box'){
+      elNS(g,'rect',{x:-56,y:-24,width:112,height:48,rx:12,class:'boxr'});
+      const t=elNS(g,'text',{y:4,class:'tlabel'}); t.textContent=n.label||'';
+    }else if(n.t==='lab'){
+      g.setAttribute('class','nwrap labg');
+      const t=elNS(g,'text',{class:'lab'+(n.cls?' '+n.cls:'')});
+      t.textContent=n.label||'';
+      if(n.anchor)t.setAttribute('text-anchor',n.anchor);
+    }else{
+      elNS(g,'circle',{r:n.r||15});
+      const t=elNS(g,'text',{y:4.2,class:'k'}); t.textContent=n.label;
+    }
+    return g;
+  }
+  function sync(st){
+    svg.setAttribute('viewBox','0 0 '+st.W+' '+st.H);
+    svg.style.width=st.W+'px'; svg.style.height='auto';
+    eg.innerHTML='';
+    (st.edges||[]).forEach(e=>{
+      const A=st.pos&&st.pos[e[0]], B=st.pos&&st.pos[e[1]];
+      const a=A||find(st.nodes,e[0]), b=B||find(st.nodes,e[1]);
+      if(!a||!b)return;
+      elNS(eg,'line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,class:'edge'+(e[2]?' '+e[2]:'')});
+    });
+    function find(ns,id){for(const n of ns){if(n.id===id)return n;}return null;}
+    const seen={};
+    st.nodes.forEach(n=>{
+      seen[n.id]=1;
+      let g=els[n.id], fresh=false;
+      if(!g){g=shapeEl(n);els[n.id]=g;fresh=true;}
+      g.classList.remove('off');
+      STATCLS.forEach(c=>g.classList.remove(c));
+      if(n.cls)n.cls.split(' ').forEach(c=>{if(c)g.classList.add(c);});
+      if(fresh)g.style.transition='none';
+      g.style.transform='translate('+n.x+'px,'+n.y+'px)';
+      if(fresh){g.getBoundingClientRect();g.style.transition='';}
+      let tag=g.querySelector('text.tag');
+      if(n.tag){
+        if(!tag)tag=elNS(g,'text',{class:'tag','text-anchor':(n.taganchor||'middle')});
+        tag.setAttribute('x',n.tagx||0);
+        tag.setAttribute('y',n.tagy!==undefined?n.tagy:(n.t==='tri'?-20:30));
+        tag.setAttribute('class','tag '+(n.tagcls||''));
+        tag.textContent=n.tag;
+      }else if(tag){tag.remove();}
+    });
+    for(const id in els){if(!seen[id])els[id].classList.add('off');}
+  }
+  return {sync:sync,els:els,eg:eg,ng:ng};
+}
+
+function makeStateFig(sel,cfg){
+  const fig=qs(sel);
+  const svg=fig.querySelector('.viz-stage svg');
+  const TS=TreeStage(svg);
+  const ctrl=fig.querySelector('.viz-ctrl'), cap=fig.querySelector('.viz-cap');
+  let cur={t:0,s:0}, timer=null, sBar=null;
+  if(cfg.tabs.length>1){
+    const tBar=h('div','grp',ctrl);
+    cfg.tabs.forEach((tb,i)=>{
+      const b=h('button','btn'+(i===0?' on':''),tBar); b.type='button'; b.textContent=tb.name;
+      b.onclick=()=>{cur={t:i,s:0};Array.prototype.forEach.call(tBar.children,(c,j)=>c.classList.toggle('on',j===i));buildSteps();show();};
+    });
+  }
+  sBar=h('div','grp',ctrl);
+  function buildSteps(){
+    sBar.innerHTML='';
+    cfg.tabs[cur.t].names.forEach((nm,i)=>{
+      const b=h('button','btn'+(i===cur.s?' on':''),sBar); b.type='button'; b.textContent=nm;
+      b.onclick=()=>{cur.s=i;Array.prototype.forEach.call(sBar.children,(c,j)=>c.classList.toggle('on',j===i));show();};
+    });
+  }
+  function show(){
+    const st=cfg.tabs[cur.t].states[cur.s];
+    svg.classList.add('dim'); clearTimeout(timer);
+    timer=setTimeout(()=>{TS.sync(st);svg.classList.remove('dim');cap.textContent=st.cap||'';},160);
+  }
+  buildSteps();
+  TS.sync(cfg.tabs[0].states[0]);
+  cap.textContent=cfg.tabs[0].states[0].cap||'';
+}
+
+/* ---------- 有序性质（静态） ---------- */
+TreeStage(qs('[data-visual-id="fig-order-property"] svg')).sync({W:380,H:225,nodes:[
+  N('n15',150,30),N('n10',76,98),N('n13',122,166),N('n20',264,98),N('n17',212,166),N('n25',312,166),
+  LBL('al',14,34,'左子树 {10,13} < 15',{anchor:'start',cls:'acc'}),
+  LBL('ar',366,34,'右子树 {17,20,25} > 15',{anchor:'end',cls:'acc'}),
+  LBL('bl',170,208,'对 20 同样成立：17 < 20 < 25')
+],edges:[['n15','n10'],['n15','n20'],['n10','n13'],['n20','n17'],['n20','n25']]});
+
+/* ---------- 查找演示 ---------- */
+(function(){
+  const fig=qs('[data-visual-id="fig-search-demo"]');
+  const svg=fig.querySelector('svg'), cap=fig.querySelector('.viz-cap');
+  const TS=TreeStage(svg);
+  const P={'15':[150,30],'10':[76,96],'13':[122,162],'20':[264,96],'17':[212,162],'25':[312,162]};
+  const CH={'15':{'L':'10','R':'20'},'10':{'L':null,'R':'13'},'13':{'L':null,'R':null},'20':{'L':'17','R':'25'},'17':{'L':null,'R':null},'25':{'L':null,'R':null}};
+  const nodes=Object.keys(P).map(k=>({id:'n'+k,x:P[k][0],y:P[k][1],label:k}));
+  nodes.push({id:'ghost',x:0,y:0,label:'?',cls:'ghost gone'});
+  TS.sync({W:380,H:248,nodes:nodes,edges:[['n15','n10'],['n15','n20'],['n10','n13'],['n20','n17'],['n20','n25']]});
+  const ghost=TS.els['ghost'], gt=ghost.querySelector('text.k');
+  const ge=elNS(TS.eg,'line',{class:'edge eghost gone'});
+  const DEF='单击任意节点可查找它；也可以用按钮：查找 13（在树中）、查找 19（不在树中）、最小 / 最大值。';
+  cap.textContent=DEF;
+  let timer=null;
+  function stopT(){if(timer){clearInterval(timer);timer=null;}}
+  function clearFx(){
+    for(const id in TS.els)TS.els[id].classList.remove('hot','found');
+    ghost.classList.add('gone'); ge.classList.add('gone');
+  }
+  function steps(v){
+    const out=[]; let cur='15', pk=null, pd=null;
+    while(cur!==null){
+      if(+v===+cur){out.push({node:cur,cls:'found',msg:v+' = '+cur+'，命中 ✓'});return out;}
+      const d=(+v<+cur)?'L':'R';
+      out.push({node:cur,msg:v+(d==='L'?' < ':' > ')+cur+'，向'+(d==='L'?'左':'右')});
+      pk=cur; pd=d; cur=CH[cur][d];
+    }
+    out.push({ghost:[pk,pd],lab:String(v),msg:'走到空位 —— '+v+' 不在树中'});
+    return out;
+  }
+  function run(st){
+    stopT(); clearFx(); let i=0;
+    const apply=()=>{
+      const s=st[i]; cap.textContent=s.msg;
+      if(s.node)TS.els['n'+s.node].classList.add(s.cls||'hot');
+      if(s.ghost){
+        const pk=s.ghost[0], pd=s.ghost[1];
+        const px=P[pk][0], py=P[pk][1], gx=px+(pd==='L'?-34:34), gy=py+68;
+        gt.textContent=s.lab;
+        ghost.classList.remove('gone');
+        ghost.style.transform='translate('+gx+'px,'+gy+'px)';
+        ge.setAttribute('x1',px);ge.setAttribute('y1',py);ge.setAttribute('x2',gx);ge.setAttribute('y2',gy);
+        ge.classList.remove('gone');
+      }
+      i++; if(i>=st.length)stopT();
+    };
+    apply();
+    if(i<st.length)timer=setInterval(()=>{if(i<st.length)apply();else stopT();},800);
+  }
+  const runV=v=>run(steps(v));
+  qs('#sd-13').onclick=()=>runV(13);
+  qs('#sd-19').onclick=()=>runV(19);
+  qs('#sd-min').onclick=()=>run([{node:'15',msg:'找最小值：从根一路向左'},{node:'10',cls:'found',msg:'10 没有左孩子 → 最小值 = 10'}]);
+  qs('#sd-max').onclick=()=>run([{node:'15',msg:'找最大值：从根一路向右'},{node:'20',msg:'继续向右'},{node:'25',cls:'found',msg:'25 没有右孩子 → 最大值 = 25'}]);
+  qs('#sd-reset').onclick=()=>{stopT();clearFx();cap.textContent=DEF;};
+  ['15','10','13','20','17','25'].forEach(k=>{TS.els['n'+k].addEventListener('click',()=>runV(k));});
+  svg.parentElement.classList.add('clickable');
+})();
+
+/* ---------- 删除三情形 ---------- */
+(function(){
+  function BST0(){
+    return {W:340,H:196,nodes:[
+      {id:'n15',x:144,y:28,label:'15'},{id:'n10',x:40,y:92,label:'10'},{id:'n13',x:92,y:156,label:'13'},
+      {id:'n20',x:248,y:92,label:'20'},{id:'n17',x:196,y:156,label:'17'},{id:'n25',x:300,y:156,label:'25'}],
+      edges:[['n15','n10'],['n15','n20'],['n10','n13'],['n20','n17'],['n20','n25']]};
+  }
+  function mod(f){const s=BST0();f(s);return s;}
+  const dc1a=mod(s=>{const n=s.nodes.find(x=>x.id==='n13');n.cls='bad';n.tag='删除';
+    s.edges.find(e=>e[0]==='n10'&&e[1]==='n13').push('edel');s.cap='13 是叶子：直接摘除。';});
+  const dc1b={W:290,H:196,cap:'摘除后其余结构不变。',nodes:[
+    {id:'n15',x:92,y:28,label:'15'},{id:'n10',x:40,y:92,label:'10'},{id:'n20',x:196,y:92,label:'20'},
+    {id:'n17',x:144,y:156,label:'17'},{id:'n25',x:248,y:156,label:'25'}],
+    edges:[['n15','n10'],['n15','n20'],['n20','n17'],['n20','n25']]};
+  const dc2a=mod(s=>{const n=s.nodes.find(x=>x.id==='n10');n.cls='bad';n.tag='删除';
+    s.edges.find(e=>e[0]==='n10'&&e[1]==='n13').push('edel');s.cap='10 只有一个孩子（右孩子 13）。';});
+  const dc2b={W:290,H:196,cap:'父节点 15 直接连到 13，被删节点被“绕过”（bypass）。',nodes:[
+    {id:'n15',x:92,y:28,label:'15'},{id:'n13',x:40,y:92,label:'13'},{id:'n20',x:196,y:92,label:'20'},
+    {id:'n17',x:144,y:156,label:'17'},{id:'n25',x:248,y:156,label:'25'}],
+    edges:[['n15','n13','enew'],['n15','n20'],['n20','n17'],['n20','n25']]};
+  const dc3a=mod(s=>{const a=s.nodes.find(x=>x.id==='n15');a.cls='bad';a.tag='删除';
+    const b=s.nodes.find(x=>x.id==='n17');b.cls='mark';b.tag='右子树最小';b.tagcls='tc-teal';
+    s.cap='15 有两个孩子：取右子树的最小值 17（也可取左子树最大值）。';});
+  const dc3b={W:290,H:196,cap:'17 写入根；原 17 是叶子，直接摘除——归结为情形①。',nodes:[
+    {id:'n17',x:144,y:28,label:'17',cls:'copy'},{id:'n10',x:40,y:92,label:'10'},{id:'n13',x:92,y:156,label:'13'},
+    {id:'n20',x:196,y:92,label:'20'},{id:'n25',x:248,y:156,label:'25'}],
+    edges:[['n17','n10','enew'],['n17','n20','enew'],['n10','n13'],['n20','n25']]};
+  makeStateFig('[data-visual-id="fig-delete-cases"]',{tabs:[
+    {name:'情形① 叶子',names:['删除前','删除后'],states:[dc1a,dc1b]},
+    {name:'情形② 单孩子',names:['删除前','删除后'],states:[dc2a,dc2b]},
+    {name:'情形③ 双孩子',names:['删除前','删除后'],states:[dc3a,dc3b]}
+  ]});
+})();
+
+/* ---------- 形状与代价 ---------- */
+(function(){
+  const ch=[]; for(let i=1;i<=10;i++)ch.push({id:'c'+i,x:28+i*30,y:26+i*21,label:String(i),r:12,cls:'sm'});
+  const chE=[]; for(let i=1;i<10;i++)chE.push(['c'+i,'c'+(i+1)]);
+  TreeStage(qs('#hc-chain')||{sync(){}}); // placeholder guard
+  const c1=qs('.hmini:nth-of-type(1) svg')||qs('.hmini svg');
+  TreeStage(c1).sync({W:360,H:262,nodes:ch,edges:chE});
+  const bal={1:[18,210],2:[56,148],3:[94,86],4:[132,148],5:[170,210],6:[208,24],7:[246,148],8:[284,86],9:[322,148],10:[360,210]};
+  const par={2:'3',4:'3',1:'2',5:'4',3:'6',7:'8',9:'8',10:'9',8:'6',6:null};
+  const bn=Object.keys(bal).map(k=>({id:'b'+k,x:bal[k][0],y:bal[k][1],label:k,r:13,cls:'md'}));
+  const be=Object.keys(par).filter(k=>par[k]).map(k=>['b'+par[k],'b'+k]);
+  TreeStage(qs('.hmini:nth-of-type(2) svg')||qs('.hmini:last-child svg')).sync({W:392,H:234,nodes:bn,edges:be});
+})();
+
+/* ---------- 单旋转 / 双旋转 ---------- */
+makeStateFig('[data-visual-id="fig-single-rotation"]',{tabs:[
+ {name:'左左 LL',names:['旋转前','旋转后'],states:[
+  {W:340,H:206,cap:'左左（LL）：a 的左孩子 x 那一侧过重。',nodes:[
+    {id:'a',x:150,y:32,label:'a',cls:'bad',tag:'失衡'},
+    {id:'x',x:90,y:106,label:'x'},
+    {id:'B',x:46,y:180,t:'tri',label:'B'},{id:'C',x:134,y:180,t:'tri',label:'C'},{id:'D',x:214,y:106,t:'tri',label:'D'}],
+   edges:[['a','x'],['x','B'],['x','C'],['a','D']]},
+  {W:340,H:206,cap:'单旋转：x 上移、a 下沉，C 改挂到 a 的左侧；中序 B–x–C–a–D 不变。',nodes:[
+    {id:'x',x:110,y:32,label:'x',cls:'up'},
+    {id:'B',x:52,y:106,t:'tri',label:'B'},{id:'a',x:190,y:106,label:'a'},
+    {id:'C',x:146,y:180,t:'tri',label:'C'},{id:'D',x:236,y:180,t:'tri',label:'D'}],
+   edges:[['x','B'],['x','a'],['a','C'],['a','D']]}]},
+ {name:'右右 RR',names:['旋转前','旋转后'],states:[
+  {W:340,H:206,cap:'右右（RR）：与 LL 镜像——a 的右孩子 x 过重。',nodes:[
+    {id:'a',x:170,y:32,label:'a',cls:'bad',tag:'失衡'},
+    {id:'B',x:86,y:106,t:'tri',label:'B'},{id:'x',x:254,y:106,label:'x'},
+    {id:'C',x:210,y:180,t:'tri',label:'C'},{id:'D',x:298,y:180,t:'tri',label:'D'}],
+   edges:[['a','B'],['a','x'],['x','C'],['x','D']]},
+  {W:340,H:206,cap:'同样一次旋转完成。',nodes:[
+    {id:'x',x:210,y:32,label:'x',cls:'up'},
+    {id:'a',x:122,y:106,label:'a'},{id:'B',x:76,y:180,t:'tri',label:'B'},
+    {id:'C',x:168,y:180,t:'tri',label:'C'},{id:'D',x:258,y:106,t:'tri',label:'D'}],
+   edges:[['x','a'],['a','B'],['a','C'],['x','D']]}]}
+]});
+
+makeStateFig('[data-visual-id="fig-double-rotation"]',{tabs:[
+ {name:'左右 LR',names:['初始','第 1 步','第 2 步'],states:[
+  {W:360,H:266,cap:'左右（LR）：失衡在 a，重处在 a 的左孩子 p 的右子树 x。',nodes:[
+    {id:'a',x:210,y:30,label:'a',cls:'bad',tag:'失衡'},
+    {id:'p',x:120,y:100,label:'p'},
+    {id:'B',x:60,y:170,t:'tri',label:'B'},{id:'x',x:180,y:170,label:'x'},
+    {id:'C',x:136,y:240,t:'tri',label:'C'},{id:'D',x:224,y:240,t:'tri',label:'D'},
+    {id:'E',x:300,y:100,t:'tri',label:'E'}],
+   edges:[['a','p'],['p','B'],['p','x'],['x','C'],['x','D'],['a','E']]},
+  {W:360,H:266,cap:'第 1 步：先把 x 转上来，变成左左情形。',nodes:[
+    {id:'a',x:210,y:30,label:'a',cls:'bad',tag:'仍失衡'},
+    {id:'x',x:120,y:100,label:'x'},{id:'p',x:70,y:170,label:'p'},
+    {id:'B',x:28,y:240,t:'tri',label:'B'},{id:'C',x:112,y:240,t:'tri',label:'C'},
+    {id:'D',x:170,y:170,t:'tri',label:'D'},{id:'E',x:300,y:100,t:'tri',label:'E'}],
+   edges:[['a','x'],['x','p'],['p','B'],['p','C'],['x','D'],['a','E']]},
+  {W:360,H:266,cap:'第 2 步：再一次单旋转，x 到位；中序 B–p–C–x–D–a–E 不变。',nodes:[
+    {id:'x',x:180,y:30,label:'x',cls:'up'},
+    {id:'p',x:100,y:100,label:'p'},{id:'B',x:56,y:170,t:'tri',label:'B'},{id:'C',x:144,y:170,t:'tri',label:'C'},
+    {id:'a',x:260,y:100,label:'a'},{id:'D',x:216,y:170,t:'tri',label:'D'},{id:'E',x:304,y:170,t:'tri',label:'E'}],
+   edges:[['x','p'],['p','B'],['p','C'],['x','a'],['a','D'],['a','E']]}]},
+ {name:'右左 RL',names:['初始','第 1 步','第 2 步'],states:[
+  {W:380,H:266,cap:'右左（RL）：a 的右孩子 p 的左子树 x 过重。',nodes:[
+    {id:'a',x:170,y:30,label:'a',cls:'bad',tag:'失衡'},
+    {id:'B',x:80,y:100,t:'tri',label:'B'},{id:'p',x:250,y:100,label:'p'},
+    {id:'x',x:220,y:170,label:'x'},{id:'C',x:176,y:240,t:'tri',label:'C'},{id:'D',x:264,y:240,t:'tri',label:'D'},
+    {id:'E',x:330,y:170,t:'tri',label:'E'}],
+   edges:[['a','B'],['a','p'],['p','x'],['x','C'],['x','D'],['p','E']]},
+  {W:380,H:266,cap:'第 1 步：先把 x 转上来，变成右右情形。',nodes:[
+    {id:'a',x:170,y:30,label:'a',cls:'bad',tag:'仍失衡'},
+    {id:'B',x:80,y:100,t:'tri',label:'B'},{id:'x',x:250,y:100,label:'x'},
+    {id:'C',x:206,y:170,t:'tri',label:'C'},{id:'p',x:294,y:170,label:'p'},
+    {id:'D',x:250,y:240,t:'tri',label:'D'},{id:'E',x:338,y:240,t:'tri',label:'E'}],
+   edges:[['a','B'],['a','x'],['x','C'],['x','p'],['p','D'],['p','E']]},
+  {W:380,H:266,cap:'第 2 步：再单旋转一次；中序 B–a–C–x–D–p–E 不变。',nodes:[
+    {id:'x',x:190,y:30,label:'x',cls:'up'},
+    {id:'a',x:110,y:100,label:'a'},{id:'B',x:66,y:170,t:'tri',label:'B'},{id:'C',x:154,y:170,t:'tri',label:'C'},
+    {id:'p',x:280,y:100,label:'p'},{id:'D',x:236,y:170,t:'tri',label:'D'},{id:'E',x:324,y:170,t:'tri',label:'E'}],
+   edges:[['x','a'],['a','B'],['a','C'],['x','p'],['p','D'],['p','E']]}]}
+]});
+
+/* ---------- AVL 模拟器 ---------- */
+(function(){
+  const fig=qs('[data-visual-id="fig-avl-demo"]');
+  const svg=fig.querySelector('svg'), cap=fig.querySelector('.viz-cap'), logEl=qs('#avlLog');
+  const TS=TreeStage(svg);
+  let root=null, busy=false, pend=null, ev=[], dup=false;
+  const Hh=n=>n?n.h:0;
+  const upd=n=>{n.h=1+Math.max(Hh(n.l),Hh(n.r));};
+  const rotL=y=>{const x=y.r;y.r=x.l;x.l=y;upd(y);upd(x);return x;};
+  const rotR=y=>{const x=y.l;y.l=x.r;x.r=y;upd(y);upd(x);return x;};
+  function ins(n,k){
+    if(!n)return {key:k,l:null,r:null,h:1};
+    if(k===n.key){dup=true;return n;}
+    if(k<n.key)n.l=ins(n.l,k); else n.r=ins(n.r,k);
+    upd(n);
+    const bf=Hh(n.l)-Hh(n.r);
+    if(bf>1){
+      if(k<n.l.key){ev.push({z:n.key,p:'左左',a:'单旋转'});return rotR(n);}
+      n.l=rotL(n.l); ev.push({z:n.key,p:'左右',a:'双旋转'}); return rotR(n);
+    }
+    if(bf<-1){
+      if(k>n.r.key){ev.push({z:n.key,p:'右右',a:'单旋转'});return rotL(n);}
+      n.r=rotR(n.r); ev.push({z:n.key,p:'右左',a:'双旋转'}); return rotL(n);
+    }
+    return n;
+  }
+  function layout(){
+    if(!root)return {W:360,H:116,nodes:[LBL('empty',180,56,'空树 —— 播放序列或自行插入')],edges:[],stat:'空树 —— 播放讲座序列或自行插入数值。'};
+    const nodes=[],edges=[]; let i=0,maxd=0;
+    (function w(n,d,pk){
+      if(!n)return;
+      w(n.l,d+1,n.key);
+      const bf=Hh(n.l)-Hh(n.r);
+      nodes.push({id:'k'+n.key,x:36+i*44,y:26+d*56,label:String(n.key),
+        tag:bf!==0?(bf>0?'+':'')+bf:null,tagx:22,tagy:4,taganchor:'start',
+        tagcls:Math.abs(bf)>1?'tc-bf bf-bad':'tc-bf'});
+      if(pk!==null)edges.push(['k'+pk,'k'+n.key]);
+      i++; if(d>maxd)maxd=d;
+      w(n.r,d+1,n.key);
+    })(root,0,null);
+    return {nodes:nodes,edges:edges,W:Math.max(320,87+(i-1)*44),H:68+maxd*56,
+      stat:'节点 '+i+' · 树高 '+(maxd+1)+'（平衡时约 log₂n）'};
+  }
+  function render(fl){
+    const L=layout();
+    TS.sync({W:L.W,H:L.H,
+      nodes:L.nodes.map(nd=>Object.assign({},nd,{cls:(fl&&fl.has(+nd.id.slice(1)))?'hot':''})),
+      edges:L.edges});
+    cap.textContent=L.stat;
+  }
+  function log(msg,rot){
+    const d=h('div',rot?'rot':'',logEl); d.innerHTML=msg;
+    logEl.scrollTop=logEl.scrollHeight;
+    while(logEl.children.length>40)logEl.removeChild(logEl.firstChild);
+  }
+  function insertVal(v){
+    ev=[]; dup=false;
+    root=ins(root,+v);
+    if(dup)log('值 '+v+' 已存在，跳过');
+    else if(ev.length)ev.forEach(e=>log('插入 '+v+' · 节点 '+e.z+' 失衡（'+e.p+'）→ <b>'+e.a+'</b>',true));
+    else log('插入 '+v+' · 无失衡');
+    const fl=new Set([+v]); ev.forEach(e=>fl.add(e.z));
+    if(pend)clearTimeout(pend);
+    render(fl);
+    pend=setTimeout(()=>{render(null);pend=null;},950);
+  }
+  function setBusy(b){busy=b;['avlPlay','avlPlay2','avlAdd','avlReset'].forEach(id=>{qs('#'+id).disabled=b;});}
+  function playSeq(seq){
+    if(busy)return; setBusy(true); let i=0;
+    (function next(){
+      if(i>=seq.length){setBusy(false);return;}
+      insertVal(seq[i]); i++; setTimeout(next,1050);
+    })();
+  }
+  qs('#avlPlay').onclick=()=>playSeq([1,2,3,4,5,6,7,16,15,14]);
+  qs('#avlPlay2').onclick=()=>playSeq([1,2,3,4,5,6,7,8,9,10]);
+  qs('#avlAdd').onclick=()=>{
+    const v=qs('#avlIn').value.trim(); if(v==='')return;
+    insertVal(+v); qs('#avlIn').value=''; qs('#avlIn').focus();
+  };
+  qs('#avlIn').addEventListener('keydown',e=>{if(e.key==='Enter')qs('#avlAdd').click();});
+  qs('#avlReset').onclick=()=>{
+    if(busy)return; root=null; logEl.innerHTML='';
+    if(pend){clearTimeout(pend);pend=null;}
+    render(null);
+  };
+  render(null);
+})();
+
+/* ---------- Splay 三操作 ---------- */
+makeStateFig('[data-visual-id="fig-splay-ops"]',{tabs:[
+ {name:'zig',names:['旋转前','旋转后'],states:[
+  {W:330,H:204,cap:'zig：x 是根 p 的孩子——一次旋转到根。',nodes:[
+    {id:'p',x:180,y:32,label:'p'},
+    {id:'x',x:104,y:106,label:'x',cls:'tgt',tag:'目标 x',tagcls:'tc-teal'},
+    {id:'A',x:60,y:180,t:'tri',label:'A'},{id:'B',x:148,y:180,t:'tri',label:'B'},
+    {id:'C',x:256,y:106,t:'tri',label:'C'}],
+   edges:[['p','x'],['x','A'],['x','B'],['p','C']]},
+  {W:330,H:204,cap:'p 下沉为 x 的孩子；A、B、C 顺序不变。',nodes:[
+    {id:'x',x:150,y:32,label:'x',cls:'up'},
+    {id:'A',x:70,y:106,t:'tri',label:'A'},{id:'p',x:216,y:106,label:'p'},
+    {id:'B',x:160,y:180,t:'tri',label:'B'},{id:'C',x:262,y:180,t:'tri',label:'C'}],
+   edges:[['x','A'],['x','p'],['p','B'],['p','C']]}]},
+ {name:'zig-zig',names:['初始','第 1 步','第 2 步'],states:[
+  {W:360,H:262,cap:'zig-zig：x、父 p、祖 g 同侧（图示为左左）。',nodes:[
+    {id:'g',x:220,y:30,label:'g'},
+    {id:'p',x:140,y:100,label:'p'},{id:'x',x:80,y:170,label:'x',cls:'tgt',tag:'目标 x',tagcls:'tc-teal'},
+    {id:'A',x:36,y:240,t:'tri',label:'A'},{id:'B',x:124,y:240,t:'tri',label:'B'},
+    {id:'C',x:196,y:170,t:'tri',label:'C'},{id:'D',x:300,y:100,t:'tri',label:'D'}],
+   edges:[['g','p'],['p','x'],['x','A'],['x','B'],['p','C'],['g','D']]},
+  {W:360,H:262,cap:'第 1 步：先把 p 转到 g 之上。',nodes:[
+    {id:'p',x:160,y:30,label:'p'},
+    {id:'x',x:90,y:100,label:'x'},{id:'A',x:46,y:170,t:'tri',label:'A'},{id:'B',x:134,y:170,t:'tri',label:'B'},
+    {id:'g',x:250,y:100,label:'g'},{id:'C',x:206,y:170,t:'tri',label:'C'},{id:'D',x:296,y:170,t:'tri',label:'D'}],
+   edges:[['p','x'],['x','A'],['x','B'],['p','g'],['g','C'],['g','D']]},
+  {W:360,H:262,cap:'第 2 步：再把 x 转到 p 之上——两次同向旋转。',nodes:[
+    {id:'x',x:150,y:30,label:'x',cls:'up'},
+    {id:'A',x:96,y:100,t:'tri',label:'A'},{id:'p',x:210,y:100,label:'p'},
+    {id:'B',x:160,y:170,t:'tri',label:'B'},{id:'g',x:264,y:170,label:'g'},
+    {id:'C',x:220,y:238,t:'tri',label:'C'},{id:'D',x:310,y:238,t:'tri',label:'D'}],
+   edges:[['x','A'],['x','p'],['p','B'],['p','g'],['g','C'],['g','D']]}]},
+ {name:'zig-zag',names:['初始','第 1 步','第 2 步'],states:[
+  {W:380,H:262,cap:'zig-zag：x 与父 p 异侧（图示：左–右）。',nodes:[
+    {id:'g',x:230,y:30,label:'g'},
+    {id:'p',x:140,y:100,label:'p'},{id:'A',x:90,y:170,t:'tri',label:'A'},
+    {id:'x',x:194,y:170,label:'x',cls:'tgt',tag:'目标 x',tagcls:'tc-teal'},
+    {id:'B',x:150,y:240,t:'tri',label:'B'},{id:'C',x:238,y:240,t:'tri',label:'C'},
+    {id:'D',x:320,y:100,t:'tri',label:'D'}],
+   edges:[['g','p'],['p','A'],['p','x'],['x','B'],['x','C'],['g','D']]},
+  {W:380,H:262,cap:'第 1 步：x 先越过 p——与 AVL 双旋转同形。',nodes:[
+    {id:'g',x:240,y:30,label:'g'},
+    {id:'x',x:150,y:100,label:'x'},{id:'p',x:96,y:170,label:'p'},
+    {id:'A',x:52,y:240,t:'tri',label:'A'},{id:'B',x:140,y:240,t:'tri',label:'B'},
+    {id:'C',x:206,y:170,t:'tri',label:'C'},{id:'D',x:320,y:100,t:'tri',label:'D'}],
+   edges:[['g','x'],['x','p'],['x','C'],['p','A'],['p','B'],['g','D']]},
+  {W:380,H:262,cap:'第 2 步：再越过 g，x 升两层。',nodes:[
+    {id:'x',x:190,y:30,label:'x',cls:'up'},
+    {id:'p',x:100,y:100,label:'p'},{id:'A',x:56,y:170,t:'tri',label:'A'},{id:'B',x:144,y:170,t:'tri',label:'B'},
+    {id:'g',x:280,y:100,label:'g'},{id:'C',x:236,y:170,t:'tri',label:'C'},{id:'D',x:324,y:170,t:'tri',label:'D'}],
+   edges:[['x','p'],['p','A'],['p','B'],['x','g'],['g','C'],['g','D']]}]}
+]});
+
+/* ---------- Splay 插入示例 ---------- */
+makeStateFig('[data-visual-id="fig-splay-insert"]',{tabs:[
+ {name:'示例：插入 5',names:['插入为叶','zig-zag','zig-zig','zig → 到根'],states:[
+  {W:368,H:312,cap:'按 BST 规则找到空位：5 落为 4 的右孩子（新节点为叶）。',nodes:[
+    {id:'n20',x:296,y:28,label:'20'},{id:'n12',x:220,y:80,label:'12'},{id:'n25',x:334,y:80,label:'25'},
+    {id:'n8',x:144,y:132,label:'8'},{id:'n15',x:258,y:132,label:'15'},
+    {id:'n6',x:106,y:184,label:'6'},{id:'n9',x:182,y:184,label:'9'},
+    {id:'n4',x:30,y:236,label:'4'},{id:'n5',x:68,y:288,label:'5',cls:'tgt newmark'}],
+   edges:[['n20','n12'],['n20','n25'],['n12','n8'],['n12','n15'],['n8','n6'],['n8','n9'],['n6','n4'],['n4','n5']]},
+  {W:368,H:312,cap:'zig-zag：5 与父、祖异侧，两次旋转后升到 8 之下。',nodes:[
+    {id:'n20',x:296,y:28,label:'20'},{id:'n12',x:220,y:80,label:'12'},{id:'n25',x:334,y:80,label:'25'},
+    {id:'n8',x:144,y:132,label:'8'},{id:'n15',x:258,y:132,label:'15'},
+    {id:'n5',x:68,y:184,label:'5',cls:'tgt'},{id:'n9',x:182,y:184,label:'9'},
+    {id:'n4',x:30,y:236,label:'4'},{id:'n6',x:106,y:236,label:'6'}],
+   edges:[['n20','n12'],['n20','n25'],['n12','n8'],['n12','n15'],['n8','n5'],['n8','n9'],['n5','n4'],['n5','n6']]},
+  {W:368,H:312,cap:'zig-zig：5 与父、祖同侧，两次同向旋转。',nodes:[
+    {id:'n20',x:296,y:28,label:'20'},{id:'n5',x:68,y:80,label:'5',cls:'tgt'},{id:'n25',x:334,y:80,label:'25'},
+    {id:'n4',x:30,y:132,label:'4'},{id:'n8',x:144,y:132,label:'8'},
+    {id:'n6',x:106,y:184,label:'6'},{id:'n12',x:220,y:184,label:'12'},
+    {id:'n9',x:182,y:236,label:'9'},{id:'n15',x:258,y:236,label:'15'}],
+   edges:[['n20','n5'],['n20','n25'],['n5','n4'],['n5','n8'],['n8','n6'],['n8','n12'],['n12','n9'],['n12','n15']]},
+  {W:368,H:312,cap:'最后一步 zig：5 到达根——插入完成。',nodes:[
+    {id:'n5',x:68,y:28,label:'5',cls:'up'},
+    {id:'n4',x:30,y:80,label:'4'},{id:'n20',x:296,y:80,label:'20'},
+    {id:'n8',x:144,y:132,label:'8'},{id:'n25',x:334,y:132,label:'25'},
+    {id:'n6',x:106,y:184,label:'6'},{id:'n12',x:220,y:184,label:'12'},
+    {id:'n9',x:182,y:236,label:'9'},{id:'n15',x:258,y:236,label:'15'}],
+   edges:[['n5','n4'],['n5','n20'],['n20','n8'],['n20','n25'],['n8','n6'],['n8','n12'],['n12','n9'],['n12','n15']]}]}
+]});
+
+/* ---------- Splay 删除 ---------- */
+makeStateFig('[data-visual-id="fig-splay-delete"]',{tabs:[
+ {name:'自底向上',names:['删除后','展开父节点'],states:[
+  {W:340,H:204,cap:'先按 BST 规则删除 x（虚线）；接着展开它的父节点 p。',nodes:[
+    {id:'r',x:170,y:30,label:'r'},
+    {id:'p',x:96,y:100,label:'p',cls:'tgt',tag:'随后展开 p',tagcls:'tc-teal'},
+    {id:'gx',x:128,y:168,label:'x',cls:'ghost',tag:'已删除',tagdy:30},
+    {id:'C',x:56,y:168,t:'tri',label:'C'},{id:'D',x:244,y:100,t:'tri',label:'D'}],
+   edges:[['r','p'],['p','gx','edel'],['p','C'],['r','D']]},
+  {W:340,H:204,cap:'p 展开到根，操作结束——失败的查找也以一次展开收尾。',nodes:[
+    {id:'p',x:150,y:30,label:'p',cls:'up'},
+    {id:'C',x:80,y:100,t:'tri',label:'C'},{id:'r',x:230,y:100,label:'r'},
+    {id:'D',x:280,y:168,t:'tri',label:'D'}],
+   edges:[['p','C'],['p','r'],['r','D']]}]},
+ {name:'自顶向下',names:['摘根后','合并完成'],states:[
+  {W:420,H:196,cap:'先把目标展开到根、再摘除——剩下两棵子树 TL 与 TR。',nodes:[
+    {id:'gx',x:210,y:34,label:'x',cls:'ghost',tag:'已删除'},
+    {id:'TL',x:110,y:130,t:'tri',label:'TL'},{id:'TR',x:310,y:130,t:'tri',label:'TR'}],
+   edges:[['gx','TL','edel'],['gx','TR','edel']]},
+  {W:420,H:224,cap:'TL 的最大值 6 必无右孩子——把 TR（根 12）整体接到它右边，合并完成。',nodes:[
+    {id:'six',x:160,y:60,label:'6',cls:'copy',tag:'TL 的最大值',tagcls:'tc-teal'},
+    {id:'Ltri',x:90,y:130,t:'tri',label:'其余'},
+    {id:'twelve',x:290,y:130,label:'12'},
+    {id:'Rtri',x:340,y:196,t:'tri',label:'其余'}],
+   edges:[['six','Ltri'],['six','twelve','enew'],['twelve','Rtri']]}]}
+]});
+
+/* ---------- 自顶向下展开 ---------- */
+makeStateFig('[data-visual-id="fig-topdown-splay"]',{tabs:[
+ {name:'下行过程',names:['初始','下行结束后'],states:[
+  {W:430,H:200,cap:'下行途中维护三部分：L（键 < x）、当前子树、R（键 > x）；初始 L、R 为空。',nodes:[
+    {id:'Lb',x:66,y:140,t:'box',label:'L：空'},
+    {id:'Rb',x:364,y:140,t:'box',label:'R：空'},
+    {id:'x',x:210,y:56,label:'x',cls:'tgt',tag:'当前子树根 x',tagcls:'tc-teal'},
+    {id:'mid',x:210,y:160,t:'tri',label:'其余节点'}],
+   edges:[['x','mid']]},
+  {W:430,H:200,cap:'下行结束：路径外子树已按大小分入 L、R；把 L、R 接回 x 的两侧即完成。',nodes:[
+    {id:'Lb',x:66,y:140,t:'box',label:'L：较小键'},
+    {id:'Rb',x:364,y:140,t:'box',label:'R：较大键'},
+    {id:'x',x:210,y:56,label:'x',cls:'tgt',tag:'目标到根',tagcls:'tc-teal'}],
+   edges:[['Lb','x','enew'],['Rb','x','enew']]}]}
+]});
+
+/* ---------- 红黑树示意 ---------- */
+TreeStage(qs('[data-visual-id="fig-redblack-props"] svg')).sync({W:340,H:222,nodes:[
+  {id:'a',x:170,y:30,label:'a',cls:'rbB',tag:'根为黑',tagcls:'tc-mut'},
+  {id:'b',x:96,y:100,label:'b',cls:'rbR',tag:'红'},
+  {id:'c',x:244,y:100,label:'c',cls:'rbB'},
+  {id:'d',x:52,y:170,label:'d',cls:'rbB'},{id:'e',x:140,y:170,label:'e',cls:'rbB'},
+  {id:'f',x:200,y:170,label:'f',cls:'rbR'},{id:'g',x:288,y:170,label:'g',cls:'rbR'},
+  LBL('cnt',170,212,'每条根→叶路径都恰有 2 个黑节点')
+],edges:[['a','b'],['a','c'],['b','d'],['b','e'],['c','f'],['c','g']]});
+
+/* 红黑节点配色（主题内联，避免被通用节点样式覆盖） */
+(function(){
+  const st=document.createElementNS(NS,'style');
+  st.textContent='.nwrap.rbB circle{fill:#11141b;stroke:#3a4358;stroke-width:1.6}.nwrap.rbB text.k{fill:#f5f7fb}'+
+    '.nwrap.rbR circle{fill:#e11d48;stroke:#e11d48;stroke-width:1.6}.nwrap.rbR text.k{fill:#ffffff}'+
+    '@media (prefers-color-scheme: dark){.nwrap.rbB circle{fill:#0b0e14;stroke:#4a5468}.nwrap.rbR circle{fill:#e11d48;stroke:#f87171}}';
+  document.head.appendChild(st);
+})();
+
+/* 形状与代价的两棵静态小图（ID 定位） */
+(function(){
+  const minis=document.querySelectorAll('[data-visual-id="fig-height-compare"] .hmini svg');
+  if(minis.length>=2){
+    const ch=[]; for(let i=1;i<=10;i++)ch.push({id:'c'+i,x:28+i*30,y:26+i*21,label:String(i),r:12,cls:'sm'});
+    const chE=[]; for(let i=1;i<10;i++)chE.push(['c'+i,'c'+(i+1)]);
+    TreeStage(minis[0]).sync({W:360,H:262,nodes:ch,edges:chE});
+    const bal={1:[18,210],2:[56,148],3:[94,86],4:[132,148],5:[170,210],6:[208,24],7:[246,148],8:[284,86],9:[322,148],10:[360,210]};
+    const par={2:'3',4:'3',1:'2',5:'4',3:'6',7:'8',9:'8',10:'9',8:'6'};
+    const bn=Object.keys(bal).map(k=>({id:'b'+k,x:bal[k][0],y:bal[k][1],label:k,r:13,cls:'md'}));
+    const be=Object.keys(par).map(k=>['b'+par[k],'b'+k]);
+    TreeStage(minis[1]).sync({W:392,H:234,nodes:bn,edges:be});
+  }
+})();
+})();
+</script>
+
+</body></html>

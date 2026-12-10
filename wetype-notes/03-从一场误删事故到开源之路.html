@@ -1,0 +1,577 @@
+<!DOCTYPE html><html lang="zh-CN" data-recap-state="ok"><head><script>(function () {
+  var RESIZE = 'voice-recorder:resize';
+  var MEASURE = 'voice-recorder:measure';
+  var SCROLL = 'voice-recorder:scroll';
+  var STATE_ATTRIBUTE = 'data-recap-state';
+  var DEFAULT_STATE = 'ok';
+  var MEASURE_FALLBACK_DELAY = 120;
+  var pending = false;
+  var pendingTimer = null;
+  var lastHeight = 0;
+  var lastBackgroundColor;
+  var raf = window.requestAnimationFrame
+    || window.webkitRequestAnimationFrame
+    || function (callback) { return setTimeout(callback, 16); };
+
+  function readState() {
+    try {
+      return document.documentElement.getAttribute(STATE_ATTRIBUTE) || DEFAULT_STATE;
+    } catch (error) {
+      return DEFAULT_STATE;
+    }
+  }
+
+  function isBlankColor(color) {
+    return !color || color === 'transparent' || /^rgba\([^)]*,\s*0\s*\)$/.test(color);
+  }
+
+  function readBackgroundColor() {
+    try {
+      var elements = [document.body, document.documentElement];
+      for (var i = 0; i < elements.length; i += 1) {
+        if (!elements[i]) continue;
+        var color = getComputedStyle(elements[i]).backgroundColor;
+        if (isBlankColor(color)) continue;
+        // 半透明色无法直接作为外层底色，交给现有主题默认色兜底。
+        if (/^rgba\(/.test(color) && !/,\s*1\s*\)$/.test(color)) return '';
+        return color;
+      }
+    } catch (error) {
+      // 取色失败不影响高度同步。
+    }
+    return '';
+  }
+
+  function measure() {
+    pending = false;
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+    var body = document.body;
+    if (!body) return;
+    var style = getComputedStyle(body);
+    var height = Math.ceil(Math.max(body.scrollHeight, body.offsetHeight)
+      + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0));
+    var backgroundColor = readBackgroundColor();
+    if (height <= 0 || (height === lastHeight && backgroundColor === lastBackgroundColor)) return;
+    lastHeight = height;
+    lastBackgroundColor = backgroundColor;
+    window.parent.postMessage({
+      type: RESIZE,
+      height: height,
+      backgroundColor: backgroundColor,
+      state: readState(),
+    }, '*');
+  }
+
+  function reportHeight() {
+    if (pending) return;
+    pending = true;
+    // rAF 在后台标签或被节流时可能长期不触发，用定时器兜底解锁，避免闩锁永久卡住。
+    pendingTimer = setTimeout(measure, MEASURE_FALLBACK_DELAY);
+    raf(measure);
+  }
+
+  window.addEventListener('message', function (event) {
+    if (event.source !== window.parent || !event.data || event.data.type !== MEASURE) return;
+    lastHeight = 0;
+    reportHeight();
+  });
+
+  function scrollToAnchor(hash) {
+    if (window.parent === window || !hash || hash.charAt(0) !== '#') return;
+    // 保留原生导航，直接读取浏览器选中的目标；ID 编码、旧式 name 和 :target 语义均由浏览器处理。
+    var target = document.querySelector(':target');
+    if (!target) {
+      var name = hash.slice(1);
+      try { name = decodeURIComponent(name); } catch (error) { /* 保留非标准编码的 ID。 */ }
+      if (name && name.toLowerCase() !== 'top') return;
+    }
+    if (target && !target.getClientRects().length) return;
+    // :target 或正文 hashchange 处理可能展开内容，先同步高度，避免父页按旧高度截断坐标。
+    measure();
+    // 使用正文文档坐标：原生导航可能先滚动旧尺寸的 iframe，全文扩高后内部滚动会归零。
+    var top = target ? target.getBoundingClientRect().top + (window.pageYOffset || 0) : 0;
+    if (target) top -= parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+    if (!isFinite(top)) return;
+    window.parent.postMessage({ type: SCROLL, top: Math.max(0, top) }, '*');
+  }
+
+  if (document.addEventListener) {
+    document.addEventListener('click', function (event) {
+      if (event.defaultPrevented || event.button !== 0
+        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var link = event.target;
+      while (link && (!link.tagName || link.tagName.toLowerCase() !== 'a')) link = link.parentNode;
+      if (!link || window.parent === window) return;
+      var previousURL = window.location.href;
+      // 捕获阶段只观察。等正文的 document/window 委托及默认动作完成后再检查是否被取消。
+      setTimeout(function () {
+        if (event.defaultPrevented || window.location.href !== previousURL || link.hasAttribute('download')) return;
+        var base = document.querySelector('base[target]');
+        var target = link.getAttribute('target') || (base && base.getAttribute('target'));
+        if (target && target.toLowerCase() !== '_self') return;
+        var href = link.href;
+        if (typeof href !== 'string' || href !== previousURL) return;
+        var separator = href.indexOf('#');
+        // 只补同一 URL 的重复点击；新的 fragment 由原生导航和 hashchange 处理。
+        if (separator >= 0) scrollToAnchor(href.slice(separator));
+      }, 0);
+    }, true);
+  }
+  window.addEventListener('hashchange', function () {
+    var href = window.location.href;
+    setTimeout(function () {
+      if (window.location.href !== href) return;
+      var separator = href.indexOf('#');
+      // location.hash 无法区分没有 fragment 和空 #；前者保留浏览器的历史位置恢复。
+      if (separator >= 0) scrollToAnchor(href.slice(separator));
+    }, 0);
+  });
+
+  function watchImages() {
+    var images = document.images || [];
+    for (var i = 0; i < images.length; i += 1) {
+      if (images[i].complete || !images[i].addEventListener) continue;
+      images[i].addEventListener('load', reportHeight);
+      images[i].addEventListener('error', reportHeight);
+    }
+  }
+
+  function observe() {
+    if (window.ResizeObserver) {
+      var sizeObserver = new ResizeObserver(reportHeight);
+      sizeObserver.observe(document.documentElement);
+      if (document.body) sizeObserver.observe(document.body);
+    }
+    if (window.MutationObserver) {
+      // 子树变化也要观察：未标注宽高的图片和异步样式都会改变正文高度。
+      new MutationObserver(reportHeight).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme'],
+        childList: true,
+        subtree: true,
+      });
+    }
+    if (window.matchMedia) {
+      var theme = window.matchMedia('(prefers-color-scheme: dark)');
+      if (theme.addEventListener) theme.addEventListener('change', reportHeight);
+      else if (theme.addListener) theme.addListener(reportHeight);
+    }
+    watchImages();
+    reportHeight();
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+      document.fonts.ready.then(reportHeight);
+    }
+  }
+
+  if (document.readyState === 'loading' && document.addEventListener) {
+    document.addEventListener('DOMContentLoaded', observe);
+  } else {
+    observe();
+  }
+  window.addEventListener('load', reportHeight);
+  window.addEventListener('resize', reportHeight);
+})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="content-status" content="substantive">
+<title>从一场误删事故到开源之路</title>
+<meta name="artifact-kind" content="doc">
+<style>
+:root{
+  color-scheme:light dark;
+  --page-bg:#f5f6f5;
+  --surface:#ffffff;
+  --text:#1d2421;
+  --muted:#79847e;
+  --accent:#c8461b;
+  --accent-soft:rgba(200,70,27,.09);
+  --border:#dfe4e0;
+  --panel:#f0f2ef;
+  --on-accent:#ffffff;
+  --bar-old:#7d8781;
+  --font:-apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI","Microsoft YaHei",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --page-bg:#131719;
+    --surface:#1c2225;
+    --text:#e9edeb;
+    --muted:#7f8b84;
+    --accent:#f2794a;
+    --accent-soft:rgba(242,121,74,.12);
+    --border:#2c3538;
+    --panel:#222a2d;
+    --on-accent:#1d2421;
+    --bar-old:#5a6660;
+  }
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{background-color:var(--page-bg)}
+body{font-family:var(--font);color:var(--text);font-size:16px;line-height:1.75;-webkit-font-smoothing:antialiased;overflow-wrap:break-word}
+.wrap{max-width:740px;margin:0 auto;padding:0 18px 72px}
+.hero{padding:56px 0 10px}
+.kicker{font-family:var(--mono);font-size:.72rem;letter-spacing:.24em;color:var(--accent);margin-bottom:16px}
+h1{font-size:clamp(1.7rem,5.6vw,2.3rem);line-height:1.28;font-weight:700;letter-spacing:.01em;margin-bottom:14px}
+.lede{color:var(--muted);font-size:.98rem;max-width:34em}
+.part{margin-top:46px}
+.part-head{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.p-num{font-family:var(--mono);font-size:.75rem;font-weight:700;color:var(--accent);background:var(--accent-soft);border-radius:7px;padding:3px 9px;letter-spacing:.06em}
+.p-name{font-weight:700;font-size:1.02rem;letter-spacing:.02em}
+.part-head::after{content:"";flex:1;height:1px;background:var(--border)}
+.module{background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:clamp(18px,4.5vw,28px);margin-bottom:14px;box-shadow:0 1px 2px rgba(0,0,0,.03)}
+.module.dashed{border-style:dashed}
+.module h3{font-size:1.15rem;font-weight:700;margin-bottom:12px;letter-spacing:.01em}
+.module p{font-size:.94rem;margin-bottom:10px}
+.module p:last-child{margin-bottom:0}
+em{font-style:normal}
+.k{color:var(--accent);font-weight:700}
+.fig{margin:14px 0;background:var(--panel);border-radius:14px;padding:16px}
+.chip{display:inline-block;font-family:var(--mono);font-size:.62rem;letter-spacing:.16em;color:var(--accent);border:1px dashed var(--accent);border-radius:999px;padding:2px 10px;vertical-align:2px;margin-left:6px;font-weight:400}
+/* 事件时间线 */
+.tl{list-style:none;display:flex;flex-direction:column}
+.tl li{display:grid;grid-template-columns:70px 16px 1fr;column-gap:8px;padding:7px 0}
+.tl-t{font-family:var(--mono);font-size:.7rem;color:var(--muted);text-align:right;letter-spacing:.02em;padding-top:4px}
+.tl-d{position:relative}
+.tl-d::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:2px;background:var(--border);transform:translateX(-50%)}
+.tl-d::after{content:"";position:absolute;left:50%;top:10px;width:9px;height:9px;border-radius:50%;background:var(--surface);border:2px solid var(--muted);transform:translateX(-50%)}
+.tl li:first-child .tl-d::before{top:10px}
+.tl li:last-child .tl-d::before{bottom:auto;height:10px}
+.tl-b strong{display:block;font-size:.92rem;font-weight:600;line-height:1.5}
+.tl-b em{font-size:.79rem;color:var(--muted)}
+.tl-hit .tl-d::after{background:var(--accent);border-color:var(--accent)}
+.tl-hit .tl-b strong{color:var(--accent)}
+/* 页数条形 */
+.bars{display:flex;flex-direction:column;gap:12px}
+.bar-row{display:grid;grid-template-columns:50px 1fr;align-items:center;gap:10px}
+.bar-label{font-family:var(--mono);font-size:.7rem;color:var(--muted)}
+.bar-track{background:var(--surface);border:1px solid var(--border);border-radius:9px;height:34px;overflow:hidden}
+.bar{height:100%;border-radius:9px;display:flex;align-items:center;padding:0 10px;min-width:0}
+.bar i{font-style:normal;font-family:var(--mono);font-size:.72rem;font-weight:700;white-space:nowrap}
+.bar-old{background:var(--bar-old)}
+.bar-old i{color:#fff}
+.bar-new{background:var(--accent)}
+.bar-new i{color:var(--on-accent)}
+.bar-note{font-size:.78rem;color:var(--muted);margin-top:10px}
+.dual{display:grid;gap:14px;margin:14px 0 4px}
+.dual .fig{margin:0}
+@media(min-width:640px){
+  .dual{grid-template-columns:1.2fr .9fr;gap:16px;align-items:start}
+}
+/* 思想实验 */
+.wm{display:grid;gap:12px}
+@media(min-width:560px){.wm{grid-template-columns:1fr 1fr}}
+.wm-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px}
+.wm-tag{font-family:var(--mono);font-size:.66rem;letter-spacing:.18em;color:var(--muted)}
+.wm-name{display:block;font-size:1.06rem;margin-top:4px}
+.wm-role{display:block;font-size:.78rem;color:var(--muted);margin-top:2px}
+.wm-card p{font-size:.87rem;margin-top:10px;line-height:1.7}
+.wm-card p em{color:var(--accent);font-weight:600}
+.wm-foot{margin-top:12px;font-size:.85rem;color:var(--muted)}
+/* 分享倾向 */
+.tend{list-style:none;display:grid;gap:10px}
+@media(min-width:560px){.tend{grid-template-columns:repeat(3,1fr)}}
+.tend li{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px}
+.tend-stage{font-family:var(--mono);font-size:.68rem;letter-spacing:.2em;color:var(--muted)}
+.tend-fact{font-size:.88rem;font-weight:600;margin:5px 0 9px}
+.tend-tag{display:inline-block;font-size:.75rem;padding:3px 10px;border-radius:999px}
+.t-open{background:var(--accent-soft);color:var(--accent)}
+.t-mid{background:var(--panel);color:var(--muted);border:1px solid var(--border)}
+.t-close{background:var(--text);color:var(--page-bg)}
+/* 入场路径 */
+.flow{list-style:none;display:grid;gap:14px}
+.flow li{position:relative}
+.flow-n{display:inline-flex;width:22px;height:22px;border-radius:7px;background:var(--accent);color:var(--on-accent);font-family:var(--mono);font-size:.72rem;font-weight:700;align-items:center;justify-content:center;margin-right:8px;vertical-align:-3px}
+.flow li strong{font-size:.92rem}
+.flow li p{font-size:.82rem;color:var(--muted);margin-top:4px;line-height:1.65;padding-left:30px}
+@media(min-width:640px){
+  .flow{grid-template-columns:repeat(4,1fr);gap:16px}
+  .flow li:not(:last-child)::after{content:"→";position:absolute;right:-16px;top:0;color:var(--accent);font-size:.9rem;font-weight:700}
+}
+/* 师傅对话 */
+.chat{display:flex;flex-direction:column;gap:8px;margin:14px 0}
+.bubble{max-width:92%;padding:9px 14px;border-radius:14px;font-size:.9rem;line-height:1.7}
+.b-them{align-self:flex-start;background:var(--panel);border-top-left-radius:5px}
+.b-me{align-self:flex-end;background:var(--accent-soft);border-top-right-radius:5px}
+.b-who{display:block;font-family:var(--mono);font-size:.64rem;letter-spacing:.16em;color:var(--accent);margin-bottom:3px}
+/* 引擎检验 */
+.eflow{list-style:none;display:flex;flex-direction:column;gap:8px}
+.eflow li{display:flex;gap:12px;align-items:flex-start;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px}
+.eflow li.hit{background:var(--accent-soft);border-color:transparent}
+.ef-t{flex:none;font-family:var(--mono);font-size:.72rem;font-weight:700;letter-spacing:.06em;color:var(--muted);padding-top:4px;min-width:62px}
+.eflow li.hit .ef-t{color:var(--accent)}
+.eflow p{font-size:.88rem;line-height:1.65;margin:0}
+/* 估值落差 */
+.vg{display:grid;gap:14px}
+@media(min-width:600px){.vg{grid-template-columns:1fr auto 1fr;align-items:stretch;gap:12px}}
+.vg-col{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px}
+.vg-head{font-family:var(--mono);font-size:.7rem;letter-spacing:.14em;color:var(--muted)}
+.vg-col.reality .vg-head{color:var(--accent)}
+.vg-col ul{list-style:none;margin-top:10px;display:flex;flex-direction:column;gap:7px}
+.vg-col li{font-size:.87rem;line-height:1.6;padding-left:16px;position:relative}
+.vg-col li::before{content:"";position:absolute;left:2px;top:.62em;width:6px;height:6px;border-radius:50%;background:var(--muted)}
+.vg-col.reality li::before{background:var(--accent)}
+.vg-mid{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+.vg-arrow{font-size:1.2rem;color:var(--accent);line-height:1}
+.vg-word{font-family:var(--mono);font-size:.68rem;letter-spacing:.2em;color:var(--accent)}
+@media(max-width:599px){.vg-mid{flex-direction:row}.vg-arrow{transform:rotate(90deg)}}
+/* 引用与洞察 */
+.pull{margin-top:14px;padding:12px 16px;background:var(--accent-soft);border-radius:12px;font-size:.93rem;font-weight:600;line-height:1.7}
+.note{margin-top:12px;font-size:.83rem;color:var(--muted);background:var(--panel);border-radius:12px;padding:11px 15px;line-height:1.7}
+.note b{color:var(--text)}
+</style>
+<style id="recording-agent-mobile-safety">
+/* Component-name-agnostic mobile safety net.
+   Structural guarantees are expressed against CSS Grid/Flex behaviour and
+   generic attribute hooks rather than a fixed class vocabulary, so generating
+   models may invent component names freely for any recording type. */
+*, *::before, *::after { box-sizing: border-box; }
+html { width: 100%; min-width: 0; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { width: 100%; min-width: 0; margin: 0; overflow-wrap: break-word; }
+main, header, footer, nav, section, article, aside, figure, div, ul, ol, li, dl, dd, details { min-width: 0; }
+img, picture, video, canvas, svg { display: block; max-width: 100%; height: auto; }
+pre, code, kbd, samp { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, blockquote, figcaption { overflow-wrap: anywhere; }
+input, textarea, select, button { max-width: 100%; font: inherit; }
+/* Any table gets a scroll container by intent or by generic hook. */
+.table-scroll, .table-wrap, .matrix-wrap, [data-table-scroll], [data-scroll-x] {
+  max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+.table-scroll > table, .table-wrap > table, .matrix-wrap > table,
+[data-table-scroll] > table, [data-scroll-x] > table { margin: 0; }
+/* Numbered step rows: keep body copy out of the counter track. */
+.step-item, [data-step-item] { grid-template-columns: 32px minmax(0, 1fr) !important; }
+.step-item::before, [data-step-item]::before { grid-column: 1 !important; grid-row: 1 !important; }
+.step-item > :empty, [data-step-item] > :empty { display: none !important; }
+.step-item > *, [data-step-item] > * { grid-column: 2 !important; min-width: 0 !important; }
+.data-value, .metric-value, [data-value] { max-width: 100%; font-variant-numeric: tabular-nums; }
+/* A single surviving child of ANY grid spans the full row. Applied to every
+   element that declares a grid, so unknown component names are covered too. */
+[class*="grid"] > :only-child,
+[class*="board"] > :only-child,
+[class*="cluster"] > :only-child,
+[class*="row"] > :only-child,
+[class*="split"] > :only-child,
+[class*="cols"] > :only-child,
+[class*="columns"] > :only-child,
+[class*="layout"] > :only-child,
+[class*="panel"] > :only-child,
+[data-grid] > :only-child,
+[data-cols] > :only-child {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+}
+@media (max-width: 600px) {
+  body { font-size: 14.5px !important; line-height: 1.62 !important; }
+  :where(body > main, body > .report-shell, body > .report, body > .container, body > [data-shell]) {
+    width: calc(100% - 40px) !important;
+    max-width: 100% !important;
+    margin-inline: auto !important;
+  }
+  h1 { font-size: 29px !important; line-height: 1.22 !important; letter-spacing: 0 !important; }
+  h2 { font-size: 22px !important; line-height: 1.3 !important; letter-spacing: 0 !important; }
+  h3 { font-size: 16px !important; line-height: 1.42 !important; letter-spacing: 0 !important; }
+  /* Generic collapse: every multi-column grid becomes single column unless it
+     explicitly opts into staying paired (data-keep-columns) or is a table. */
+  [class*="grid"]:not([data-keep-columns]),
+  [class*="board"]:not([data-keep-columns]),
+  [class*="split"]:not([data-keep-columns]),
+  [class*="cols"]:not([data-keep-columns]),
+  [class*="columns"]:not([data-keep-columns]),
+  [class*="layout"]:not([data-keep-columns]),
+  [data-grid]:not([data-keep-columns]) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  /* Compact numeric clusters may stay two-up, but a trailing odd card must
+     span both columns so no empty half-row is left on narrow screens. */
+  [data-keep-columns] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  [data-keep-columns] > :last-child:nth-child(odd) { grid-column: 1 / -1 !important; }
+  [data-span-all], [data-value-kind="formula"], [data-value-kind="range"] { grid-column: 1 / -1 !important; }
+  /* Horizontal flows become vertical. */
+  [class*="flow"], [class*="chain"], [class*="timeline"] { flex-direction: column !important; }
+  [class*="arrow"] { transform: rotate(90deg); min-height: 16px !important; }
+  table { font-size: 12.5px; }
+  th, td { padding: 9px 8px !important; }
+  nav { max-width: 100%; }
+  nav[data-scrollable] { overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+  button, summary, [role="button"] { min-width: 44px; min-height: 44px; }
+  nav a { display: inline-flex; min-width: 44px; min-height: 44px; padding: 6px 10px !important; align-items: center; justify-content: center; font-size: 12.5px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+</style>
+<style id="recording-agent-first-viewport-safety">
+body > :first-child { margin-top: 0 !important; }
+:where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+  [class*="hero"], [class*="cover"], [data-hero]
+):first-child {
+  min-height: auto !important;
+  max-height: none !important;
+  margin-top: 0 !important;
+  padding-top: min(40px, 8vw) !important;
+}
+@media (max-width: 600px) {
+  :where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+    [class*="hero"], [class*="cover"], [data-hero]
+  ):first-child { padding-top: 20px !important; }
+}
+</style>
+<style id="repair-safety-conflicts-v1">@media(max-width:600px){body > main:nth-child(1){padding-left:0!important;padding-right:0!important}}</style></head>
+<body>
+<main class="wrap">
+
+  <header class="hero">
+    <p class="kicker">个人分享 · 纪要</p>
+    <h1>从一场误删事故到开源之路</h1>
+    <p class="lede">从一次汇报前夜的误删事故讲起。复盘了自己的分享欲、开源经历，以及把东西交出去才看得见的差距。</p>
+  </header>
+
+  <section class="part">
+    <div class="part-head"><span class="p-num">01</span><span class="p-name">起点 · 一场事故</span></div>
+    <article class="module">
+      <h3>汇报前夜，材料被删掉近半</h3>
+      <div class="dual">
+        <figure class="fig" data-visual-id="timeline-of-that-night" data-visual-title="汇报前夜的事件顺序" data-visual-type="时间线" data-visual-relation="晚点晚到 → 临睡前改材料 → 工具误删 → 仓促补救 → 汇报效果不佳" data-visual-source="飞机晚点，4点多到深圳，5点多到酒店，临睡改材料被误删，距汇报一小时只好糊弄">
+          <ol class="tl" data-grid="">
+            <li><span class="tl-t">凌晨4点多</span><span class="tl-d"></span><span class="tl-b"><strong>到深圳</strong><em>飞机晚点</em></span></li>
+            <li><span class="tl-t">5点多</span><span class="tl-d"></span><span class="tl-b"><strong>到酒店</strong><em>本打算直接睡</em></span></li>
+            <li><span class="tl-t">临睡前</span><span class="tl-d"></span><span class="tl-b"><strong>想起材料还要改</strong><em>躺下后又爬起来改</em></span></li>
+            <li class="tl-hit"><span class="tl-t">被误删</span><span class="tl-d"></span><span class="tl-b"><strong>80 多页 → 40 多页</strong><em>改材料时被误删</em></span></li>
+            <li><span class="tl-t">汇报前</span><span class="tl-d"></span><span class="tl-b"><strong>只剩 1 个多小时</strong><em>只好仓促“糊弄了一下”</em></span></li>
+            <li><span class="tl-t">8:00</span><span class="tl-d"></span><span class="tl-b"><strong>汇报开始</strong><em>效果不如预期</em></span></li>
+          </ol>
+        </figure>
+        <figure class="fig" data-visual-id="page-loss-bars" data-visual-title="材料页数误删前后对比" data-visual-type="条形对比" data-visual-relation="80 多页被误删至 40 多页，损失约 40 页" data-visual-source="把我80多页的材料呢不小心给删了一下，删到40多页">
+          <div class="bars">
+            <div class="bar-row" data-grid=""><span class="bar-label">修改前</span><div class="bar-track"><div class="bar bar-old" style="width:100%"><i>80 多页</i></div></div></div>
+            <div class="bar-row" data-grid=""><span class="bar-label">误删后</span><div class="bar-track"><div class="bar bar-new" style="width:52%"><i>40 多页</i></div></div></div>
+          </div>
+          <p class="bar-note">一次误删，损失约 40 页，接近一半（概数）</p>
+        </figure>
+      </div>
+      <p>当晚反复想的是：<strong class="k">为什么不用 git 把文件备份、管理好？</strong>这次分享，就是从这个念头来的。</p>
+    </article>
+  </section>
+
+  <section class="part">
+    <div class="part-head"><span class="p-num">02</span><span class="p-name">自我拷问 · 我会开源吗</span></div>
+    <article class="module">
+      <h3>两个思想实验</h3>
+      <figure class="fig" data-visual-id="would-i-opensource" data-visual-title="换作是我，会开源吗" data-visual-type="对照示意" data-visual-relation="把自己放进林纳斯与梁文锋的位置，拷问自己是否会选择开源" data-visual-source="如果是我自己是林纳斯……如果我自己是梁文锋，会不会把DeepSeek开源？">
+        <div class="wm" data-grid="">
+          <div class="wm-card">
+            <span class="wm-tag">01</span>
+            <strong class="wm-name">林纳斯</strong>
+            <span class="wm-role">发明 Git，带来 Linux</span>
+            <p>做了这么重要的事，最关键的是把东西开源了出来。<em>换成是我，不敢想象是什么结局。</em></p>
+          </div>
+          <div class="wm-card">
+            <span class="wm-tag">02</span>
+            <strong class="wm-name">梁文锋</strong>
+            <span class="wm-role">DeepSeek 创始人</span>
+            <p>如果我是他，<em>我会不会把 DeepSeek 开源？</em></p>
+          </div>
+        </div>
+        <p class="wm-foot">说实话，想到这里，我仔细反思了一下自己。</p>
+      </figure>
+    </article>
+    <article class="module">
+      <h3>自画像：本来不算无私</h3>
+      <figure class="fig" data-visual-id="sharing-tendency-timeline" data-visual-title="分享欲的三次变化" data-visual-type="时间线" data-visual-relation="小学想分享 → 高中偷偷听 → 大学不愿分享，藏私渐增" data-visual-source="小学发现好东西太想告诉别人；高中发现好歌想偷偷听；大学发现好网站不愿分享">
+        <ol class="tend" data-grid="">
+          <li><span class="tend-stage">小学</span><p class="tend-fact">发现好东西</p><span class="tend-tag t-open">太想告诉别人</span></li>
+          <li><span class="tend-stage">高中</span><p class="tend-fact">发现好听的歌</p><span class="tend-tag t-mid">想自己偷偷听</span></li>
+          <li><span class="tend-stage">大学</span><p class="tend-fact">发现好用的学习网站</p><span class="tend-tag t-close">不太愿意分享</span></li>
+        </ol>
+      </figure>
+      <p class="pull">“我一直不是那么无私、能做公开贡献的人。”</p>
+    </article>
+  </section>
+
+  <section class="part">
+    <div class="part-head"><span class="p-num">03</span><span class="p-name">结缘 · 入场券与师傅</span></div>
+    <article class="module">
+      <h3>几个小项目换来的入场券</h3>
+      <figure class="fig" data-visual-id="opensource-entry-path" data-visual-title="从课堂到入职的路径" data-visual-type="流程" data-visual-relation="大三课程认识开源 → GitHub 写项目 → 面试展示账号 → 入职" data-visual-source="大三软件学院加密算法课，老师介绍开源；后在GitHub写了几个项目；面试官要看GitHub，看完说竟然会做开源，于是录用">
+        <ol class="flow" data-grid="">
+          <li><span class="flow-n">1</span><strong>课堂初识开源</strong><p>软件学院的加密算法课上，老师第一次介绍</p></li>
+          <li><span class="flow-n">2</span><strong>在 GitHub 写项目</strong><p>陆陆续续写了几个项目</p></li>
+          <li><span class="flow-n">3</span><strong>面试亮出账号</strong><p>面试官看完：“竟然会做开源”</p></li>
+          <li><span class="flow-n">4</span><strong>入职</strong><p>凭几个项目被招了进去</p></li>
+        </ol>
+      </figure>
+      <p>说实话，贡献并不大，也只是几个简单的小项目，刚毕业时能力也不算强。真正的加分项，是<strong>当时做得比较早</strong>。</p>
+    </article>
+    <article class="module">
+      <h3>师傅的反问</h3>
+      <p>入职之后，带我的师傅是位工作 5 年的工程师，手把手教我开发软件，让我感触很深。刚上手时有点膨胀，觉得软件好像也没那么难，就问了一句：</p>
+      <div class="chat">
+        <div class="bubble b-me"><span class="b-who">我</span>你把这些都教会我了，不怕我替代你吗？</div>
+        <div class="bubble b-them"><span class="b-who">师傅</span>（笑）跟我学了一年多、做了几个产品，你觉得学到东西了吗？</div>
+        <div class="bubble b-me"><span class="b-who">我</span>学到了。刚毕业那一两年，是从学校人变成社会人、成长最快的阶段。</div>
+        <div class="bubble b-them"><span class="b-who">师傅</span>那你觉得，行业的知识学完了吗？</div>
+        <div class="bubble b-me"><span class="b-who">我</span>没有。学得越多，越觉得要学的还多。</div>
+        <div class="bubble b-them"><span class="b-who">师傅</span>是啊，行业的知识太多了，学不完。</div>
+      </div>
+      <p>嘴上没服。你说学不完，我偏要当个专家、当个<strong>全栈工程师</strong>：前端、后端、数据库、Linux 运维，都要懂。</p>
+    </article>
+  </section>
+
+  <section class="part">
+    <div class="part-head"><span class="p-num">04</span><span class="p-name">检验 · 把东西交出去</span></div>
+    <article class="module">
+      <h3>自信的引擎，三天现出问题</h3>
+      <p>为了突破自己，也为了表达欲，业余时间写了个 3D 游戏引擎。写完特别自信，只给一个同班同学看。还嘱咐：别告诉别人，真实现财务自由了带你一把。</p>
+      <figure class="fig" data-visual-id="engine-review-flow" data-visual-title="游戏引擎的三天检验" data-visual-type="流程" data-visual-relation="自信展示 → 一晚发现保存状态等基础问题 → 三天问题变多 → 备受打击" data-visual-source="一晚上时间发现一个问题：怎么保存状态？多半用的是短连接而不是长连接……看了3天以后提出来了很多个问题">
+        <ol class="eflow">
+          <li><span class="ef-t">展示</span><p>对引擎特别自信，演示给同班同学</p></li>
+          <li class="hit"><span class="ef-t">第一晚</span><p>发现关键问题：“怎么保存状态？多半用的是短连接，而不是长连接”</p></li>
+          <li class="hit"><span class="ef-t">看满三天</span><p>提出的问题越来越多</p></li>
+          <li><span class="ef-t">结果</span><p>备受打击</p></li>
+        </ol>
+      </figure>
+      <p>同学也做软件开发，但领域不同、思考的深度完全不一样。我第一次意识到：起步差不多，人却会有差距——<strong>不把东西拿给别人看，就永远发现不了自己写的东西有问题。</strong></p>
+    </article>
+    <article class="module">
+      <h3>开源之后：视若珍宝，一笑置之</h3>
+      <p>于是，我把引擎开源了。在网上和别人聊天吹水时，它被行业里的大佬看到。</p>
+      <figure class="fig" data-visual-id="valuation-gap" data-visual-title="开源前后的自我估值" data-visual-type="对照" data-visual-relation="开源前视若珍宝、想申请专利发财 → 开源后大佬一笑置之" data-visual-source="视若珍宝的核心技术…小巧思别人都想不到…拿去申请专利一下发财…每个人都笑了一下，这些想法真是太可笑了">
+        <div class="vg" data-grid="">
+          <div class="vg-col">
+            <span class="vg-head">开源前 · 我的想象</span>
+            <ul>
+              <li>视若珍宝的“核心技术”</li>
+              <li>小巧思，别人想不到</li>
+              <li>拿去申请专利，一下发财</li>
+            </ul>
+          </div>
+          <div class="vg-mid" aria-hidden="true"><span class="vg-arrow">→</span><span class="vg-word">开源</span></div>
+          <div class="vg-col reality">
+            <span class="vg-head">开源后 · 现实反馈</span>
+            <ul>
+              <li>行业大佬看了，“每个人都笑了一下”</li>
+              <li>“这些想法真是太可笑了”</li>
+            </ul>
+          </div>
+        </div>
+      </figure>
+      <p class="pull">不进入开源世界，就不知道软件行业有多广阔。</p>
+    </article>
+    <article class="module dashed">
+      <h3>留在最后的问题 <span class="chip"></span></h3>
+      <p>开源之后来了新问题：不管是的产品还是个人的软件，怎么保证安全？</p>
+      <p>要做加密，把数据保存起来，不让攻击者看到；有些不想暴露的内容，又该怎么保存？</p>
+      <p>这个问题，我想了很久。录音到这里结束，展开不在这份记录里。</p>
+      <p class="note">从事故当晚的 git 备份，到结尾的加密与保护，这条线其实一直指向同一件事：<b>怎么管好自己的代码与数据。</b></p>
+    </article>
+  </section>
+
+</main>
+
+<template id="share-cover"><svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><rect width="512" height="512" fill="#f5f6f5"></rect><rect x="66" y="112" width="380" height="288" rx="32" fill="#ffffff" stroke="#dfe4e0" stroke-width="2"></rect><path d="M112 330 H400" stroke="#1d2421" stroke-width="7" stroke-linecap="round" fill="none"></path><path d="M204 330 C250 330 244 190 292 190 H400" stroke="#c8461b" stroke-width="7" stroke-linecap="round" fill="none"></path><circle cx="140" cy="330" r="17" fill="#f5f6f5" stroke="#1d2421" stroke-width="7"></circle><circle cx="204" cy="330" r="17" fill="#f5f6f5" stroke="#1d2421" stroke-width="7"></circle><circle cx="300" cy="330" r="17" fill="#f5f6f5" stroke="#1d2421" stroke-width="7"></circle><circle cx="400" cy="330" r="17" fill="#f5f6f5" stroke="#1d2421" stroke-width="7"></circle><circle cx="292" cy="190" r="17" fill="#f5f6f5" stroke="#c8461b" stroke-width="7"></circle><circle cx="400" cy="190" r="23" fill="#c8461b"></circle></svg></template>
+
+</body></html>

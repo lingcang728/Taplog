@@ -1,0 +1,945 @@
+<!DOCTYPE html><html lang="zh-CN" data-recap-state="ok"><head><script>(function () {
+  var RESIZE = 'voice-recorder:resize';
+  var MEASURE = 'voice-recorder:measure';
+  var SCROLL = 'voice-recorder:scroll';
+  var STATE_ATTRIBUTE = 'data-recap-state';
+  var DEFAULT_STATE = 'ok';
+  var MEASURE_FALLBACK_DELAY = 120;
+  var pending = false;
+  var pendingTimer = null;
+  var lastHeight = 0;
+  var lastBackgroundColor;
+  var raf = window.requestAnimationFrame
+    || window.webkitRequestAnimationFrame
+    || function (callback) { return setTimeout(callback, 16); };
+
+  function readState() {
+    try {
+      return document.documentElement.getAttribute(STATE_ATTRIBUTE) || DEFAULT_STATE;
+    } catch (error) {
+      return DEFAULT_STATE;
+    }
+  }
+
+  function isBlankColor(color) {
+    return !color || color === 'transparent' || /^rgba\([^)]*,\s*0\s*\)$/.test(color);
+  }
+
+  function readBackgroundColor() {
+    try {
+      var elements = [document.body, document.documentElement];
+      for (var i = 0; i < elements.length; i += 1) {
+        if (!elements[i]) continue;
+        var color = getComputedStyle(elements[i]).backgroundColor;
+        if (isBlankColor(color)) continue;
+        // 半透明色无法直接作为外层底色，交给现有主题默认色兜底。
+        if (/^rgba\(/.test(color) && !/,\s*1\s*\)$/.test(color)) return '';
+        return color;
+      }
+    } catch (error) {
+      // 取色失败不影响高度同步。
+    }
+    return '';
+  }
+
+  function measure() {
+    pending = false;
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+    var body = document.body;
+    if (!body) return;
+    var style = getComputedStyle(body);
+    var height = Math.ceil(Math.max(body.scrollHeight, body.offsetHeight)
+      + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0));
+    var backgroundColor = readBackgroundColor();
+    if (height <= 0 || (height === lastHeight && backgroundColor === lastBackgroundColor)) return;
+    lastHeight = height;
+    lastBackgroundColor = backgroundColor;
+    window.parent.postMessage({
+      type: RESIZE,
+      height: height,
+      backgroundColor: backgroundColor,
+      state: readState(),
+    }, '*');
+  }
+
+  function reportHeight() {
+    if (pending) return;
+    pending = true;
+    // rAF 在后台标签或被节流时可能长期不触发，用定时器兜底解锁，避免闩锁永久卡住。
+    pendingTimer = setTimeout(measure, MEASURE_FALLBACK_DELAY);
+    raf(measure);
+  }
+
+  window.addEventListener('message', function (event) {
+    if (event.source !== window.parent || !event.data || event.data.type !== MEASURE) return;
+    lastHeight = 0;
+    reportHeight();
+  });
+
+  function scrollToAnchor(hash) {
+    if (window.parent === window || !hash || hash.charAt(0) !== '#') return;
+    // 保留原生导航，直接读取浏览器选中的目标；ID 编码、旧式 name 和 :target 语义均由浏览器处理。
+    var target = document.querySelector(':target');
+    if (!target) {
+      var name = hash.slice(1);
+      try { name = decodeURIComponent(name); } catch (error) { /* 保留非标准编码的 ID。 */ }
+      if (name && name.toLowerCase() !== 'top') return;
+    }
+    if (target && !target.getClientRects().length) return;
+    // :target 或正文 hashchange 处理可能展开内容，先同步高度，避免父页按旧高度截断坐标。
+    measure();
+    // 使用正文文档坐标：原生导航可能先滚动旧尺寸的 iframe，全文扩高后内部滚动会归零。
+    var top = target ? target.getBoundingClientRect().top + (window.pageYOffset || 0) : 0;
+    if (target) top -= parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+    if (!isFinite(top)) return;
+    window.parent.postMessage({ type: SCROLL, top: Math.max(0, top) }, '*');
+  }
+
+  if (document.addEventListener) {
+    document.addEventListener('click', function (event) {
+      if (event.defaultPrevented || event.button !== 0
+        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var link = event.target;
+      while (link && (!link.tagName || link.tagName.toLowerCase() !== 'a')) link = link.parentNode;
+      if (!link || window.parent === window) return;
+      var previousURL = window.location.href;
+      // 捕获阶段只观察。等正文的 document/window 委托及默认动作完成后再检查是否被取消。
+      setTimeout(function () {
+        if (event.defaultPrevented || window.location.href !== previousURL || link.hasAttribute('download')) return;
+        var base = document.querySelector('base[target]');
+        var target = link.getAttribute('target') || (base && base.getAttribute('target'));
+        if (target && target.toLowerCase() !== '_self') return;
+        var href = link.href;
+        if (typeof href !== 'string' || href !== previousURL) return;
+        var separator = href.indexOf('#');
+        // 只补同一 URL 的重复点击；新的 fragment 由原生导航和 hashchange 处理。
+        if (separator >= 0) scrollToAnchor(href.slice(separator));
+      }, 0);
+    }, true);
+  }
+  window.addEventListener('hashchange', function () {
+    var href = window.location.href;
+    setTimeout(function () {
+      if (window.location.href !== href) return;
+      var separator = href.indexOf('#');
+      // location.hash 无法区分没有 fragment 和空 #；前者保留浏览器的历史位置恢复。
+      if (separator >= 0) scrollToAnchor(href.slice(separator));
+    }, 0);
+  });
+
+  function watchImages() {
+    var images = document.images || [];
+    for (var i = 0; i < images.length; i += 1) {
+      if (images[i].complete || !images[i].addEventListener) continue;
+      images[i].addEventListener('load', reportHeight);
+      images[i].addEventListener('error', reportHeight);
+    }
+  }
+
+  function observe() {
+    if (window.ResizeObserver) {
+      var sizeObserver = new ResizeObserver(reportHeight);
+      sizeObserver.observe(document.documentElement);
+      if (document.body) sizeObserver.observe(document.body);
+    }
+    if (window.MutationObserver) {
+      // 子树变化也要观察：未标注宽高的图片和异步样式都会改变正文高度。
+      new MutationObserver(reportHeight).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme'],
+        childList: true,
+        subtree: true,
+      });
+    }
+    if (window.matchMedia) {
+      var theme = window.matchMedia('(prefers-color-scheme: dark)');
+      if (theme.addEventListener) theme.addEventListener('change', reportHeight);
+      else if (theme.addListener) theme.addListener(reportHeight);
+    }
+    watchImages();
+    reportHeight();
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+      document.fonts.ready.then(reportHeight);
+    }
+  }
+
+  if (document.readyState === 'loading' && document.addEventListener) {
+    document.addEventListener('DOMContentLoaded', observe);
+  } else {
+    observe();
+  }
+  window.addEventListener('load', reportHeight);
+  window.addEventListener('resize', reportHeight);
+})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="content-status" content="substantive">
+<title>团队合作与冲突管理</title>
+<meta name="artifact-kind" content="doc">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  color-scheme:light dark;
+  --page-bg:#f2f6f4;
+  --surface:#ffffff;
+  --panel:#ebf2f0;
+  --panel-2:#f6faf8;
+  --text:#1b2623;
+  --muted:#5e6f6a;
+  --accent:#0c7a6e;
+  --accent-ink:#0a6157;
+  --accent-soft:#d9eae6;
+  --border:#d2deda;
+  --red:#b14a30;
+  --red-soft:#f6e5dd;
+  --radius:14px;
+  --radius-s:9px;
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --page-bg:#0f1614;
+    --surface:#182220;
+    --panel:#1e2c28;
+    --panel-2:#212f2b;
+    --text:#e7efec;
+    --muted:#9fb1ab;
+    --accent:#4cc9ba;
+    --accent-ink:#63d6c8;
+    --accent-soft:#1d3430;
+    --border:#33443f;
+    --red:#e8907a;
+    --red-soft:#3c2a24;
+  }
+}
+html,body{background-color:var(--page-bg)}
+body{font-family:var(--font);color:var(--text);font-size:15.5px;line-height:1.68;-webkit-font-smoothing:antialiased}
+.hero{max-width:880px;margin:0 auto;padding:44px 18px 4px}
+.kicker{color:var(--accent);font-weight:800;letter-spacing:.14em;font-size:12px}
+h1{font-size:27px;line-height:1.3;margin:8px 0 10px;font-weight:800}
+.lede{color:var(--muted);font-size:14.5px;max-width:66ch}
+main{max-width:880px;margin:0 auto;padding:0 18px 72px}
+.part-head{display:flex;align-items:baseline;gap:10px;margin:42px 0 12px;padding-bottom:9px;border-bottom:1px solid var(--border)}
+.part-head:first-child{margin-top:28px}
+.part-head .no{color:var(--accent);font-weight:800;font-size:12px;letter-spacing:.12em;white-space:nowrap}
+.part-head h2{font-size:19px;font-weight:800}
+.part-head .pt-note{margin-left:auto;color:var(--muted);font-size:12px;white-space:nowrap}
+.mod{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:19px 20px 17px;margin:15px 0}
+.mod h3{font-size:16.8px;font-weight:800;margin-bottom:9px}
+.mod p{margin:6px 0}
+.sub{color:var(--muted);font-size:13px;margin-top:8px}
+.kw{color:var(--accent-ink);font-weight:700;font-style:normal}
+.tag{display:inline-block;background:var(--red-soft);color:var(--red);border-radius:6px;font-size:11.5px;font-weight:700;padding:1px 8px;margin-left:7px;vertical-align:2px;white-space:nowrap}
+figure{margin:13px 0 3px}
+figcaption{font-size:12.5px;color:var(--muted);margin-top:9px}
+.flow{display:flex;flex-direction:column}
+.fstep{background:var(--panel-2);border:1px solid var(--border);border-radius:var(--radius-s);padding:9px 14px}
+.fstep b{font-size:14.3px;display:block}
+.fstep span{display:block;font-size:12.9px;color:var(--muted)}
+.fjoin{align-self:center;color:var(--accent);font-weight:800;font-size:15px;line-height:1;padding:5px 0}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.duo .fstep{text-align:center}
+.trio{display:grid;gap:10px}
+.trio .fstep{text-align:center}
+.contrast{display:grid;gap:10px}
+.cpanel{border:1px solid var(--border);border-radius:var(--radius-s);padding:12px 14px;background:var(--panel-2)}
+.cpanel h4{font-size:14.2px;margin-bottom:6px}
+.cpanel.good{border-color:var(--accent);background:var(--accent-soft)}
+.cpanel.good h4{color:var(--accent-ink)}
+.cpanel.bad h4{color:var(--red)}
+.cpanel p,.cpanel li{font-size:13.3px}
+.cpanel ul,.defbox ul{list-style:none}
+.cpanel li{margin:3px 0;padding-left:14px;position:relative}
+.cpanel li::before{content:"·";position:absolute;left:2px;color:var(--accent-ink);font-weight:800}
+.cpanel.bad li::before{color:var(--red)}
+.gboard{display:grid;gap:10px}
+.fives{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.gp{border:1px solid var(--border);border-radius:var(--radius-s);padding:11px 13px;background:var(--panel-2)}
+.gp h4{font-size:13.8px;color:var(--accent-ink);margin-bottom:5px}
+.gp p{font-size:13.1px;margin:2px 0}
+.gp li{font-size:13.1px;margin:3px 0 3px 15px}
+.ngrid{display:grid;gap:8px;counter-reset:n}
+.ni{background:var(--panel-2);border:1px solid var(--border);border-radius:var(--radius-s);padding:9px 12px 9px 42px;position:relative;font-size:13.4px}
+.ni::before{counter-increment:n;content:counter(n);position:absolute;left:11px;top:10px;width:21px;height:21px;border-radius:50%;background:var(--accent-soft);color:var(--accent-ink);font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center}
+.ni b{font-size:13.6px}
+.ni .nd{color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0}
+.chip{background:var(--panel);border:1px solid var(--border);border-radius:999px;padding:4px 12px;font-size:12.7px}
+.chip b{color:var(--accent-ink)}
+.insight{background:var(--panel);border-left:3px solid var(--accent);border-radius:0 var(--radius-s) var(--radius-s) 0;padding:9px 13px;font-size:13.1px;color:var(--muted);margin:11px 0 3px}
+.insight b{color:var(--text)}
+.klist{list-style:none;display:grid;gap:6px;margin:8px 0}
+.klist li{background:var(--panel-2);border:1px solid var(--border);border-radius:var(--radius-s);padding:8px 12px;font-size:13.4px}
+.mrow{display:grid;grid-template-columns:92px 1fr;gap:10px;padding:9px 0;border-top:1px dashed var(--border);font-size:13.4px;align-items:start}
+.mrow:first-child{border-top:0;padding-top:2px}
+.mbad{color:var(--red);font-weight:700;font-size:13px;padding-top:1px}
+.mrow p b{color:var(--accent-ink)}
+.tflow{display:flex;align-items:stretch;gap:8px}
+.tstep{flex:1;background:var(--panel-2);border:1px solid var(--border);border-radius:var(--radius-s);padding:10px 12px;text-align:center}
+.tstep b{display:block;font-size:14.2px}
+.tstep span{display:block;font-size:12.6px;color:var(--muted);margin-top:2px}
+.tstep.limit{border-color:var(--red)}
+.tstep.limit b{color:var(--red)}
+.tarrow{align-self:center;color:var(--accent);font-weight:800}
+.tree{max-width:420px;margin:0 auto}
+.tree-root{background:var(--accent);color:var(--surface);font-weight:800;text-align:center;border-radius:999px;padding:8px 16px;font-size:14.5px}
+.tree-stem{width:2px;height:14px;background:var(--border);margin:0 auto}
+.tree-kids{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tree-node{background:var(--panel-2);border:1px solid var(--border);border-radius:var(--radius-s);padding:9px 10px;text-align:center}
+.tree-node b{display:block;font-size:13.4px;color:var(--accent-ink)}
+.tree-node span{font-size:12.4px;color:var(--muted)}
+.nest{border:2px solid var(--accent);border-radius:var(--radius);padding:12px 13px;background:var(--accent-soft)}
+.nest .nt{font-weight:800;color:var(--accent-ink);font-size:14px;margin-bottom:9px}
+.rcards{display:grid;gap:8px}
+.rcard{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-s);padding:10px 12px}
+.rcard b{display:block;font-size:13.6px;margin-bottom:2px}
+.rcard span{font-size:12.9px;color:var(--muted);display:block}
+.nest-note{font-size:12.4px;color:var(--muted);margin-top:8px}
+.role-duo{display:grid;gap:8px;margin-top:10px}
+.defbox{border:1px solid var(--border);background:var(--panel);border-radius:var(--radius-s);padding:11px 14px;margin-top:11px;font-size:13.3px}
+.defbox>b{display:block;font-size:13.8px;margin-bottom:4px;color:var(--accent-ink)}
+.defbox li{margin:3px 0;padding-left:13px;position:relative}
+.defbox li::before{content:"·";position:absolute;left:1px;color:var(--accent-ink);font-weight:800}
+.glue{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.glue-core{background:var(--accent);color:var(--surface);font-weight:800;border-radius:999px;padding:8px 16px;font-size:14px}
+.glue .chip{padding:6px 13px;font-size:12.9px}
+.drv-label{font-size:12.4px;color:var(--muted);font-weight:800;letter-spacing:.06em}
+.drvs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:5px 0 2px}
+.drv{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-s);padding:7px 10px;font-size:12.8px;text-align:center}
+.drv b{display:block;font-size:13px}
+.drv span{font-size:12.3px;color:var(--muted);display:block}
+.tri-wrap{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.tri-wrap svg{width:min(280px,100%);flex:none;margin:0 auto}
+.tg-lab{fill:var(--text);font-weight:700;font-size:17px;font-family:var(--font)}
+.tg-mid{fill:var(--muted);font-size:13px;font-family:var(--font)}
+.tg-dot{fill:var(--accent)}
+.tg-ln{fill:none;stroke:var(--accent);stroke-width:3;stroke-linejoin:round}
+.qbadge{flex:1;min-width:210px;border:1.5px dashed var(--accent);border-radius:var(--radius-s);padding:11px 14px;background:var(--accent-soft)}
+.qbadge b{color:var(--accent-ink);font-size:14px}
+.qbadge span{display:block;font-size:12.8px;color:var(--muted);margin-top:3px}
+@media(max-width:600px){
+  .tflow{flex-direction:column}
+  .tarrow{transform:rotate(90deg);align-self:center;padding:1px 0}
+  .mrow{grid-template-columns:80px 1fr}
+}
+@media(min-width:660px){
+  .contrast,.gboard.c2,.trio,.rcards,.role-duo,.drvs{grid-template-columns:1fr 1fr}
+  .trio{grid-template-columns:repeat(3,1fr)}
+  .ngrid.two{grid-template-columns:1fr 1fr}
+}
+</style>
+<style id="recording-agent-mobile-safety">
+/* Component-name-agnostic mobile safety net.
+   Structural guarantees are expressed against CSS Grid/Flex behaviour and
+   generic attribute hooks rather than a fixed class vocabulary, so generating
+   models may invent component names freely for any recording type. */
+*, *::before, *::after { box-sizing: border-box; }
+html { width: 100%; min-width: 0; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { width: 100%; min-width: 0; margin: 0; overflow-wrap: break-word; }
+main, header, footer, nav, section, article, aside, figure, div, ul, ol, li, dl, dd, details { min-width: 0; }
+img, picture, video, canvas, svg { display: block; max-width: 100%; height: auto; }
+pre, code, kbd, samp { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, blockquote, figcaption { overflow-wrap: anywhere; }
+input, textarea, select, button { max-width: 100%; font: inherit; }
+/* Any table gets a scroll container by intent or by generic hook. */
+.table-scroll, .table-wrap, .matrix-wrap, [data-table-scroll], [data-scroll-x] {
+  max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+.table-scroll > table, .table-wrap > table, .matrix-wrap > table,
+[data-table-scroll] > table, [data-scroll-x] > table { margin: 0; }
+/* Numbered step rows: keep body copy out of the counter track. */
+.step-item, [data-step-item] { grid-template-columns: 32px minmax(0, 1fr) !important; }
+.step-item::before, [data-step-item]::before { grid-column: 1 !important; grid-row: 1 !important; }
+.step-item > :empty, [data-step-item] > :empty { display: none !important; }
+.step-item > *, [data-step-item] > * { grid-column: 2 !important; min-width: 0 !important; }
+.data-value, .metric-value, [data-value] { max-width: 100%; font-variant-numeric: tabular-nums; }
+/* A single surviving child of ANY grid spans the full row. Applied to every
+   element that declares a grid, so unknown component names are covered too. */
+[class*="grid"] > :only-child,
+[class*="board"] > :only-child,
+[class*="cluster"] > :only-child,
+[class*="row"] > :only-child,
+[class*="split"] > :only-child,
+[class*="cols"] > :only-child,
+[class*="columns"] > :only-child,
+[class*="layout"] > :only-child,
+[class*="panel"] > :only-child,
+[data-grid] > :only-child,
+[data-cols] > :only-child {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+}
+@media (max-width: 600px) {
+  body { font-size: 14.5px !important; line-height: 1.62 !important; }
+  :where(body > main, body > .report-shell, body > .report, body > .container, body > [data-shell]) {
+    width: calc(100% - 40px) !important;
+    max-width: 100% !important;
+    margin-inline: auto !important;
+  }
+  h1 { font-size: 29px !important; line-height: 1.22 !important; letter-spacing: 0 !important; }
+  h2 { font-size: 22px !important; line-height: 1.3 !important; letter-spacing: 0 !important; }
+  h3 { font-size: 16px !important; line-height: 1.42 !important; letter-spacing: 0 !important; }
+  /* Generic collapse: every multi-column grid becomes single column unless it
+     explicitly opts into staying paired (data-keep-columns) or is a table. */
+  [class*="grid"]:not([data-keep-columns]),
+  [class*="board"]:not([data-keep-columns]),
+  [class*="split"]:not([data-keep-columns]),
+  [class*="cols"]:not([data-keep-columns]),
+  [class*="columns"]:not([data-keep-columns]),
+  [class*="layout"]:not([data-keep-columns]),
+  [data-grid]:not([data-keep-columns]) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  /* Compact numeric clusters may stay two-up, but a trailing odd card must
+     span both columns so no empty half-row is left on narrow screens. */
+  [data-keep-columns] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  [data-keep-columns] > :last-child:nth-child(odd) { grid-column: 1 / -1 !important; }
+  [data-span-all], [data-value-kind="formula"], [data-value-kind="range"] { grid-column: 1 / -1 !important; }
+  /* Horizontal flows become vertical. */
+  [class*="flow"], [class*="chain"], [class*="timeline"] { flex-direction: column !important; }
+  [class*="arrow"] { transform: rotate(90deg); min-height: 16px !important; }
+  table { font-size: 12.5px; }
+  th, td { padding: 9px 8px !important; }
+  nav { max-width: 100%; }
+  nav[data-scrollable] { overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+  button, summary, [role="button"] { min-width: 44px; min-height: 44px; }
+  nav a { display: inline-flex; min-width: 44px; min-height: 44px; padding: 6px 10px !important; align-items: center; justify-content: center; font-size: 12.5px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+</style>
+<style id="recording-agent-first-viewport-safety">
+body > :first-child { margin-top: 0 !important; }
+:where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+  [class*="hero"], [class*="cover"], [data-hero]
+):first-child {
+  min-height: auto !important;
+  max-height: none !important;
+  margin-top: 0 !important;
+  padding-top: min(40px, 8vw) !important;
+}
+@media (max-width: 600px) {
+  :where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+    [class*="hero"], [class*="cover"], [data-hero]
+  ):first-child { padding-top: 20px !important; }
+}
+</style>
+<style id="repair-safety-conflicts-v1">@media(max-width:600px){body > main:nth-child(2){padding-left:0!important;padding-right:0!important}}</style></head>
+<body>
+
+<header class="hero">
+  <div class="kicker">课堂笔记 · 团队合作专题</div>
+  <h1>团队合作与冲突管理</h1>
+  <p class="lede">本周从 empower others 收尾，进入 PPT3「冲突」重点，随后讲用人与思维定式；作业截止与历年考点已随文标注。</p>
+</header>
+
+<main>
+
+<div class="part-head"><span class="no">PART 1</span><h2>作业与考试安排</h2></div>
+
+<section class="mod">
+  <h3>作业提交安排</h3>
+  <figure data-visual-id="homework-deadline" data-visual-title="作业提交时间节点" data-visual-type="时间线示意图" data-visual-relation="现在可给老师看，周五上机当堂交并展示，最晚不超过周五当天" data-visual-source="周五的时候把作业交一下……反正不能超过当天啊">
+    <div class="tflow">
+      <div class="tstep"><b>现在</b><span>可先拿给老师看</span></div>
+      <span class="tarrow">→</span>
+      <div class="tstep"><b>周五上机</b><span>当堂提交并展示</span></div>
+      <span class="tarrow">→</span>
+      <div class="tstep limit"><b>截止</b><span>不晚于周五当天</span></div>
+    </div>
+  </figure>
+  <p>内容为上周五上机打印的 <b class="kw">3 页</b>，订在一起，写上<b class="kw">学号姓名</b>；可以写队友名字。检查时一页一页直接翻，写没写完都照翻。</p>
+</section>
+
+<section class="mod">
+  <h3>复习范围与出题风格</h3>
+  <p>出卷人托尼的风格多年不变：<b class="kw">围绕 PPT 和书</b>出题；老师课上补充的内容不在范围内，其他材料都不用看。</p>
+  <ul class="klist">
+    <li><b>10 个 key points</b>：可能出成选择题，对照样卷看题型。</li>
+    <li><b>样卷</b>：自己先看一遍，了解题型与分值分布。</li>
+  </ul>
+  <p class="sub">正文中标红的「考过」小签，为历年考过多次、要求掌握的内容。</p>
+</section>
+
+<section class="mod">
+  <h3>作业讲评：四类常见错误</h3>
+  <figure data-visual-id="homework-feedback-mistakes" data-visual-title="作业常见错误与修正" data-visual-type="错误修正对照板" data-visual-relation="答非所问、套话、太简略、概念混淆四类错误及对应修正方向" data-visual-source="答了一个其他的問題就变成了一个答非所问……你其他的都去改一下">
+    <div>
+      <div class="mrow" data-grid=""><span class="mbad">答非所问</span><p>把题目答成另一个问题（如 frame conversation 答成了另一个 resolution）→ <b>围绕标题作答</b></p></div>
+      <div class="mrow" data-grid=""><span class="mbad">套话模板</span><p>一段话套所有项目，还写了课上没讲过的栏目（如 advice to…）→ <b>针对具体事情写</b></p></div>
+      <div class="mrow" data-grid=""><span class="mbad">过于简略</span><p>如 advice availability 只列 123，太短 → <b>写具体、写详细</b></p></div>
+      <div class="mrow" data-grid=""><span class="mbad">概念混淆</span><p>把 transparency 理解成「没把主题说明确」→ <b>按概念本义理解</b>（见下）</p></div>
+    </div>
+  </figure>
+  <p class="sub">另外：直接让 AI 代答不可靠——这次它就答偏了题目。</p>
+</section>
+
+<section class="mod">
+  <h3>transparency（透明度）的正确含义</h3>
+  <figure data-visual-id="transparency-gap" data-visual-title="透明度不足的机制" data-visual-type="机制流程图" data-visual-relation="有人修饰想法、有人不愿表达，造成信息不对称，导致错误理解与错误共识" data-visual-source="有的人是moderate their thought process……导致了错误的理解或者错误的共识">
+    <div class="flow">
+      <div class="duo" data-grid="">
+        <div class="fstep"><b>修饰自己的想法</b><span>moderate their thought process</span></div>
+        <div class="fstep"><b>不愿表达想法与感受</b><span>不想沟通、不想表明</span></div>
+      </div>
+      <span class="fjoin">↓</span>
+      <div class="fstep"><b>信息不对称</b><span>有人知道需求与功能，有人不知道</span></div>
+      <span class="fjoin">↓</span>
+      <div class="fstep"><b>错误理解 · 错误共识</b><span>false consensus——其实并没有统一意见</span></div>
+    </div>
+  </figure>
+  <p>相关概念：<b class="kw">assumption threshold</b>——各人假设的门槛不统一，条件与约束不一样。</p>
+  <p class="sub">「ask question 产生 specific answers」的写法不对；概念本身对，但描述太少，要具体到事情上。</p>
+</section>
+
+<div class="part-head"><span class="no">PART 2</span><h2>团队合作基础（PPT2 延续）</h2></div>
+
+<section class="mod">
+  <h3>Empower others：赋权与信任</h3>
+  <figure data-visual-id="empower-structure" data-visual-title="Empower Others 的两个组成部分" data-visual-type="结构示意图" data-visual-relation="赋权担责与给予信任，共同构成 empower others 的两个组成部分" data-visual-source="empower others 就是 give responsibility and trust，给人权力责任，并信任他能完成">
+    <div class="tree">
+      <div class="tree-root">Empower others 赋能他人</div>
+      <div class="tree-stem"></div>
+      <div class="tree-kids" data-grid="">
+        <div class="tree-node"><b>Give responsibility</b><span>给权力、给责任</span></div>
+        <div class="tree-node"><b>Trust</b><span>相信他能完成</span></div>
+      </div>
+    </div>
+  </figure>
+  <p>配套的理念：</p>
+  <div class="chips">
+    <span class="chip"><b>伟大工作靠持之以恒</b></span>
+    <span class="chip"><b>Be happy</b> 乐于工作</span>
+    <span class="chip">不嘲讽、不挖苦他人</span>
+    <span class="chip"><b>Leave your ego behind</b> 虚心谦逊</span>
+    <span class="chip"><b>Think before action</b> 三思后行</span>
+    <span class="chip">自信 Be confident</span>
+  </div>
+</section>
+
+<section class="mod">
+  <h3>成为 team player 的行为清单</h3>
+  <figure data-visual-id="team-player-steps" data-visual-title="成为 team player 的行为分组" data-visual-type="分组行为板" data-visual-relation="行为按沟通倾听、应变执行、态度、尊重与团队优先四组组织" data-visual-source="collaborate active……communicate open……listen activity……adapt changes……fulfill your commitment">
+    <div class="gboard" data-grid="">
+      <div class="gp"><h4>沟通与倾听</h4><ul>
+        <li><b>Collaborate actively</b>：积极合作，不消极</li>
+        <li><b>Communicate openly</b>：公开沟通</li>
+        <li><b>Listen actively</b>：积极倾听——倾听是艺术，后面专讲</li>
+      </ul></div>
+      <div class="gp"><h4>应变与执行</h4><ul>
+        <li><b>Adapt to changes</b>：面对新挑战保持灵活——当前最大挑战是 AI，编程已接近高级程序员水平</li>
+        <li><b>Fulfill your commitment</b>：认真完成承诺</li>
+      </ul></div>
+      <div class="gp"><h4>态度</h4><ul>
+        <li><b>保持积极、建设性的态度</b>——态度决定一切：观点影响后续行动</li>
+        <li>以貌取人：先有了态度，行为就显出怠慢；觉得是「水课」，就会敷衍</li>
+      </ul></div>
+      <div class="gp"><h4>尊重与团队优先</h4><ul>
+        <li><b>Respect / encourage others</b>，参与解决问题</li>
+        <li><b>Share your knowledge</b>：共享经验见闻（美食、景点）——≠把作业共享给人抄</li>
+        <li><b>Give constructive feedback</b>；团队目标优先（prioritize team goals），承诺共同达成团队成功</li>
+      </ul></div>
+    </div>
+  </figure>
+</section>
+
+<section class="mod">
+  <h3>团队管理＝不确定性管理</h3>
+  <p>团队管理本质是 <b class="kw">uncertainty management</b>，总有活动可做。核心要求一句话：<b>don't sit idle and wait</b>——不闲坐等待，要有行动、有实施、有解决方法。</p>
+</section>
+
+<div class="part-head"><span class="no">PART 3</span><h2>冲突与有效协作（PPT3）</h2><span class="pt-note">考试重点部分</span></div>
+
+<section class="mod">
+  <h3>有效团队的三个特点</h3>
+  <figure data-visual-id="effective-team-traits" data-visual-title="有效团队三大特点" data-visual-type="特点对照图" data-visual-relation="公开沟通、参与投入、冲突管理三大特点，冲突管理与风险管理并列" data-visual-source="有效的团队有哪些特点……communication……Engagement……Conflict management……答几條就可以了">
+    <div class="trio" data-grid="">
+      <div class="fstep"><b>Communication</b><span>交流要合适，公开透明</span></div>
+      <div class="fstep"><b>Engagement</b><span>参与其中，沉浸投入</span></div>
+      <div class="fstep"><b>Conflict management</b><span>与风险管理（risk management）并重</span></div>
+    </div>
+  </figure>
+  <p class="sub">考试写出几条即可，不必写全。</p>
+</section>
+
+<section class="mod">
+  <h3>冲突的来源与应对</h3>
+  <figure data-visual-id="conflict-source-flow" data-visual-title="冲突的来源与应对" data-visual-type="机制流程图" data-visual-relation="语言与知识差异造成误读，引发言语冲突影响合作，应对是技能多样化" data-visual-source="很多冲突是语言啊知识啊造成的……言语冲突造成了影响项目进度……需要这个diversity of skills">
+    <div class="flow">
+      <div class="fstep"><b>语言与知识差异</b><span>语感、说话风格不同；同样的话，各人感受不一样</span></div>
+      <span class="fjoin">↓</span>
+      <div class="fstep"><b>被解读为冒犯</b><span>站在别人角度觉得不好听、像有意冒犯</span></div>
+      <span class="fjoin">↓</span>
+      <div class="fstep"><b>言语冲突</b><span>影响项目进度，影响合作（collaboration）</span></div>
+      <span class="fjoin">↓</span>
+      <div class="fstep"><b>应对：diversity of skills</b><span>每人技能不同；测试（修 bug）、文档同样重要，不能轻视</span></div>
+    </div>
+  </figure>
+</section>
+
+<section class="mod">
+  <h3>健康冲突与有害冲突</h3>
+  <figure data-visual-id="conflict-collab-relation" data-visual-title="健康冲突与有害冲突的对照" data-visual-type="对照关系图" data-visual-relation="健康冲突促进合作，是合作的一种形式；有害冲突导致决裂，不在讨论范围" data-visual-source="冲突是合作的一种形式……有害的冲突……导致公司倒闭……conflict is not fighting">
+    <div class="contrast" data-grid="">
+      <div class="cpanel good">
+        <h4>健康冲突（讨论范围内）</h4>
+        <ul>
+          <li>对项目方案、功能的争论与不同意见</li>
+          <li>是<b>合作的一种形式</b>，促进 collaboration</li>
+          <li>冲突不是负面：要对齐理解、形成共同图景，就需要健康冲突</li>
+          <li>Conflict is not fighting——不是战斗</li>
+        </ul>
+      </div>
+      <div class="cpanel bad">
+        <h4>有害冲突（不在讨论范围）</h4>
+        <ul>
+          <li>公司内斗拖垮公司、拉走员工另立山头</li>
+          <li>导致项目失败、公司陷入危机——实质是决裂</li>
+        </ul>
+      </div>
+    </div>
+  </figure>
+  <div class="defbox">
+    <b>合作（collaboration）的定义</b>
+    <ul>
+      <li>单个成员的贡献<b>不能独自决定项目成功</b>——完全指望一个人就是个人英雄主义</li>
+      <li>团队里<b>每个人都要独立履行自己的承诺</b>（individual commitment）；否则能干的人觉得「都被占便宜」，想单干</li>
+      <li>如足球：守门员、前锋、后卫各有价值——需要合作时，一个人产不出所有东西</li>
+    </ul>
+  </div>
+</section>
+
+<section class="mod">
+  <h3>项目约束：三维＋质量</h3>
+  <figure data-visual-id="constraint-model" data-visual-title="项目约束：三维加质量" data-visual-type="约束关系图" data-visual-relation="范围、成本、时间相互牵扯构成约束，软件工程再增加第四维质量" data-visual-source="time、scope和cost三个是一个约束……正规的软件工程书里面还要加上一个quality……保质保量在有限的期限内完成任务">
+    <div class="tri-wrap">
+      <svg viewBox="0 0 340 288" role="img" aria-label="范围、成本、时间相互牵扯的三角约束">
+        <path class="tg-ln" d="M170 50 L64 236 L276 236 Z"></path>
+        <circle class="tg-dot" cx="170" cy="50" r="6"></circle>
+        <circle class="tg-dot" cx="64" cy="236" r="6"></circle>
+        <circle class="tg-dot" cx="276" cy="236" r="6"></circle>
+        <text class="tg-lab" x="170" y="32" text-anchor="middle">时间 Time</text>
+        <text class="tg-lab" x="60" y="266" text-anchor="middle">成本 Cost</text>
+        <text class="tg-lab" x="282" y="266" text-anchor="middle">范围 Scope</text>
+        <text class="tg-mid" x="170" y="170" text-anchor="middle">三者相互牵扯</text>
+      </svg>
+      <div class="qbadge">
+        <b>第四维 · Quality 质量</b>
+        <span>正规软件工程书都要求加上：保质保量、在期限内完成。同样按时交卷，分数（质量）不一定——谁 bug 最少，也是要署名的。</span>
+      </div>
+    </div>
+  </figure>
+  <p>任务要求包含<b class="kw">预期结果、有效成本、预期时间</b>，落到三角约束上。另有 <b>pressure to deliver</b>：像交作业一样，不到截止日不着急，到点不论质量都必须交付。</p>
+</section>
+
+<section class="mod">
+  <h3>团队成功的相处之道</h3>
+  <figure data-visual-id="team-success-keys" data-visual-title="团队成功的关键要点" data-visual-type="要点板" data-visual-relation="勤奋积累、反思效率、激励团队与忍受妥协、取舍、容忍等相处之道共同支撑团队成功" data-visual-source="a well oiled machine can make miracles……step aside……inspire the team……endure……compromises……give and take">
+    <ul class="klist">
+      <li><b>A well-oiled machine can make miracles</b>：润滑好的机器能创造奇迹——脑要常动，每天进步一点，量变积累成质变</li>
+      <li>有时要 <b>step aside</b>：停下来审视效率问题；并适时激励团队（inspire the team）</li>
+      <li><b>容忍成员行为差异</b>：同事带早餐味道大——提醒、建议换清淡的或调座位；办公室食物曾引来松鼠咬坏椅子</li>
+      <li><b>持续妥协</b>（continuous compromises）、懂得<b>取舍</b>（give and take）、<b>容忍他人犯错</b>——自己同样会犯错</li>
+    </ul>
+  </figure>
+</section>
+
+<section class="mod">
+  <h3>团队成功十个关键点<span class="tag">可能出选择题</span></h3>
+  <figure data-visual-id="ten-key-points" data-visual-title="团队成功十个关键点" data-visual-type="编号要点板" data-visual-relation="从核心沟通到庆祝成功，十条关键点构成团队成功清单" data-visual-source="第一个Career communication……celebrate successes">
+    <div class="ngrid two" data-grid="">
+      <div class="ni"><b>Candid communication</b><span class="nd">——公开、如实、持续地沟通</span></div>
+      <div class="ni"><b>Establish goals and roles</b><span class="nd">——目标与角色清晰：像瑞幸各干一摊；留模糊空间就没人做</span></div>
+      <div class="ni"><b>Trust and respect</b><span class="nd">——建立信任文化：多疑招致反感与疏离</span></div>
+      <div class="ni"><b>Embrace diversity</b><span class="nd">——拥抱多样与不同</span></div>
+      <div class="ni"><b>Effective leadership</b><span class="nd">——strong（一人拍板）或 supportive（合伙人共决）；一人拍板不可能永远对，三个臭皮匠顶个诸葛亮</span></div>
+      <div class="ni"><b>Feedback and recognition</b><span class="nd">——建设性反馈，并承认他人成绩</span></div>
+      <div class="ni"><b>Use collaboration tools</b><span class="nd">——在线文档可跟踪、有据可查，难抵赖难甩锅；如电子支付后假币绝迹</span></div>
+      <div class="ni"><b>Adaptability</b><span class="nd">——团队内的适应力</span></div>
+      <div class="ni"><b>Regular team check-ins</b><span class="nd">——定期到场：缺课缺勤就会错过关键信息与考点</span></div>
+      <div class="ni"><b>Celebrate successes</b><span class="nd">——用期权、股票、奖金兑现，不只口头欢呼</span></div>
+    </div>
+  </figure>
+</section>
+
+<div class="part-head"><span class="no">PART 4</span><h2>团队动力与个人</h2></div>
+
+<section class="mod">
+  <h3>团队动力的四个方面</h3>
+  <p>team dynamics 指影响团队运转的几个因素：</p>
+  <figure data-visual-id="team-dynamics-4factors" data-visual-title="团队动力的四个方面" data-visual-type="结构示意图" data-visual-relation="情形、人的应对、思维定式与驱动原则四方面共同构成影响团队的 dynamics" data-visual-source="team dynamics……第一个situation……What people do in project……Mindset……The principles that drive great cre">
+    <div class="gboard" data-grid="">
+      <div class="gp"><h4>① Situation 情形</h4><p>项目中遇到的障碍（obstacles）</p></div>
+      <div class="gp"><h4>② What people do 应对</h4><p>遇到困难后如何 deal with、tackle</p></div>
+      <div class="gp"><h4>③ Mindset 思维定式</h4><p>参与者如何看待与接触情形——如以貌取人的思维惯性；各人敏感度不同</p></div>
+      <div class="gp"><h4>④ Principles 原理</h4><p>驱动优秀、有创造性团队的特征与方法</p></div>
+    </div>
+  </figure>
+</section>
+
+<section class="mod">
+  <h3>团队中个人的五种特征</h3>
+  <figure data-visual-id="individuals-5traits" data-visual-title="Great teams 中个人的五种特征" data-visual-type="特征要点板" data-visual-relation="依靠反馈、证明价值、过度承诺、难以放手、短痛换长益五种特征刻画团队中的个人" data-visual-source="strive on constructive feedback……seek to prove their value……over commit themselves……struggle to reli">
+    <div class="ngrid" data-grid="">
+      <div class="ni"><b>Strive on constructive feedback</b><span class="nd">——努力提供建设性反馈；收到反馈意味着有人关注并认可其优点</span></div>
+      <div class="ni"><b>Seek to prove their value</b><span class="nd">——设计者常有持续的不安感：怕尽力了却没有形成有效贡献</span></div>
+      <div class="ni"><b>Over-commit themselves</b><span class="nd">——难以说 no：渴望贡献，来者不拒，超出承载</span></div>
+      <div class="ni"><b>Struggle to relinquish control</b><span class="nd">——不愿放手，怕努力在妥协中被浪费（感冒也硬撑上班）</span></div>
+      <div class="ni"><b>Short-term pain for long-term gain</b><span class="nd">——接受短痛换长益：有意义的贡献不易，解决核心挑战后回报也大</span></div>
+    </div>
+  </figure>
+</section>
+
+<section class="mod">
+  <h3>团队合作的五个中心思想</h3>
+  <figure data-visual-id="five-ideas" data-visual-title="团队合作的五个中心思想" data-visual-type="结构示意图" data-visual-relation="行为、思维定式、自省、共情与设计成功五个方面构成团队合作的中心思想" data-visual-source="五个中心的思想……behavior……mindset……self reflection……empathy……design success">
+    <div class="fives">
+      <div class="gp"><h4>① Behavior 行为</h4><p>specific / general、passive / active——行为是判断冲突与障碍的依据</p></div>
+      <div class="gp"><h4>② Mindset 思维</h4><p>attitude、perception、reaction</p></div>
+      <div class="gp"><h4>③ Self-reflection 自省</h4><p>从自己角度反思：如何改进</p></div>
+      <div class="gp"><h4>④ Empathy 共情</h4><p>relate to others——换位思考</p></div>
+      <div class="gp"><h4>⑤ Design success</h4><p>marry the dimensions：以质量与完成度衡量成败</p></div>
+    </div>
+  </figure>
+  <p class="sub">书上接下来讲的 7 个方面，即下面的「成功团队七个特征」。</p>
+</section>
+
+<section class="mod">
+  <h3>成功团队的七个特征</h3>
+  <figure data-visual-id="winning-team-dynamics-7" data-visual-title="成功团队的七个特征" data-visual-type="编号要点板" data-visual-relation="从共同目标到参与式领导，七个特征构成 winning team dynamics" data-visual-source="第一个是shared purpose and goal……participate leadership avoid micro management">
+    <div class="ngrid two" data-grid="">
+      <div class="ni"><b>Shared purpose and goals</b><span class="nd">——共同的目标</span></div>
+      <div class="ni"><b>Trust and openness</b><span class="nd">——信任与开放</span></div>
+      <div class="ni"><b>Willingness to acknowledge and correct mistakes</b><span class="nd">——愿承认并改正错误：需要勇气，多数人的第一反应是甩锅</span></div>
+      <div class="ni"><b>Diversity and inclusion</b><span class="nd">——多元包容</span></div>
+      <div class="ni"><b>Sense of belonging</b><span class="nd">——归属感（后面还会讲到）</span></div>
+      <div class="ni"><b>Consensus decision making</b><span class="nd">——决策要有共识</span></div>
+      <div class="ni"><b>Participative leadership, avoid micromanagement</b><span class="nd">——参与式（合伙人式）领导，共同决策；避免微管理：暗箱操作、个人决策会引发不满，被认为不公</span></div>
+    </div>
+  </figure>
+</section>
+
+<div class="part-head"><span class="no">PART 5</span><h2>角色与用人</h2></div>
+
+<section class="mod">
+  <h3>个人贡献者的三方面<span class="tag">考过</span></h3>
+  <figure data-visual-id="contributor-3aspects" data-visual-title="个人贡献者的三方面" data-visual-type="编号要点板" data-visual-relation="无人能独立完成所有事、每人贡献范围不同、能在技能与责任间切换三方面界定贡献者" data-visual-source="We do work of property independent……we will contribute in range of skills……move easily between the d">
+    <div class="gboard" data-grid="">
+      <div class="gp"><h4>① 没人能独自完成一切</h4><p>任何人都无法独立完成项目的全部工作</p></div>
+      <div class="gp"><h4>② 贡献范围各不同</h4><p>每人贡献的技能与责任范围（range）不一样</p></div>
+      <div class="gp"><h4>③ 能自如切换</h4><p>在不同技能与责任之间轻松移动（move easily）</p></div>
+    </div>
+  </figure>
+</section>
+
+<section class="mod">
+  <h3>典型项目的四个角色</h3>
+  <p class="sub">书 21 页：expertise、stakeholders、core team、managers。</p>
+  <figure data-visual-id="team-roles-4" data-visual-title="典型团队的四个角色" data-visual-type="角色结构图" data-visual-relation="manager 从 designer 中选出（包含关系），stakeholders 是最终受益方，领域专家提供业务知识" data-visual-source="这个manager管理这些designers……Stakeholders……最终的受益者或者是投资人……Subject matter experts">
+    <div class="nest">
+      <div class="nt">Core team 核心团队</div>
+      <div class="rcards" data-grid="">
+        <div class="rcard"><b>Designer 设计者</b><span>产出文档与产品：写文档、代码、测试（相当于开发人员）；决定产品如何工作、外观与行为（how to behave）</span></div>
+        <div class="rcard"><b>Manager 管理者</b><span>从 designer 中选出：确保团队履约交付、制定计划并推动成功执行——即项目经理</span></div>
+      </div>
+      <p class="nest-note">Manager 管理 designers——两者是包含关系。</p>
+    </div>
+    <div class="role-duo" data-grid="">
+      <div class="rcard"><b>Stakeholders 利益相关方</b><span>最终对项目成功负责的人，是产品最终的内部所有者/拥护者——即最终受益者、投资人，如甲方。奥巴马曾称中国为中美关系中的 stakeholder。</span></div>
+      <div class="rcard"><b>Expertise 领域专家（SME）</b><span>业务逻辑隔行如隔山（电力 vs 金融）；有时就是 designer 本人，有时是产品用户或有特殊洞见的人，如行业联合会。</span></div>
+    </div>
+  </figure>
+</section>
+
+<section class="mod">
+  <h3>角色与任务分配</h3>
+  <figure data-visual-id="role-assignment-principles" data-visual-title="角色分配的原则与边界" data-visual-type="原则要点板" data-visual-relation="按个性与业绩分配，适当变换并明确职责；任务需自愿、有期限、有激励" data-visual-source="Risks should be minimized appointing roles……personality……根据他的业绩来……The role are should be change">
+    <div class="gboard" data-grid="">
+      <div class="gp"><h4>分配角色的原则</h4><ul>
+        <li><b>按个性</b>：外向/内向适配不同角色</li>
+        <li><b>按业绩</b>：能力强、靠谱的人承担关键部分</li>
+        <li><b>角色要变换</b>：留一点挑战，避免总是重复</li>
+        <li><b>职责写明</b>：像机房岗位职责上墙，出问题知道找谁</li>
+        <li>一身多角（项目经理兼开发）常见，但混合角色的<b>风险应尽量减小</b></li>
+      </ul></div>
+      <div class="gp"><h4>任务变成承诺的条件</h4><ul>
+        <li><b>自愿</b>（voluntary）承担</li>
+        <li><b>明确交付日期</b>（deadline）</li>
+        <li><b>明确激励</b>（clearly motivated）：如项目奖金分成</li>
+        <li><b>正视问题与风险</b>：承认项目的危机</li>
+        <li><b>践行承诺文化</b>：言必行、行必果；只吹牛的员工会被孤立</li>
+      </ul></div>
+    </div>
+  </figure>
+  <p class="sub">有时会被迫参与未承诺、不同意的事——既然在团队里，仍要完成。</p>
+</section>
+
+<section class="mod">
+  <h3>允许「小九九」，保持视角多样</h3>
+  <ul class="klist">
+    <li><b>「My baby」</b>：允许每人在项目里有一点私心小盘算——多挣钱、学新东西、攒核心技术（哪怕为了跳槽）</li>
+    <li><b>视角必须多样</b>（diverse perspectives）：不能全是同一角色；一山不容二虎——顶尖程序员意见不合时，技术路线就难定，强强联手未必最好</li>
+    <li><b>个人目标</b>：与他的信念对齐（align with beliefs）；人喜欢与众不同、想要挑战与有趣的工作</li>
+  </ul>
+</section>
+
+<section class="mod">
+  <h3>方法、过程与项目参数</h3>
+  <figure data-visual-id="method-vs-process" data-visual-title="方法与过程的区分" data-visual-type="概念对照图" data-visual-relation="方法是做事方式的系统总称，过程是一系列动作（如流程图），二者层级不同" data-visual-source="macOS指的是a system of macOS这个方法的一个总称……过程是a series of action, 就是相当于我们呃画的流程图">
+    <div class="contrast" data-grid="">
+      <div class="cpanel"><h4>Method 方法</h4><p>做事方式的系统总称（a system of methods）；其下包含 methodologies、processes、techniques。</p></div>
+      <div class="cpanel"><h4>Process 过程</h4><p>一系列动作（a series of actions）——相当于流程图。</p></div>
+    </div>
+  </figure>
+  <p>配置活动时考虑：设计的<b class="kw">格式、详细程度、依赖关系</b>；选用有用的过程（usable processes）与正确的技术。</p>
+  <p>项目参数（project parameters）：</p>
+  <div class="chips">
+    <span class="chip"><b>Scope / Size</b> 规模</span>
+    <span class="chip"><b>Time</b> 时间</span>
+    <span class="chip"><b>Cost</b> 成本（人工工资）</span>
+    <span class="chip"><b>Quality</b> 质量（第四维）</span>
+    <span class="chip"><b>Geography</b> 地理位置</span>
+    <span class="chip"><b>Context</b> 情境</span>
+  </div>
+</section>
+
+<section class="mod">
+  <h3>团队的胶水：六个要素</h3>
+  <figure data-visual-id="glue-of-team" data-visual-title="团队融洽的六个要素" data-visual-type="要素关系图" data-visual-relation="尊重、谦逊、共情、开放沟通、相互支持与策略性交流像胶水一样维持团队融洽" data-visual-source="the glue of the team……respect……humility……empathy……open communication……support……换个方式，这就是讲的策略">
+    <div class="glue">
+      <span class="glue-core">Glue 胶水</span>
+      <span class="chip"><b>Respect</b> 相互尊重</span>
+      <span class="chip"><b>Humility</b> 谦逊</span>
+      <span class="chip"><b>Empathy</b> 共情</span>
+      <span class="chip"><b>Open communication</b> 开放沟通</span>
+      <span class="chip"><b>Support</b> 相互支持，带出最好表现</span>
+      <span class="chip"><b>Strategic communication</b> 策略性交流</span>
+    </div>
+  </figure>
+  <p class="sub">共情需要开放沟通托底；对固执的人，劝不动就换个方式——这就是策略。</p>
+</section>
+
+<section class="mod">
+  <h3>接纳差异，认识自己</h3>
+  <p>前提是承认 <b class="kw">we are different</b>——「林子大了什么鸟都有」，先接受差异再合作。先自查几个问题：</p>
+  <div class="chips">
+    <span class="chip">爱打断别人吗？</span>
+    <span class="chip">约好的会常迟到吗？</span>
+    <span class="chip">关注细节还是大局？</span>
+    <span class="chip">偏好哪类任务？</span>
+    <span class="chip">邮件回得快吗？</span>
+    <span class="chip">待人如待己，还是睚眦必报？</span>
+    <span class="chip">超载时能说 no 吗？</span>
+  </div>
+  <p>再认性格画像：<b class="kw">热情、健谈、懒散、自律、社交明星</b>，以及两种要警惕的——「<b>我说了算</b>」（自信过头成自大）与「<b>这是你的错</b>」（推卸责任）。</p>
+  <div class="insight"><b>要点</b>：无论哪种性格都有积极一面；混合多样通常最好；个性不合适不妨做点改变（如上课少讲闲话）；也提防不想要的改变——如领导视察时的表面迎合。</div>
+</section>
+
+<section class="mod">
+  <h3>挑人：业绩起步，多维补充</h3>
+  <figure data-visual-id="pick-best-dimensions" data-visual-title="挑人：从单一业绩到多维评价" data-visual-type="对照流程图" data-visual-relation="track record 是最直观的挑选依据，但贡献无法用单一起度衡量，需补充多维评价" data-visual-source="What is the track record……唯一的一个维度来衡量是吧……What are others opinion……What do customer say……How did she m">
+    <div class="flow">
+      <div class="fstep"><b>最直观：track record 业绩记录</b><span>教育里看 GPA（3.8 / 4.0 是好学生）；工作里看月度销冠</span></div>
+      <span class="fjoin">↓</span>
+      <div class="fstep"><b>但业绩不是全部</b><span>业绩差≠不努力；贡献无法用单一维度衡量</span></div>
+      <span class="fjoin">↓</span>
+      <div class="fstep"><b>补充多维评价</b><span>他人评价 · 客户反馈 · 应对变更与困难 · 对团队氛围（chemistry）的影响 · 处理客户的能力</span></div>
+    </div>
+  </figure>
+</section>
+
+<div class="part-head"><span class="no">PART 6</span><h2>思维定式（mindset）</h2></div>
+
+<section class="mod">
+  <h3>思维定式的机制</h3>
+  <p>mindset 是脑中先入为主的习惯性想法，属心理学元素。团队要一起工作、适应环境变化与未预测事件、鼓励试验——都得先过思维这一关。</p>
+  <figure data-visual-id="attitude-chain" data-visual-title="思维定式的四环节与驱动因子" data-visual-type="机制链示意图" data-visual-relation="个人历史与经验驱动感知，感知形成态度，态度决定处置与行为；同一句话因人解读不同" data-visual-source="什么是perception？Perception是how to link with thing……attitude是how to act……decide course of action……Drive">
+    <div>
+      <div class="drv-label">DRIVERS 驱动因子</div>
+      <div class="drvs" data-grid="">
+        <div class="drv"><b>个人历史</b><span>成长环境、家教与老师的处事风格</span></div>
+        <div class="drv"><b>个人经历</b><span>experience——从经历中学来</span></div>
+      </div>
+      <span class="fjoin">↓ 塑造</span>
+      <div class="fstep"><b>Perception 感知</b><span>如何解读：同一句话，敏感者视为冒犯，大咧者觉得无所谓</span></div>
+      <span class="fjoin">↓</span>
+      <div class="fstep"><b>Attitude 态度</b><span>如何反应——先入为主的观点（如以貌取人）</span></div>
+      <span class="fjoin">↓</span>
+      <div class="fstep"><b>Disposition 处置</b><span>决定行动方案（decide course of action）</span></div>
+      <span class="fjoin">↓</span>
+      <div class="fstep"><b>Behavior 行为</b><span>态度最终显现在行动上：怠慢、回怼或友好</span></div>
+    </div>
+  </figure>
+</section>
+
+<section class="mod">
+  <h3>固定思维 vs 成长思维</h3>
+  <figure data-visual-id="mindset-fixed-growth" data-visual-title="固定思维与成长思维对照" data-visual-type="对照关系图" data-visual-relation="固定思维不可变属灾难性，成长思维相信努力可改变、善于纳谏" data-visual-source="定式思维就是the mindset cannot change……Growth mindset,就是hard work will make difference">
+    <div class="contrast" data-grid="">
+      <div class="cpanel bad">
+        <h4>Fixed mindset 定式思维</h4>
+        <ul>
+          <li>无论什么情况，思维习惯都不会变</li>
+          <li>灾难性的：「不撞南墙不回头」</li>
+          <li>成见如大山——陈旧观念难以撼动</li>
+        </ul>
+      </div>
+      <div class="cpanel good">
+        <h4>Growth mindset 成长思维</h4>
+        <ul>
+          <li>Hard work will make difference——努力能带来改变</li>
+          <li>相信人是可以改变思维的</li>
+          <li>善于纳谏：能听进批评（take criticism is important）</li>
+        </ul>
+      </div>
+    </div>
+  </figure>
+  <div class="insight"><b>提示</b>：忠言逆耳——肯指出你缺点的人值得深交；天天被吹捧包围会形成信息孤岛，公司容易因此出事。</div>
+</section>
+
+<section class="mod">
+  <h3>四种思维定式<span class="tag">考过多次 · 要会填空</span></h3>
+  <p class="sub">先看第一组对照：adaptive（自适应）vs rigid（机械）——好与不好的分野。</p>
+  <figure data-visual-id="mindset-4kinds" data-visual-title="四种思维定式与考点标注" data-visual-type="对照与预告板" data-visual-relation="adaptive 与 rigid 三方面对照；collective、assertive 下周讲且标红考过多次" data-visual-source="第一种是adaptive mindset……第二个是collective mindset，第三个是assertive mindset……3个是红色的">
+    <div class="contrast" data-grid="">
+      <div class="cpanel good">
+        <h4>Adaptive 自适应<span class="tag">考过</span></h4>
+        <ul>
+          <li>感知：寻找不同方法解题，看到机会</li>
+          <li>态度：乐于检验假设、尝试非正式方法，喜欢新事物</li>
+          <li>处置：愿在正式流程之外采用新方法</li>
+        </ul>
+      </div>
+      <div class="cpanel bad">
+        <h4>Rigid 机械 / 僵化</h4>
+        <ul>
+          <li>感知：只见一条解题路，失效也不改</li>
+          <li>态度：对流程戒备防御，死守流程</li>
+          <li>处置：坚持只用既有流程——墨守成规</li>
+        </ul>
+      </div>
+    </div>
+  </figure>
+  <ul class="klist">
+    <li><b>Collective mindset 集体思维<span class="tag">考过</span></b>——三个臭皮匠顶个诸葛亮</li>
+    <li><b>Assertive mindset 自信主动<span class="tag">考过</span></b>——主动、自信，不被动</li>
+  </ul>
+  <p class="sub">这两项下周展开讲；今天缺课，至少错过一个考试题目。</p>
+</section>
+
+</main>
+
+<template id="share-cover"><svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#f3f6f5"></rect>
+  <circle cx="256" cy="258" r="168" fill="none" stroke="#0c7a6e" stroke-width="7"></circle>
+  <circle cx="256" cy="212" r="80" fill="#0c7a6e" opacity="0.88"></circle>
+  <circle cx="210" cy="292" r="80" fill="#4cc9ba" opacity="0.82"></circle>
+  <circle cx="302" cy="292" r="80" fill="#0a5f56" opacity="0.8"></circle>
+</svg></template>
+
+
+</body></html>

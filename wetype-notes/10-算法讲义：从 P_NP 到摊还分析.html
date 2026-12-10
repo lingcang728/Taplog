@@ -1,0 +1,1063 @@
+<!DOCTYPE html><html lang="zh-CN" data-recap-state="ok"><head><script>(function () {
+  var RESIZE = 'voice-recorder:resize';
+  var MEASURE = 'voice-recorder:measure';
+  var SCROLL = 'voice-recorder:scroll';
+  var STATE_ATTRIBUTE = 'data-recap-state';
+  var DEFAULT_STATE = 'ok';
+  var MEASURE_FALLBACK_DELAY = 120;
+  var pending = false;
+  var pendingTimer = null;
+  var lastHeight = 0;
+  var lastBackgroundColor;
+  var raf = window.requestAnimationFrame
+    || window.webkitRequestAnimationFrame
+    || function (callback) { return setTimeout(callback, 16); };
+
+  function readState() {
+    try {
+      return document.documentElement.getAttribute(STATE_ATTRIBUTE) || DEFAULT_STATE;
+    } catch (error) {
+      return DEFAULT_STATE;
+    }
+  }
+
+  function isBlankColor(color) {
+    return !color || color === 'transparent' || /^rgba\([^)]*,\s*0\s*\)$/.test(color);
+  }
+
+  function readBackgroundColor() {
+    try {
+      var elements = [document.body, document.documentElement];
+      for (var i = 0; i < elements.length; i += 1) {
+        if (!elements[i]) continue;
+        var color = getComputedStyle(elements[i]).backgroundColor;
+        if (isBlankColor(color)) continue;
+        // 半透明色无法直接作为外层底色，交给现有主题默认色兜底。
+        if (/^rgba\(/.test(color) && !/,\s*1\s*\)$/.test(color)) return '';
+        return color;
+      }
+    } catch (error) {
+      // 取色失败不影响高度同步。
+    }
+    return '';
+  }
+
+  function measure() {
+    pending = false;
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+    var body = document.body;
+    if (!body) return;
+    var style = getComputedStyle(body);
+    var height = Math.ceil(Math.max(body.scrollHeight, body.offsetHeight)
+      + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0));
+    var backgroundColor = readBackgroundColor();
+    if (height <= 0 || (height === lastHeight && backgroundColor === lastBackgroundColor)) return;
+    lastHeight = height;
+    lastBackgroundColor = backgroundColor;
+    window.parent.postMessage({
+      type: RESIZE,
+      height: height,
+      backgroundColor: backgroundColor,
+      state: readState(),
+    }, '*');
+  }
+
+  function reportHeight() {
+    if (pending) return;
+    pending = true;
+    // rAF 在后台标签或被节流时可能长期不触发，用定时器兜底解锁，避免闩锁永久卡住。
+    pendingTimer = setTimeout(measure, MEASURE_FALLBACK_DELAY);
+    raf(measure);
+  }
+
+  window.addEventListener('message', function (event) {
+    if (event.source !== window.parent || !event.data || event.data.type !== MEASURE) return;
+    lastHeight = 0;
+    reportHeight();
+  });
+
+  function scrollToAnchor(hash) {
+    if (window.parent === window || !hash || hash.charAt(0) !== '#') return;
+    // 保留原生导航，直接读取浏览器选中的目标；ID 编码、旧式 name 和 :target 语义均由浏览器处理。
+    var target = document.querySelector(':target');
+    if (!target) {
+      var name = hash.slice(1);
+      try { name = decodeURIComponent(name); } catch (error) { /* 保留非标准编码的 ID。 */ }
+      if (name && name.toLowerCase() !== 'top') return;
+    }
+    if (target && !target.getClientRects().length) return;
+    // :target 或正文 hashchange 处理可能展开内容，先同步高度，避免父页按旧高度截断坐标。
+    measure();
+    // 使用正文文档坐标：原生导航可能先滚动旧尺寸的 iframe，全文扩高后内部滚动会归零。
+    var top = target ? target.getBoundingClientRect().top + (window.pageYOffset || 0) : 0;
+    if (target) top -= parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+    if (!isFinite(top)) return;
+    window.parent.postMessage({ type: SCROLL, top: Math.max(0, top) }, '*');
+  }
+
+  if (document.addEventListener) {
+    document.addEventListener('click', function (event) {
+      if (event.defaultPrevented || event.button !== 0
+        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var link = event.target;
+      while (link && (!link.tagName || link.tagName.toLowerCase() !== 'a')) link = link.parentNode;
+      if (!link || window.parent === window) return;
+      var previousURL = window.location.href;
+      // 捕获阶段只观察。等正文的 document/window 委托及默认动作完成后再检查是否被取消。
+      setTimeout(function () {
+        if (event.defaultPrevented || window.location.href !== previousURL || link.hasAttribute('download')) return;
+        var base = document.querySelector('base[target]');
+        var target = link.getAttribute('target') || (base && base.getAttribute('target'));
+        if (target && target.toLowerCase() !== '_self') return;
+        var href = link.href;
+        if (typeof href !== 'string' || href !== previousURL) return;
+        var separator = href.indexOf('#');
+        // 只补同一 URL 的重复点击；新的 fragment 由原生导航和 hashchange 处理。
+        if (separator >= 0) scrollToAnchor(href.slice(separator));
+      }, 0);
+    }, true);
+  }
+  window.addEventListener('hashchange', function () {
+    var href = window.location.href;
+    setTimeout(function () {
+      if (window.location.href !== href) return;
+      var separator = href.indexOf('#');
+      // location.hash 无法区分没有 fragment 和空 #；前者保留浏览器的历史位置恢复。
+      if (separator >= 0) scrollToAnchor(href.slice(separator));
+    }, 0);
+  });
+
+  function watchImages() {
+    var images = document.images || [];
+    for (var i = 0; i < images.length; i += 1) {
+      if (images[i].complete || !images[i].addEventListener) continue;
+      images[i].addEventListener('load', reportHeight);
+      images[i].addEventListener('error', reportHeight);
+    }
+  }
+
+  function observe() {
+    if (window.ResizeObserver) {
+      var sizeObserver = new ResizeObserver(reportHeight);
+      sizeObserver.observe(document.documentElement);
+      if (document.body) sizeObserver.observe(document.body);
+    }
+    if (window.MutationObserver) {
+      // 子树变化也要观察：未标注宽高的图片和异步样式都会改变正文高度。
+      new MutationObserver(reportHeight).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme'],
+        childList: true,
+        subtree: true,
+      });
+    }
+    if (window.matchMedia) {
+      var theme = window.matchMedia('(prefers-color-scheme: dark)');
+      if (theme.addEventListener) theme.addEventListener('change', reportHeight);
+      else if (theme.addListener) theme.addListener(reportHeight);
+    }
+    watchImages();
+    reportHeight();
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+      document.fonts.ready.then(reportHeight);
+    }
+  }
+
+  if (document.readyState === 'loading' && document.addEventListener) {
+    document.addEventListener('DOMContentLoaded', observe);
+  } else {
+    observe();
+  }
+  window.addEventListener('load', reportHeight);
+  window.addEventListener('resize', reportHeight);
+})();</script>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1" name="viewport">
+<meta content="substantive" name="content-status">
+<title>算法讲义：从 P/NP 到摊还分析</title>
+<meta content="mixed" name="artifact-kind">
+<style>
+:root{
+  --page-bg:#f6f7fb;
+  --card-bg:#ffffff;
+  --fig-bg:#fafbfd;
+  --soft:#f1f3f9;
+  --track:#e8ebf4;
+  --text:#1c2130;
+  --text-2:#4c5468;
+  --text-3:#8a90a3;
+  --accent:#4054d6;
+  --accent-soft:#eef1fc;
+  --on-accent:#ffffff;
+  --accent-2:#0b8f83;
+  --accent-2-soft:#e4f4f0;
+  --insight-bg:#eff4f1;
+  --amber:#a8680f;
+  --warn:#b23a31;
+  --warn-soft:#fbeae8;
+  --ok:#177e52;
+  --ok-soft:#e4f4ec;
+  --border:#e3e6ef;
+  --radius:14px;
+  --font:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",-apple-system,"Segoe UI",sans-serif;
+  color-scheme:light dark;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --page-bg:#0f1117;
+    --card-bg:#171a23;
+    --fig-bg:#12151e;
+    --soft:#1d212d;
+    --track:#262b3a;
+    --text:#e8eaf2;
+    --text-2:#a9b0c4;
+    --text-3:#6f7690;
+    --accent:#8f9ffb;
+    --accent-soft:#1f2647;
+    --on-accent:#0e1322;
+    --accent-2:#5fd0c0;
+    --accent-2-soft:#14312d;
+    --insight-bg:#16211d;
+    --amber:#e0b264;
+    --warn:#ef8b7b;
+    --warn-soft:#3a221f;
+    --ok:#57c896;
+    --ok-soft:#143026;
+    --border:#2a2f3e;
+  }
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background-color:var(--page-bg);color:var(--text);font-family:var(--font);font-size:15.5px;line-height:1.75;-webkit-font-smoothing:antialiased}
+main{max-width:880px;margin:0 auto;padding:30px 18px 72px}
+.hero{padding:4px 2px 0}
+.kicker{font-size:12px;font-weight:700;letter-spacing:.16em;color:var(--text-3)}
+h1{font-size:26px;line-height:1.35;font-weight:700;margin:8px 0 10px}
+.lede{color:var(--text-2);font-size:14px;max-width:660px}
+.quicknav{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0 6px}
+.quicknav a{font-size:13px;font-weight:600;padding:7px 14px;border:1px solid var(--border);border-radius:999px;background:var(--card-bg);color:var(--text-2);text-decoration:none}
+.quicknav a:hover{border-color:var(--accent);color:var(--accent)}
+.part{margin-top:36px;scroll-margin-top:12px}
+.part-head{padding:0 2px;margin-bottom:12px}
+.part-tag{display:inline-block;font-size:12px;font-weight:700;letter-spacing:.08em;color:var(--accent);border:1px solid var(--accent);border-radius:6px;padding:1px 8px;margin-bottom:6px}
+.amort .part-tag{color:var(--accent-2);border-color:var(--accent-2)}
+.trees .part-tag{color:var(--text-2);border-color:var(--border)}
+.part-head h2{font-size:20px;font-weight:700;line-height:1.4}
+.part-sub{font-size:13px;color:var(--text-3);margin-top:2px}
+.mod{background:var(--card-bg);border:1px solid var(--border);border-radius:var(--radius);padding:20px 20px 18px;margin-bottom:16px}
+.mod h3{font-size:17px;font-weight:700;margin-bottom:10px;display:flex;align-items:center;gap:9px}
+.mod h3::before{content:"";flex:none;width:4px;height:16px;border-radius:2px;background:var(--accent)}
+.amort .mod h3::before{background:var(--accent-2)}
+.trees .mod h3::before{background:var(--text-3)}
+.mod p{font-size:14.5px;margin:0 0 9px}
+.mod p.dim{color:var(--text-2);font-size:13.5px}
+b,strong{font-weight:650}
+.hl{color:var(--accent);font-weight:650}
+.amort .hl{color:var(--accent-2)}
+ol.steps{margin:0 0 9px 20px}
+ol.steps li{font-size:14.5px;margin-bottom:4px}
+.fig{margin:14px 0 4px;border:1px solid var(--border);border-radius:12px;background:var(--fig-bg);padding:14px 14px 11px}
+.fig svg{display:block;width:100%;height:auto}
+.fig svg.mid{max-width:540px;margin:0 auto}
+figcaption,.cap{font-size:12.5px;color:var(--text-3);line-height:1.65;margin-top:9px}
+.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:2px 0 10px}
+button{font-family:inherit;font-size:13px;font-weight:600;padding:8px 15px;border-radius:9px;border:1px solid var(--accent);background:var(--accent);color:var(--on-accent);cursor:pointer}
+button.ghost{background:transparent;color:var(--accent)}
+button.sm{padding:3px 11px}
+.amort button{background:var(--accent-2);border-color:var(--accent-2)}
+.amort button.ghost{background:transparent;color:var(--accent-2)}
+button:disabled{opacity:.4;cursor:not-allowed}
+.seg.on{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.amort .seg.on{background:var(--accent-2);border-color:var(--accent-2)}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.chip{display:inline-flex;flex-direction:column;align-items:center;gap:1px;line-height:1.35;border:1px solid var(--border);background:var(--card-bg);color:var(--text);border-radius:9px;padding:8px 12px;font-size:13.5px;font-weight:650;cursor:pointer}
+.chip small{font-size:11px;font-weight:500;opacity:.72}
+.chip.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.amort .chip.on{border-color:var(--accent-2);background:var(--accent-2-soft);color:var(--accent-2)}
+.kstep{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--text-2);padding:4px 8px;border:1px solid var(--border);border-radius:9px;background:var(--card-bg)}
+.kstep b{color:var(--text);font-size:14px;min-width:20px;text-align:center}
+.rowlab{display:flex;gap:10px;justify-content:space-between;font-size:12.5px;color:var(--text-2);margin:11px 0 5px}
+.rowlab b{color:var(--text)}
+.meter{height:10px;border-radius:6px;background:var(--track);overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--accent);border-radius:6px;transition:width .25s}
+.meter.bad i{background:var(--warn)}
+.stat{margin-top:11px;font-size:13.5px;font-weight:600;padding:9px 12px;border-radius:9px;background:var(--accent-soft);color:var(--text)}
+.stat.ok{background:var(--ok-soft);color:var(--ok)}
+.stat.bad{background:var(--warn-soft);color:var(--warn)}
+.insight{margin:13px 0 2px;padding:10px 14px;border-left:3px solid var(--accent-2);background:var(--insight-bg);border-radius:0 10px 10px 0;font-size:13px;color:var(--text-2)}
+.ins-tag{font-weight:700;color:var(--accent-2);margin-right:7px;font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:4px}
+th,td{border:1px solid var(--border);padding:8px 11px;text-align:left;vertical-align:top;line-height:1.6}
+th{background:var(--soft);font-weight:650;font-size:12.5px;color:var(--text-2)}
+td.rl{font-weight:650;color:var(--text-2);font-size:12.5px;white-space:nowrap}
+.flow{display:flex;align-items:stretch;margin-top:6px}
+.fstep{flex:1;min-width:0;border:1.5px solid var(--accent);border-radius:11px;background:var(--accent-soft);padding:10px 10px;text-align:center}
+.fstep .ftag{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.06em;color:var(--text-3);background:var(--card-bg);border:1px solid var(--border);border-radius:5px;padding:1px 7px;margin-bottom:5px}
+.fstep .t{font-size:14px;font-weight:700;line-height:1.4}
+.fstep .s{font-size:11.5px;color:var(--text-2);margin-top:2px}
+.farrow{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:48px;color:var(--accent);font-weight:700}
+.farrow .ar-h{font-size:19px;line-height:1}
+.farrow .ar-v{display:none;font-size:19px;line-height:1}
+.farrow em{font-style:normal;font-size:10.5px;font-weight:600;color:var(--text-3);margin-top:2px}
+@media (max-width:560px){
+  .flow{flex-direction:column}
+  .farrow{min-height:34px;flex-direction:row;gap:7px}
+  .farrow .ar-h{display:none}
+  .farrow .ar-v{display:inline}
+  .farrow em{margin-top:0}
+}
+.cells{display:flex;gap:3px;overflow-x:auto;padding:5px 2px}
+.cell{flex:none;width:19px;height:24px;border-radius:5px;border:1.5px dashed var(--border)}
+.cell.f{display:inline-flex;align-items:center;justify-content:center;border-style:solid;border-color:var(--accent-2);background:var(--accent-2-soft);color:var(--accent-2);font-size:10px;font-weight:700}
+.metrics{display:flex;gap:8px 18px;flex-wrap:wrap;font-size:12.5px;color:var(--text-2);margin-top:10px}
+.metrics b{color:var(--text);font-size:14px;margin-left:4px}
+.bars{display:flex;gap:3px;align-items:flex-end;height:44px;margin-top:10px}
+.bars i{flex:none;width:15px;background:var(--accent-2);border-radius:3px 3px 0 0}
+.bars i.slow{background:var(--warn)}
+.treewrap{overflow-x:auto}
+.quiz-opt{display:block;width:100%;text-align:left;margin-bottom:8px;background:var(--card-bg);color:var(--text);border-color:var(--border)}
+.quiz-opt:hover{border-color:var(--accent)}
+.quiz-opt.right{border-color:var(--ok);color:var(--ok)}
+.quiz-opt.wrong{border-color:var(--warn);color:var(--warn)}
+.quiz-fb{display:none;margin-top:4px;padding:10px 13px;border-radius:9px;font-size:13px;line-height:1.7}
+.quiz-fb.ok{background:var(--ok-soft)}
+.quiz-fb.no{background:var(--warn-soft)}
+svg text{font-family:var(--font)}
+.tA{fill:var(--text)} .t3{fill:var(--text-3)} .tOk{fill:var(--ok)} .tW{fill:var(--warn)}
+.sv-line{stroke:var(--text-3);stroke-width:1.6;fill:none}
+.sv-dash{stroke:var(--text-3);stroke-width:1.4;fill:none;stroke-dasharray:5 5}
+.sv-drop{stroke:var(--warn);stroke-width:1.4;stroke-dasharray:4 4}
+.sv-grid{stroke:var(--border);stroke-width:1}
+.sv-pill{fill:var(--card-bg);stroke:var(--border);stroke-width:1.3}
+.sv-box{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.4}
+.sv-np{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.6}
+.sv-q{fill:none;stroke:var(--accent);stroke-width:1.6;stroke-dasharray:8 7}
+.sv-ok{fill:var(--ok-soft);stroke:var(--ok);stroke-width:1.4}
+.mkf{fill:var(--text-3)} .mkfa{fill:var(--accent)}
+.b-poly{fill:var(--accent)} .b-exp{fill:var(--amber)} .b-fact{fill:var(--warn)}
+.bst-node{fill:var(--accent)}
+.bst-t{fill:var(--on-accent);font-size:12px;font-weight:700}
+.bst-edge{stroke:var(--text-3);stroke-width:2}
+.sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+@media (max-width:480px){
+  h1{font-size:22px}
+  .mod{padding:16px 15px 14px}
+  .part-head h2{font-size:18px}
+}
+</style>
+<style id="recording-agent-mobile-safety">
+/* Component-name-agnostic mobile safety net.
+   Structural guarantees are expressed against CSS Grid/Flex behaviour and
+   generic attribute hooks rather than a fixed class vocabulary, so generating
+   models may invent component names freely for any recording type. */
+*, *::before, *::after { box-sizing: border-box; }
+html { width: 100%; min-width: 0; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { width: 100%; min-width: 0; margin: 0; overflow-wrap: break-word; }
+main, header, footer, nav, section, article, aside, figure, div, ul, ol, li, dl, dd, details { min-width: 0; }
+img, picture, video, canvas, svg { display: block; max-width: 100%; height: auto; }
+pre, code, kbd, samp { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, blockquote, figcaption { overflow-wrap: anywhere; }
+input, textarea, select, button { max-width: 100%; font: inherit; }
+/* Any table gets a scroll container by intent or by generic hook. */
+.table-scroll, .table-wrap, .matrix-wrap, [data-table-scroll], [data-scroll-x] {
+  max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+.table-scroll > table, .table-wrap > table, .matrix-wrap > table,
+[data-table-scroll] > table, [data-scroll-x] > table { margin: 0; }
+/* Numbered step rows: keep body copy out of the counter track. */
+.step-item, [data-step-item] { grid-template-columns: 32px minmax(0, 1fr) !important; }
+.step-item::before, [data-step-item]::before { grid-column: 1 !important; grid-row: 1 !important; }
+.step-item > :empty, [data-step-item] > :empty { display: none !important; }
+.step-item > *, [data-step-item] > * { grid-column: 2 !important; min-width: 0 !important; }
+.data-value, .metric-value, [data-value] { max-width: 100%; font-variant-numeric: tabular-nums; }
+/* A single surviving child of ANY grid spans the full row. Applied to every
+   element that declares a grid, so unknown component names are covered too. */
+[class*="grid"] > :only-child,
+[class*="board"] > :only-child,
+[class*="cluster"] > :only-child,
+[class*="row"] > :only-child,
+[class*="split"] > :only-child,
+[class*="cols"] > :only-child,
+[class*="columns"] > :only-child,
+[class*="layout"] > :only-child,
+[class*="panel"] > :only-child,
+[data-grid] > :only-child,
+[data-cols] > :only-child {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+}
+@media (max-width: 600px) {
+  body { font-size: 14.5px !important; line-height: 1.62 !important; }
+  :where(body > main, body > .report-shell, body > .report, body > .container, body > [data-shell]) {
+    width: calc(100% - 40px) !important;
+    max-width: 100% !important;
+    margin-inline: auto !important;
+  }
+  h1 { font-size: 29px !important; line-height: 1.22 !important; letter-spacing: 0 !important; }
+  h2 { font-size: 22px !important; line-height: 1.3 !important; letter-spacing: 0 !important; }
+  h3 { font-size: 16px !important; line-height: 1.42 !important; letter-spacing: 0 !important; }
+  /* Generic collapse: every multi-column grid becomes single column unless it
+     explicitly opts into staying paired (data-keep-columns) or is a table. */
+  [class*="grid"]:not([data-keep-columns]),
+  [class*="board"]:not([data-keep-columns]),
+  [class*="split"]:not([data-keep-columns]),
+  [class*="cols"]:not([data-keep-columns]),
+  [class*="columns"]:not([data-keep-columns]),
+  [class*="layout"]:not([data-keep-columns]),
+  [data-grid]:not([data-keep-columns]) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  /* Compact numeric clusters may stay two-up, but a trailing odd card must
+     span both columns so no empty half-row is left on narrow screens. */
+  [data-keep-columns] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  [data-keep-columns] > :last-child:nth-child(odd) { grid-column: 1 / -1 !important; }
+  [data-span-all], [data-value-kind="formula"], [data-value-kind="range"] { grid-column: 1 / -1 !important; }
+  /* Horizontal flows become vertical. */
+  [class*="flow"], [class*="chain"], [class*="timeline"] { flex-direction: column !important; }
+  [class*="arrow"] { transform: rotate(90deg); min-height: 16px !important; }
+  table { font-size: 12.5px; }
+  th, td { padding: 9px 8px !important; }
+  nav { max-width: 100%; }
+  nav[data-scrollable] { overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+  button, summary, [role="button"] { min-width: 44px; min-height: 44px; }
+  nav a { display: inline-flex; min-width: 44px; min-height: 44px; padding: 6px 10px !important; align-items: center; justify-content: center; font-size: 12.5px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+</style>
+<style id="recording-agent-first-viewport-safety">
+body > :first-child { margin-top: 0 !important; }
+:where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+  [class*="hero"], [class*="cover"], [data-hero]
+):first-child {
+  min-height: auto !important;
+  max-height: none !important;
+  margin-top: 0 !important;
+  padding-top: min(40px, 8vw) !important;
+}
+@media (max-width: 600px) {
+  :where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+    [class*="hero"], [class*="cover"], [data-hero]
+  ):first-child { padding-top: 20px !important; }
+}
+</style>
+<style id="repair-arrow-label-orientation-v1">repair-arrow-glyph{display:contents}@media(max-width:600px){[data-repair-arrow-label="al-0"]{transform:none!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important}}
+@media(max-width:600px){[data-repair-arrow-label="al-0"] [data-repair-arrow-glyph="al-0"]{display:inline-block!important;transform:rotate(90deg)!important}}
+@media(max-width:600px){[data-repair-arrow-label="al-0"] repair-arrow-glyph{display:inline-block!important;transform:rotate(90deg)!important}}
+@media(max-width:600px){[data-repair-arrow-label="al-1"]{transform:none!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important}}
+@media(max-width:600px){[data-repair-arrow-label="al-1"] [data-repair-arrow-glyph="al-1"]{display:inline-block!important;transform:rotate(90deg)!important}}
+@media(max-width:600px){[data-repair-arrow-label="al-1"] repair-arrow-glyph{display:inline-block!important;transform:rotate(90deg)!important}}</style></head>
+<body>
+<main>
+<header class="hero">
+<div class="kicker">算法课堂 · 复杂度与数据结构</div>
+<h1>算法讲义：从 P/NP 到摊还分析</h1>
+<p class="lede">上半场从决策问题出发，定义复杂度类 P 与 NP，走向 NP 完全与 P=NP 难题；下半场是摊还分析——为重复操作算总账，三种方法殊途同归。结尾附树基础与下讲预告。</p>
+<nav class="quicknav">
+<a href="#p-complexity">A · 复杂度类 P / NP / NPC</a>
+<a href="#p-amortized">B · 摊还分析三种方法</a>
+<a href="#p-trees">C · 树基础与预告</a>
+</nav>
+</header>
+<!-- ================= Part A ================= -->
+<section class="part" id="p-complexity">
+<div class="part-head">
+<span class="part-tag">Part A</span>
+<h2>复杂度类：P、NP 与 NP 完全</h2>
+<p class="part-sub">决策问题 · 多项式时间 · 归约与“最难的问题”</p>
+</div>
+<article class="mod">
+<h3>决策问题：只答“是／否”</h3>
+<p>决策问题是带一个“是／否”问题的计算问题：问题基于给定输入提出，<b>每种可能的输入都恰好对应一个答案</b>。形式上，它是从全部可能输入到 {是, 否} 的映射。</p>
+<p>两个例子：这个数是质数吗？给定两数 X、Y，X 能否整除 Y？许多复杂的优化问题，也会改写成决策问题来讨论——下面以背包问题为例。</p>
+<figure class="fig" data-visual-id="decision-mapping" data-visual-relation="每种可能输入经统一判定规则映射到「是」「否」两个答案之一" data-visual-source="a decision problem is a computational problem that as a yes no question... mapping from all possible inputs" data-visual-title="决策问题：输入到是/否的映射" data-visual-type="示意图">
+<svg aria-label="决策问题把每种输入映射为是或否" class="mid" role="img" viewBox="0 0 560 176">
+<defs><marker id="mA" markerHeight="7" markerWidth="7" orient="auto-start-reverse" refX="9" refY="5" viewBox="0 0 10 10"><path class="mkf" d="M0 0L10 5L0 10z"></path></marker></defs>
+<g font-size="13" text-anchor="middle">
+<rect class="sv-pill" height="36" rx="9" width="100" x="18" y="20"></rect><text class="tA" x="68" y="43">输入 x₁</text>
+<rect class="sv-pill" height="36" rx="9" width="100" x="18" y="70"></rect><text class="tA" x="68" y="93">输入 x₂</text>
+<rect class="sv-pill" height="36" rx="9" width="100" x="18" y="120"></rect><text class="tA" x="68" y="143">……</text>
+<line class="sv-line" marker-end="url(#mA)" x1="118" x2="194" y1="38" y2="72"></line>
+<line class="sv-line" marker-end="url(#mA)" x1="118" x2="194" y1="88" y2="88"></line>
+<line class="sv-line" marker-end="url(#mA)" x1="118" x2="194" y1="138" y2="104"></line>
+<rect class="sv-box" height="60" rx="14" width="160" x="200" y="58"></rect>
+<text class="tA" font-weight="700" x="280" y="85">决策问题</text>
+<text class="t3" font-size="11.5" x="280" y="105">统一判定规则</text>
+<line class="sv-line" marker-end="url(#mA)" x1="360" x2="434" y1="76" y2="50"></line>
+<line class="sv-line" marker-end="url(#mA)" x1="360" x2="434" y1="100" y2="126"></line>
+<rect fill="var(--accent)" height="36" rx="18" width="76" x="440" y="30"></rect>
+<text fill="var(--on-accent)" font-weight="700" x="478" y="53">是</text>
+<rect class="sv-pill" height="36" rx="18" width="76" x="440" y="110"></rect>
+<text class="tA" font-weight="700" x="478" y="133">否</text>
+</g>
+</svg>
+<figcaption>每个输入恰好落到「是」或「否」之一；质数判定、整除判定（X 能否整除 Y）都是典型的决策问题。</figcaption>
+</figure>
+</article>
+<article class="mod">
+<h3>背包问题：优化版与判定版</h3>
+<p><b>优化版</b>：n 个物品各有重量与价值，选一个子集装入背包，<span class="hl">总重不超过容量，总价值尽量高</span>。</p>
+<p><b>判定版</b>：给定价值 k，<span class="hl">是否存在</span>一个装得下、且总价值至少为 k 的子集？</p>
+<p>两者衔接：若已有解判定版的算法，从某个 k 起逐次提高、反复询问，就能迭代逼近<b>最大价值</b>——先能判定，优化目标可随之求出。</p>
+<figure class="fig" data-visual-id="knapsack-demo" data-visual-relation="给定 k，判定是否存在不超重且总价值至少为 k 的子集；逐次提高 k 可逼近最优" data-visual-source="give a value k is there a subset for the items that fits in the knapsack and has a total value of at least k" data-visual-title="背包判定版交互：选子集、控容量、对 k" data-visual-type="交互原型">
+<div class="controls">
+<span class="kstep">判定目标 k：<button aria-label="减小 k" class="ghost sm" id="kn-kminus" type="button">−</button><b id="kn-k">12</b><button aria-label="增大 k" class="ghost sm" id="kn-kplus" type="button">＋</button></span>
+<button class="ghost" id="kn-clear" type="button">清空选择</button>
+</div>
+<div class="chips" id="kn-chips"></div>
+<div class="rowlab"><span>总重 <b id="kn-w">0</b></span><span id="kn-wtxt">≤ 容量 10</span></div>
+<div class="meter" id="kn-wmeter"><i id="kn-wfill"></i></div>
+<div class="rowlab"><span>总价值 <b id="kn-v">0</b></span><span>目标：至少 k</span></div>
+<div class="meter"><i id="kn-vfill"></i></div>
+<div class="stat" id="kn-status"></div>
+<figcaption>示例数据（容量 10，5 件物品）。点物品选中／取消：找到任一「不超重且总价值 ≥ k」的子集，判定答案即为「是」。</figcaption>
+</figure>
+</article>
+<article class="mod">
+<h3>复杂度类 P：多项式时间可解</h3>
+<p>若存在多项式 p，使得对任何规模为 n 的输入，算法至多在 <span class="hl">p(n) 步内终止</span>，就称该算法<b>多项式有界</b>。</p>
+<p><b>复杂度类 P</b>：所有能多项式时间求解的决策问题（也可推广到优化与搜索问题，但这里严格按决策问题定义）。P 中的问题一般认为“容易解”——不过多项式次数极高时，实际也未必好用。</p>
+<p>相对地，<b>2ⁿ、n!</b> 这类增长在 n 足够大后<span class="hl">超过任何多项式</span>，无论多项式次数多高——这类问题才是真正难解的。</p>
+<figure class="fig" data-visual-id="poly-bound" data-visual-relation="n³ 增长平缓；2ⁿ 与 n! 随 n 增大远超任何多项式" data-visual-source="problems bounded by f of n equals two to the power of n or f of n equals n factorial... more difficult" data-visual-title="多项式与指数、阶乘增长对比（log 刻度）" data-visual-type="示意图">
+<svg aria-label="三种函数在对数刻度下的长度对比" role="img" viewBox="0 0 560 214">
+<g font-size="11">
+<text class="tA" font-weight="650" x="8" y="23">n = 10</text>
+<rect class="b-poly" height="14" rx="3" width="34" x="78" y="12"></rect><text class="t3" x="118" y="23">1.0×10³</text>
+<rect class="b-exp" height="14" rx="3" width="35" x="78" y="32"></rect><text class="t3" x="119" y="43">1.0×10³</text>
+<rect class="b-fact" height="14" rx="3" width="76" x="78" y="52"></rect><text class="t3" x="160" y="63">3.6×10⁶</text>
+<text class="tA" font-weight="650" x="8" y="93">n = 20</text>
+<rect class="b-poly" height="14" rx="3" width="45" x="78" y="82"></rect><text class="t3" x="129" y="93">8.0×10³</text>
+<rect class="b-exp" height="14" rx="3" width="69" x="78" y="102"></rect><text class="t3" x="153" y="113">1.0×10⁶</text>
+<rect class="b-fact" height="14" rx="3" width="212" x="78" y="122"></rect><text class="t3" x="296" y="133">2.4×10¹⁸</text>
+<text class="tA" font-weight="650" x="8" y="163">n = 30</text>
+<rect class="b-poly" height="14" rx="3" width="51" x="78" y="152"></rect><text class="t3" x="135" y="163">2.7×10⁴</text>
+<rect class="b-exp" height="14" rx="3" width="104" x="78" y="172"></rect><text class="t3" x="188" y="183">1.1×10⁹</text>
+<rect class="b-fact" height="14" rx="3" width="373" x="78" y="192"></rect><text class="t3" x="457" y="203">2.7×10³²</text>
+</g>
+</svg>
+<figcaption>条长按 log₁₀(数值) 比例：<span class="sw" style="background:var(--accent)"></span>n³　<span class="sw" style="background:var(--amber)"></span>2ⁿ　<span class="sw" style="background:var(--warn)"></span>n!。n=10 时三者尚接近，n=30 后指数与阶乘已拉开多个数量级。</figcaption>
+</figure>
+</article>
+<article class="mod">
+<h3>复杂度类 NP：验解快，找解未必</h3>
+<p>NP <b>不是</b> “no problem”，而是<span class="hl">非确定性多项式时间</span>（non-deterministic polynomial time）。</p>
+<p><b>验证视角的定义</b>：NP 中的决策问题，<span class="hl">给定一个候选解后，可在多项式时间内验证它是否满足全部要求</span>；并不要求存在多项式时间的“找解”算法。</p>
+<p>例子：给定一组整数，<b>是否存在和为 0 的子集？</b>找这样的子集没有已知的多项式时间算法；但只要有人交来一个候选子集，把它们加一遍即可快速验证。</p>
+<figure class="fig" data-visual-id="subset-sum-check" data-visual-relation="找和为零的子集无已知多项式算法；给定候选子集，一次求和即完成验证" data-visual-source="is there a subset of these integers that sum up to zero... once we have a set... quickly verify" data-visual-title="子集和为零：找解难、验证易" data-visual-type="交互原型">
+<div class="controls">
+<button class="ghost" id="ss-hint" type="button">看一组可行解</button>
+<button class="ghost" id="ss-clear" type="button">清空</button>
+</div>
+<div class="chips" id="ss-chips"></div>
+<div class="rowlab"><span>当前子集的和</span></div>
+<div class="stat" id="ss-sumbox" style="font-size:17px;margin-top:2px"><b id="ss-sum">0</b></div>
+<div class="stat" id="ss-status"></div>
+<figcaption>示例数据。自己勾选试试——「找」可能要试很多组合，「验证」只是一次求和。</figcaption>
+</figure>
+<p class="dim" style="margin-top:12px"><b>非确定性视角</b>：NP 也可定义为能被多项式有界的<b>非确定性算法</b>求解的决策问题。</p>
+<figure class="fig" data-visual-id="nondeterministic-fork" data-visual-relation="确定性算法按规则试错、走错回溯；非确定性算法每次抉择都选对，无需搜索" data-visual-source="a non deterministic algorithm is the one that always makes the right choices... does not have to search" data-visual-title="确定性试错回溯 vs 非确定性总选对" data-visual-type="示意图">
+<svg aria-label="确定性算法与非确定性算法在岔路口的行为对比" class="mid" role="img" viewBox="0 0 560 216">
+<defs><marker id="mF" markerHeight="7" markerWidth="7" orient="auto-start-reverse" refX="9" refY="5" viewBox="0 0 10 10"><path class="mkf" d="M0 0L10 5L0 10z"></path></marker></defs>
+<g font-size="12">
+<text class="tA" font-weight="700" x="18" y="24">确定性算法：按规则试错</text>
+<circle cx="34" cy="76" fill="var(--text-2)" r="6"></circle>
+<line class="sv-line" marker-end="url(#mF)" x1="40" x2="120" y1="76" y2="76"></line>
+<line class="sv-line" marker-end="url(#mF)" x1="128" x2="224" y1="70" y2="40"></line>
+<line class="sv-line" marker-end="url(#mF)" x1="128" x2="224" y1="82" y2="110"></line>
+<line stroke="var(--warn)" stroke-linecap="round" stroke-width="3" x1="244" x2="258" y1="30" y2="44"></line>
+<line stroke="var(--warn)" stroke-linecap="round" stroke-width="3" x1="258" x2="244" y1="30" y2="44"></line>
+<path class="sv-dash" d="M240 50 C 196 76, 172 84, 142 86" marker-end="url(#mF)"></path>
+<text class="tW" x="266" y="42">走错</text>
+<circle cx="240" cy="114" fill="var(--ok)" r="10"></circle><path d="M235 114 l4 4 l7 -8" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4"></path>
+<text class="tA" x="258" y="118">回溯后再试 → 对</text>
+<text class="t3" x="392" y="80">错了退回来，可能搜遍解空间</text>
+<text class="tA" font-weight="700" x="18" y="150">非确定性算法：总选对</text>
+<circle cx="34" cy="188" fill="var(--text-2)" r="6"></circle>
+<line class="sv-line" marker-end="url(#mF)" x1="40" x2="120" y1="188" y2="188"></line>
+<line class="sv-dash" opacity=".5" x1="128" x2="186" y1="182" y2="160"></line>
+<line marker-end="url(#mF)" stroke="var(--accent)" stroke-width="3" x1="128" x2="228" y1="188" y2="188"></line>
+<circle cx="244" cy="188" fill="var(--ok)" r="10"></circle><path d="M239 188 l4 4 l7 -8" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4"></path>
+<text class="tA" font-weight="600" x="262" y="192">直接选对</text>
+<text class="t3" x="392" y="192">每次抉择都正确，无需搜索</text>
+</g>
+</svg>
+<figcaption>非确定性算法是一种理论模型：凡有选择处，它总做出（通向正确解的）那个选择，因此不必像确定性算法那样试错、回溯。</figcaption>
+</figure>
+<div class="insight"><span class="ins-tag">洞察</span>NP 的门槛设在「验证」而非「求解」：找解未必快，验解必须快——这正是“找解难、验解易”一类问题的归类方式。</div>
+</article>
+<article class="mod">
+<h3>P 与 NP：包含已知，相等未解</h3>
+<p><span class="hl">P ⊆ NP</span>：多项式时间内能<b>求解</b>的问题，其解当然也能在多项式时间内<b>验证</b>。</p>
+<p>反方向是未解的公开问题：NP 中的问题是否都能多项式时间求解？学界普遍相信 <span class="hl">P ⊊ NP</span>，但至今无人证明。谁证出结果，谁就闻名于计算机科学界。</p>
+<figure class="fig" data-visual-id="p-vs-np" data-visual-relation="已知 P ⊆ NP；是否相等是未解公开问题，学界相信 P ⊊ NP" data-visual-source="it can be shown that p is a subset or equal to NP... an open question in science is whether" data-visual-title="P 与 NP 的包含关系" data-visual-type="示意图">
+<div class="controls">
+<button class="ghost seg on" data-pnp="sub" type="button">普遍相信：P ⊊ NP（未证明）</button>
+<button class="ghost seg" data-pnp="eq" type="button">若有一天证出：P = NP</button>
+</div>
+<svg aria-label="P 与 NP 关系示意，可切换两种情形" role="img" viewBox="0 0 560 200">
+<rect class="sv-np" height="152" rx="16" width="500" x="30" y="24"></rect>
+<text class="tA" font-size="15" font-weight="700" text-anchor="end" x="512" y="50">NP</text>
+<text class="t3" font-size="11" text-anchor="end" x="512" y="68">验证多项式时间</text>
+<g id="pnp-believe">
+<rect fill="var(--accent)" height="92" rx="12" width="150" x="54" y="66"></rect>
+<text fill="var(--on-accent)" font-size="16" font-weight="700" text-anchor="middle" x="129" y="118">P</text>
+<rect class="sv-q" height="92" rx="12" width="282" x="226" y="66"></rect>
+<text fill="var(--accent)" font-size="30" font-weight="700" text-anchor="middle" x="367" y="122">?</text>
+</g>
+<g id="pnp-equal" style="display:none">
+<rect fill="var(--accent)" height="92" rx="12" width="454" x="54" y="66"></rect>
+<text fill="var(--on-accent)" font-size="16" font-weight="700" text-anchor="middle" x="281" y="118">P = NP</text>
+</g>
+</svg>
+<figcaption>实心区域 = P（多项式可解）；虚线区域 = NP 中尚未找到多项式算法的部分。它的归属正是那个百万美元级难题。</figcaption>
+</figure>
+</article>
+<article class="mod">
+<h3>NP 完全：NP 中最难的问题</h3>
+<p>NP 中的问题<b>难度并不相同</b>。<b>NP 完全问题</b>是 NP 的一个子集，收拢其中最难的一批，其定义性质：<span class="hl">NP 中任何其他问题都可多项式归约到它</span>。因此，一个 NP 完全问题的求解算法可当<b>子程序</b>：把其他 NP 问题转换过去再解（转换本身可能很复杂）。</p>
+<figure class="fig" data-visual-id="np-reduction" data-visual-relation="NP 中任意问题可多项式归约到 NP 完全问题，后者的算法可作子程序" data-visual-source="any other problem in NP can be polynomially reduced... used as a subroutine" data-visual-title="全部 NP 问题归约到 NP 完全问题" data-visual-type="示意图">
+<svg aria-label="NP 中任意问题归约到 NP 完全问题" role="img" viewBox="0 0 560 208">
+<defs><marker id="mR" markerHeight="7" markerWidth="7" orient="auto-start-reverse" refX="9" refY="5" viewBox="0 0 10 10"><path class="mkf" d="M0 0L10 5L0 10z"></path></marker></defs>
+<g font-size="12.5" text-anchor="middle">
+<rect class="sv-pill" height="36" rx="9" width="136" x="18" y="18"></rect><text class="tA" x="86" y="41">NP 问题 r₁</text>
+<rect class="sv-pill" height="36" rx="9" width="136" x="18" y="86"></rect><text class="tA" x="86" y="109">NP 问题 r₂</text>
+<rect class="sv-pill" height="36" rx="9" width="136" x="18" y="154"></rect><text class="tA" x="86" y="177">……任意 r</text>
+<line class="sv-line" marker-end="url(#mR)" x1="154" x2="236" y1="36" y2="90"></line>
+<line class="sv-line" marker-end="url(#mR)" x1="154" x2="236" y1="104" y2="104"></line>
+<line class="sv-line" marker-end="url(#mR)" x1="154" x2="236" y1="172" y2="118"></line>
+<text class="t3" font-size="11" x="193" y="60">≤p 归约</text>
+<rect class="sv-box" height="68" rx="14" width="152" x="242" y="70"></rect>
+<text class="tA" font-weight="700" x="318" y="98">NP 完全问题</text>
+<text class="t3" font-size="11.5" x="318" y="120">P1（最难的一批）</text>
+<line class="sv-line" marker-end="url(#mR)" x1="394" x2="428" y1="104" y2="104"></line>
+<rect class="sv-ok" height="60" rx="12" width="112" x="434" y="74"></rect>
+<text class="tOk" font-weight="650" x="490" y="99">多项式时间</text>
+<text class="tOk" font-weight="650" x="490" y="118">算法（子程序）</text>
+</g>
+</svg>
+<figcaption>只要右边的多项式算法存在，左列所有问题都能经转换用它求解——这正是 P = NP 的含义（问题转换本身可能并不简单）。</figcaption>
+</figure>
+<p><b>自测</b>：若你为某个 NP 完全问题找到了多项式时间算法，你证明了什么？</p>
+<figure class="fig" data-visual-id="np-complete-quiz" data-visual-relation="任一 NP 完全问题若多项式可解，经归约全部 NP 问题多项式可解，即 P=NP" data-visual-source="if you manage to find a polynomial bound to solve an NP complete problem, then you have shown that p equals NP" data-visual-title="找到 NPC 多项式算法意味着什么" data-visual-type="交互原型">
+<button class="quiz-opt" data-k="a" type="button">A. 只说明这个问题本身可以在多项式时间内求解</button>
+<button class="quiz-opt" data-k="b" type="button">B. 证明了 P = NP：NP 中所有问题都能在多项式时间内求解</button>
+<button class="quiz-opt" data-k="c" type="button">C. 说明 NP 中所有问题难度相同，归约不再需要</button>
+<div class="quiz-fb" id="quiz-fb"></div>
+</figure>
+</article>
+<article class="mod">
+<h3>归约：转换、求解、映射回</h3>
+<p>把 P1 归约到 P2 的含义：将 P1 的<b>任一实例</b>转换成<b>等价的</b> P2 实例，用 P2 的算法求解，再把答案<b>映射回</b> P1。先转换、再求解、后映射。</p>
+<p class="dim">身边的例子——电脑上的计算器：人输入十进制数（0–9），转换成二进制（0/1）交给机器计算，算完再转换回十进制显示。这一次完整的“转换—求解—映射回”，就是一次归约。</p>
+<figure class="fig" data-visual-id="calculator-reduction" data-visual-relation="十进制输入转二进制计算再映射回十进制，对应转换—求解—映射回三步" data-visual-source="takes input numbers on decimal form... converted into binary numbers... maps back or converts the answer" data-visual-title="计算器：一次完整归约" data-visual-type="流程图">
+<div class="flow">
+<div class="fstep"><span class="ftag">P1 实例</span><div class="t">十进制输入</div><div class="s">0–9，人能读</div></div>
+<div class="farrow" data-repair-arrow-label="al-0"><span class="ar-h" data-repair-arrow-glyph="al-0"><repair-arrow-glyph data-repair-arrow-glyph="al-0">→</repair-arrow-glyph></span><span class="ar-v">↓</span><em>转换</em></div>
+<div class="fstep"><span class="ftag">P2 求解</span><div class="t">二进制计算</div><div class="s">0/1，机器算</div></div>
+<div class="farrow" data-repair-arrow-label="al-1"><span class="ar-h" data-repair-arrow-glyph="al-1"><repair-arrow-glyph data-repair-arrow-glyph="al-1">→</repair-arrow-glyph></span><span class="ar-v">↓</span><em>映射回</em></div>
+<div class="fstep"><span class="ftag">回到 P1</span><div class="t">十进制结果</div><div class="s">显示给人看</div></div>
+</div>
+</figure>
+</article>
+<article class="mod">
+<h3>证明 NP 完全的两步法</h3>
+<p>要证明 P2 是 NP 完全，做两件事：</p>
+<ol class="steps">
+<li>证明 <span class="hl">P2 ∈ NP</span>（候选解可多项式时间验证）；</li>
+<li>选一个<b>已知 NP 完全</b>的问题 P1，证明 <span class="hl">P1 ≤p P2</span>。</li>
+</ol>
+<p><b>传递性收尾</b>：NP 中任意问题 r 都可归约到 P1（P1 是 NP 完全），P1 又可归约到 P2，故 r 也可归约到 P2——这正是 NP 完全的定义。注意方向：<b>是把已知难问题归约到待证的新问题</b>。</p>
+<figure class="fig" data-visual-id="np-complete-proof" data-visual-relation="先证 P2∈NP，再证已知 NPC 的 P1 ≤p P2；由传递性所有 NP 问题可归约到 P2" data-visual-source="show that p2 is in NP... identify some other problems p1 which you know is NP complete and then you show" data-visual-title="证明 NP 完全：两步与传递性" data-visual-type="示意图">
+<svg aria-label="证明 NP 完全的步骤与归约链" role="img" viewBox="0 0 560 190">
+<defs><marker id="mP" markerHeight="7" markerWidth="7" orient="auto-start-reverse" refX="9" refY="5" viewBox="0 0 10 10"><path class="mkf" d="M0 0L10 5L0 10z"></path></marker></defs>
+<g font-size="12.5">
+<rect class="sv-box" height="54" rx="12" width="252" x="18" y="12"></rect>
+<text class="tA" font-weight="700" x="30" y="36">① 证明 P2 ∈ NP</text>
+<text class="t3" font-size="11.5" x="30" y="55">候选解可多项式时间验证</text>
+<rect class="sv-box" height="54" rx="12" width="252" x="290" y="12"></rect>
+<text class="tA" font-weight="700" x="302" y="36">② 证已知 NPC 的 P1 ≤p P2</text>
+<text class="t3" font-size="11.5" x="302" y="55">方向：老难题 → 新问题</text>
+<rect class="sv-pill" height="44" rx="10" width="104" x="18" y="126"></rect>
+<text class="tA" text-anchor="middle" x="70" y="153">r ∈ NP</text>
+<line class="sv-line" marker-end="url(#mP)" x1="122" x2="168" y1="148" y2="148"></line>
+<text class="t3" font-size="11" text-anchor="middle" x="145" y="138">≤p</text>
+<rect class="sv-pill" height="44" rx="10" width="132" x="172" y="126"></rect>
+<text class="tA" font-size="12" text-anchor="middle" x="238" y="153">P1（已知 NPC）</text>
+<line class="sv-line" marker-end="url(#mP)" x1="304" x2="350" y1="148" y2="148"></line>
+<text class="t3" font-size="11" text-anchor="middle" x="327" y="138">≤p</text>
+<rect fill="var(--accent)" height="44" rx="10" width="118" x="354" y="126"></rect>
+<text fill="var(--on-accent)" font-weight="700" text-anchor="middle" x="413" y="153">P2（待证）</text>
+<text class="t3" font-size="11.5" x="354" y="108">r ≤p P1 ≤p P2 ⇒ r ≤p P2（传递性）</text>
+</g>
+</svg>
+</figure>
+</article>
+</section>
+<!-- ================= Part B ================= -->
+<section class="part amort" id="p-amortized">
+<div class="part-head">
+<span class="part-tag">Part B</span>
+<h2>摊还分析：为操作序列算总账</h2>
+<p class="part-sub">动态数组 · 聚合 / 记账 / 势能三种方法</p>
+</div>
+<article class="mod">
+<h3>动机：最坏情况过于悲观</h3>
+<p>以二叉搜索树的插入为例：最坏情况下树完全不平衡、退化成链，<span class="hl">树高 = 已插入元素数 n</span>，单次插入上界 <b>O(n)</b>；n 次插入按最坏逐次相乘，总上界 <b>n×n = O(n²)</b>。最坏情形出现在按已排序顺序插入时。但对许多数据结构，并非每次操作都会撞上最坏情况。</p>
+<figure class="fig" data-visual-id="amortized-bst" data-visual-relation="按序插入时树高等于 n，单次插入 O(n)，n 次总上界 O(n²)" data-visual-source="the height of this tree is the same as the number of elements... n multiplied by n which gives the worst case" data-visual-title="递增插入使 BST 退化成链" data-visual-type="交互原型">
+<div class="controls">
+<button id="bst-add" type="button">插入下一个</button>
+<button class="ghost" id="bst-reset" type="button">重置</button>
+</div>
+<div class="treewrap">
+<svg aria-label="按递增顺序插入的二叉搜索树逐渐退化成链" role="img" style="max-width:360px;margin:0 auto" viewBox="0 0 330 262">
+<g id="bst-nodes"></g>
+<text class="t3" font-size="12.5" id="bst-empty" text-anchor="middle" x="165" y="70">点「插入下一个」开始（按 5,6,7… 递增插入）</text>
+</svg>
+</div>
+<div class="metrics"><span>已插入 <b id="bst-n">0</b></span><span>树高 <b id="bst-h">0（空树）</b></span><span>单次最坏 O(n) · n 次总上界 O(n²)</span></div>
+<p class="dim" id="bst-note" style="margin-top:6px">按递增顺序插入——这正是最坏情形。</p>
+</figure>
+<div class="insight"><span class="ins-tag">洞察</span>最坏界逐次相乘往往过度悲观；摊还分析换一个记账单位——不看“某一次”，看“序列平均”。</div>
+</article>
+<article class="mod">
+<h3>摊还分析：按序列算平均</h3>
+<p><b>摊还分析</b>是一组分析数据结构上重复操作运行时间的技术：对<b>任意操作序列</b>给出总代价上界，再摊到每次操作，得到<span class="hl">每操作的最坏平均代价</span>。它不回答某一次操作花多少——<b>单个操作可能远比均值慢</b>。</p>
+<p>适用场景：少数昂贵操作被大量廉价操作补偿。若要求每次操作都又快又接近（如实时系统必须保证响应时间），则应改用最坏情况分析。它与“平均情况分析”的口径差异见下表。</p>
+<figure class="fig" data-visual-id="amortized-vs-average" data-visual-relation="摊还对任意序列给平均代价上界、无需概率；平均情况依赖输入概率分布" data-visual-source="average case analysis makes use of probabilistic assumptions on input... amortized analysis doesn't need" data-visual-title="摊还分析 vs 平均情况分析" data-visual-type="对照矩阵">
+<div class="table-wrap"><table>
+<thead><tr><th style="width:21%"></th><th>摊还分析</th><th>平均情况分析</th></tr></thead>
+<tbody>
+<tr><td class="rl">共同点</td><td colspan="2">都在估计“操作序列上的平均成本”</td></tr>
+<tr><td class="rl">结论口径</td><td>每操作平均代价的<b>上界</b>（最坏平均）</td><td>按不同输入出现<b>概率</b>加权的期望代价</td></tr>
+<tr><td class="rl">成立范围</td><td><b>任意</b>操作序列都成立</td><td>取决于所假设的输入分布</td></tr>
+<tr><td class="rl">概率假设</td><td>不需要任何概率信息</td><td>必须有分布；无分布信息时无法使用</td></tr>
+</tbody>
+</table></div>
+</figure>
+</article>
+<article class="mod">
+<h3>示例：动态数组扩容</h3>
+<p><b>动态数组</b>（如 Java 的 Vector / ArrayList）：容量满时<span class="hl">新建双倍大小数组，把旧元素全部复制过去</span>，再插入新元素。有空位时插入是常数时间（快）；已满时先建新数组、复制全部元素（慢，代价与当前元素数成正比）。慢操作偶尔出现、被大量快操作补偿——先动手体验，再用三种方法算账。</p>
+<figure class="fig" data-visual-id="dynamic-array-aggregate" data-visual-relation="满则双倍扩容并复制全部元素；昂贵操作被大量廉价操作补偿" data-visual-source="we create a new list of double size... copy all the elements... compensated by very fast operations" data-visual-title="动态数组扩容与摊还代价演示" data-visual-type="交互原型">
+<div class="controls">
+<button id="da-add" type="button">插入一个元素</button>
+<button class="ghost" id="da-reset" type="button">重置</button>
+</div>
+<div class="cells" id="da-cells"></div>
+<div class="metrics" id="da-metrics"></div>
+<div class="bars" id="da-bars"></div>
+<p class="dim" id="da-note" style="margin-top:8px">容量 1 起步；每点一次「插入」加入下一个元素。</p>
+<figcaption>红色柱 = 触发扩容的昂贵插入（复制 + 写入）；绿色柱 = 直接写入。观察平均代价如何被拉低并趋近 3。</figcaption>
+</figure>
+</article>
+<article class="mod">
+<h3>方法一：聚合分析</h3>
+<p><b>思路</b>：先求<span class="hl">任意 n 次插入序列的总代价上界</span>，除以 n，把同一个值分给每次操作（不区分操作类型）。</p>
+<p>记第 i 次插入的代价 <b>cᵢ = 1 + dᵢ</b>：1 是插入本身，dᵢ 是复制的元素数。仅当 <b>i−1 恰为 2 的幂</b>（数组刚好满）时 dᵢ = i−1，否则 dᵢ = 0。复制总量 1+2+4+…+2ᵏ <span class="hl">&lt; 2n</span>（几何级数），插入本身共 n 次，故总代价 &lt; 3n → <b>摊还代价 &lt; 3，即 O(1)</b>。求和用到几何级数公式，完整推导见讲义幻灯片。</p>
+</article>
+<article class="mod">
+<h3>方法二：记账法</h3>
+<p><b>思路</b>：为每类操作<span class="hl">预付一笔固定费用</span>（即摊还代价）。多数时候实际花费低于预付，结余存下；昂贵操作出现时用存款支付。<b>只要账面余额永不为负</b>，摊还代价就是任意序列平均代价的合法上界。</p>
+<p>动态数组定价：每次插入收 <span class="hl">3 元</span>——1 元支付本次插入；1 元存为<b>这个元素自己的搬家费</b>；1 元存入公共池，为复制那些<b>已花光搬家费的老元素</b>付费。</p>
+<p>下次扩容时，自上次扩容以来新插入的元素数恰好等于老元素数，各自带的 1 元正好够付复制，余额永不为负 → <b>摊还代价 3 = O(1)</b>。</p>
+</article>
+<article class="mod">
+<h3>方法三：势能法</h3>
+<p><b>思路</b>：定义<span class="hl">势能函数 Φ</span>，把数据结构的当前状态映射为非负实数，衡量“攒下了多少资源”。与记账法不同，<b>Φ 只依赖当前状态，不记历史</b>。要求 Φ(初始态) = 0、Φ(任意态) ≥ 0。</p>
+<p>每操作的摊还代价 = <span class="hl">实际代价 + Φ(操作后) − Φ(操作前)</span>。实际代价高的操作推高势能，便宜的让势能回落；只要 Φ 永不为负，摊还代价就是任意序列平均代价的上界。</p>
+<p>动态数组取 <b>Φ = max(0, 2n − m)</b>（n = 元素数，m = 容量），即“超出半满程度的两倍”。空数组 Φ=0；由只在满时双倍扩容，可保证 Φ 永不为负。</p>
+<p>两种情形：</p>
+<ol class="steps">
+<li><b>n &lt; m（有空位）</b>：实际代价 1，ΔΦ = 2 → 摊还 <b>3</b>。</li>
+<li><b>n = m（已满，扩容）</b>：实际代价 n+1（复制 n + 插入 1），Φ 从 n 回落到 2，ΔΦ = 2−n → 摊还 (n+1)+(2−n) = <b>3</b>。</li>
+</ol>
+<figure class="fig" data-visual-id="potential-sawtooth" data-visual-relation="有空间时 Φ 每插一个 +2，扩容时从 n 回落到 2，永不为负；两种情形摊还代价均为 3" data-visual-source="the potential will drop from n... the amortized cost is... n plus one... plus two minus n equals three" data-visual-title="势能 Φ=2n−m 的锯齿变化" data-visual-type="趋势图">
+<svg aria-label="势能随插入次数的锯齿形变化曲线" role="img" viewBox="0 0 560 232">
+<line class="sv-grid" x1="40" x2="540" y1="190" y2="190"></line>
+<line class="sv-grid" x1="40" x2="540" y1="154" y2="154"></line>
+<line class="sv-grid" x1="40" x2="540" y1="118" y2="118"></line>
+<line class="sv-grid" x1="40" x2="540" y1="82" y2="82"></line>
+<line class="sv-grid" x1="40" x2="540" y1="46" y2="46"></line>
+<g class="t3" font-size="10" text-anchor="end">
+<text x="33" y="194">0</text><text x="33" y="158">2</text><text x="33" y="122">4</text><text x="33" y="86">6</text><text x="33" y="50">8</text>
+</g>
+<g class="t3" font-size="10" text-anchor="middle">
+<text x="40" y="208">0</text><text x="94" y="208">1</text><text x="148" y="208">2</text><text x="202" y="208">3</text><text x="256" y="208">4</text><text x="310" y="208">5</text><text x="364" y="208">6</text><text x="418" y="208">7</text><text x="472" y="208">8</text><text x="526" y="208">9</text>
+</g>
+<text class="t3" font-size="11" text-anchor="end" x="540" y="226">已插入元素数 n</text>
+<text class="t3" font-size="11" x="14" y="42">Φ</text>
+<polyline fill="none" points="40,190 94,172 148,154 202,154 256,118 310,154 364,118 418,82 472,46 526,154" stroke="var(--accent)" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"></polyline>
+<line class="sv-drop" x1="310" x2="310" y1="118" y2="154"></line>
+<line class="sv-drop" x1="526" x2="526" y1="46" y2="154"></line>
+<text class="tW" font-size="11" text-anchor="end" x="520" y="136">扩容回落</text>
+<text class="t3" font-size="11" x="320" y="100">有空间：每插一个 Φ +2</text>
+<g>
+<circle cx="40" cy="190" fill="var(--accent)" r="4.5"></circle>
+<circle cx="94" cy="172" fill="var(--accent)" r="4.5"></circle>
+<circle cx="148" cy="154" fill="var(--warn)" r="4.5"></circle>
+<circle cx="202" cy="154" fill="var(--warn)" r="4.5"></circle>
+<circle cx="256" cy="118" fill="var(--accent)" r="4.5"></circle>
+<circle cx="310" cy="154" fill="var(--warn)" r="4.5"></circle>
+<circle cx="364" cy="118" fill="var(--accent)" r="4.5"></circle>
+<circle cx="418" cy="82" fill="var(--accent)" r="4.5"></circle>
+<circle cx="472" cy="46" fill="var(--accent)" r="4.5"></circle>
+<circle cx="526" cy="154" fill="var(--warn)" r="4.5"></circle>
+</g>
+</svg>
+<figcaption>示例（容量 1 起步、逐次双倍）。红点 = 该次插入触发扩容：势能从 n 回落到 2，再随插入每次 +2；全程 Φ ≥ 0，摊还代价合法。</figcaption>
+</figure>
+</article>
+<article class="mod">
+<h3>三种方法对照</h3>
+<figure class="fig" data-visual-id="amortized-methods" data-visual-relation="聚合算总账、记账预付费用、势能依状态函数，本例同得摊还代价 3" data-visual-source="three main approaches to amortized analysis... aggregate... accounting or bankers... potential" data-visual-title="三种摊还分析方法对照" data-visual-type="对照矩阵">
+<div class="table-wrap"><table>
+<thead><tr><th style="width:17%">方法</th><th>核心思路</th><th>动态数组中的结果</th></tr></thead>
+<tbody>
+<tr><td class="rl">聚合分析</td><td>算任意序列的总代价上界，除以操作数，所有操作分到同一值</td><td>总代价 &lt; 3n → 摊还 O(1)</td></tr>
+<tr><td class="rl">记账法</td><td>每类操作预付固定费用，结余支付昂贵操作，余额永不为负</td><td>每次插入收 3 元</td></tr>
+<tr><td class="rl">势能法</td><td>摊还代价 = 实际代价 + 势能增量；Φ 只依赖当前状态</td><td>Φ=2n−m，两种情形均得 3</td></tr>
+</tbody>
+</table></div>
+<figcaption>三种方法殊途同归：都得出动态数组每次插入的摊还代价 3 = O(1)。</figcaption>
+</figure>
+</article>
+</section>
+<!-- ================= Part C ================= -->
+<section class="part trees" id="p-trees">
+<div class="part-head">
+<span class="part-tag">Part C</span>
+<h2>树基础与下讲预告</h2>
+<p class="part-sub">树的两种定义 · 二叉搜索树的有序性质 · 自平衡树预告</p>
+</div>
+<article class="mod">
+<h3>树与二叉搜索树</h3>
+<p><b>树的两种等价定义</b>：① 无向图中任意两个顶点之间<span class="hl">恰有一条路径</span>相连；② 连通的、n 个顶点 n−1 条边的无向图（讲义例：8 个顶点恰好 7 条边）。指定某个顶点为根，即成<b>有根树</b>，边可视为背离或朝向根。</p>
+<p><b>二叉树</b>：每个结点至多两个孩子（下方为孩子，上方为父结点）。</p>
+<p><b>二叉搜索树</b>（又称有序／排序二叉树）：结点的键可比较，且任一结点的键<span class="hl">大于其左子树中所有键、小于其右子树中所有键</span>。</p>
+<figure class="fig" data-visual-id="bst-property" data-visual-relation="任一结点的键大于其左子树全部键、小于其右子树全部键" data-visual-source="the key of any node is larger than the keys of all nodes in the left subtree and smaller than... right" data-visual-title="二叉搜索树的有序性质" data-visual-type="示意图">
+<svg aria-label="二叉搜索树示例，左子树键更小右子树键更大" class="mid" role="img" viewBox="0 0 560 256">
+<ellipse cx="150" cy="158" fill="none" opacity=".7" rx="100" ry="76" stroke="var(--text-3)" stroke-dasharray="6 6" stroke-width="1.3"></ellipse>
+<ellipse cx="410" cy="158" fill="none" opacity=".7" rx="100" ry="76" stroke="var(--text-3)" stroke-dasharray="6 6" stroke-width="1.3"></ellipse>
+<g stroke="var(--text-3)" stroke-width="1.6">
+<line x1="280" x2="150" y1="40" y2="120"></line><line x1="280" x2="410" y1="40" y2="120"></line>
+<line x1="150" x2="95" y1="120" y2="195"></line><line x1="150" x2="205" y1="120" y2="195"></line>
+<line x1="410" x2="355" y1="120" y2="195"></line><line x1="410" x2="465" y1="120" y2="195"></line>
+</g>
+<g font-size="13" font-weight="700" text-anchor="middle">
+<circle cx="280" cy="40" fill="var(--accent)" r="17"></circle><text fill="var(--on-accent)" x="280" y="45">50</text>
+<circle cx="150" cy="120" fill="var(--accent-soft)" r="17" stroke="var(--accent)" stroke-width="1.5"></circle><text class="tA" x="150" y="125">17</text>
+<circle cx="410" cy="120" fill="var(--accent-soft)" r="17" stroke="var(--accent)" stroke-width="1.5"></circle><text class="tA" x="410" y="125">70</text>
+<circle cx="95" cy="195" fill="var(--accent-soft)" r="15" stroke="var(--accent)" stroke-width="1.5"></circle><text class="tA" x="95" y="200">9</text>
+<circle cx="205" cy="195" fill="var(--accent-soft)" r="15" stroke="var(--accent)" stroke-width="1.5"></circle><text class="tA" x="205" y="200">23</text>
+<circle cx="355" cy="195" fill="var(--accent-soft)" r="15" stroke="var(--accent)" stroke-width="1.5"></circle><text class="tA" x="355" y="200">60</text>
+<circle cx="465" cy="195" fill="var(--accent-soft)" r="15" stroke="var(--accent)" stroke-width="1.5"></circle><text class="tA" x="465" y="200">85</text>
+</g>
+<text class="t3" font-size="12" text-anchor="middle" x="150" y="248">全部 &lt; 50</text>
+<text class="t3" font-size="12" text-anchor="middle" x="410" y="248">全部 &gt; 50</text>
+</svg>
+<figcaption>示例数值为示意。以根 50 为例：左子树任何键都更小，右子树任何键都更大——对树中每个结点都成立。</figcaption>
+</figure>
+<div class="insight"><span class="ins-tag">洞察</span>二叉搜索树的价值与软肋是同一件事：有序带来快查找，也可能退化成链（Part B 的最坏情形正源于此）。</div>
+</article>
+<article class="mod">
+<h3>下次课预告</h3>
+<p>下讲进入<b>高级数据结构</b>：先看二叉搜索树的一般性质与<b>局限</b>（正是上面“退化成链”的问题），再讲几类<span class="hl">自平衡树</span>——AVL 树、红黑树等；随后介绍<span class="hl">后缀数组与后缀树</span>，用于大规模文本分析。</p>
+<p class="dim">本次内容到此，下周继续。</p>
+</article>
+</section>
+</main>
+<template id="share-cover"><svg height="512" viewBox="0 0 512 512" width="512" xmlns="http://www.w3.org/2000/svg"><rect fill="#f6f7fb" height="512" width="512"></rect><rect fill="#e6eafc" height="220" rx="30" stroke="#4054d6" stroke-width="7" width="336" x="88" y="146"></rect><rect fill="#4054d6" height="120" rx="20" width="128" x="126" y="196"></rect><rect fill="none" height="112" rx="20" stroke="#4054d6" stroke-dasharray="14 11" stroke-width="6" width="96" x="292" y="200"></rect><circle cx="340" cy="256" fill="#4054d6" opacity="0.35" r="12"></circle></svg></template>
+<script>
+(function(){
+"use strict";
+var $=function(id){return document.getElementById(id);};
+
+/* P 与 NP 关系切换 */
+var pnpSegs=document.querySelectorAll("[data-pnp]");
+Array.prototype.forEach.call(pnpSegs,function(b){
+  b.addEventListener("click",function(){
+    var m=b.getAttribute("data-pnp");
+    $("pnp-believe").style.display=(m==="sub")?"":"none";
+    $("pnp-equal").style.display=(m==="eq")?"":"none";
+    Array.prototype.forEach.call(pnpSegs,function(x){x.classList.toggle("on",x===b);});
+  });
+});
+
+/* 背包判定版 */
+var knData=[{w:2,v:3},{w:3,v:4},{w:4,v:5},{w:5,v:8},{w:7,v:10}];
+var knCap=10,knK=12;
+var knSel=knData.map(function(){return false;});
+function knRender(){
+  var w=0,v=0;
+  knData.forEach(function(d,i){if(knSel[i]){w+=d.w;v+=d.v;}});
+  var chips=document.querySelectorAll("#kn-chips .chip");
+  for(var i=0;i<chips.length;i++){chips[i].classList.toggle("on",knSel[i]);}
+  $("kn-w").textContent=w;
+  $("kn-v").textContent=v;
+  $("kn-k").textContent=knK;
+  var fill=$("kn-wfill");
+  fill.style.width=Math.min(100,w/knCap*100)+"%";
+  $("kn-wmeter").classList.toggle("bad",w>knCap);
+  $("kn-wtxt").textContent=w>knCap?"超出容量 "+knCap:"≤ 容量 "+knCap;
+  $("kn-vfill").style.width=Math.min(100,v/knK*100)+"%";
+  var st=$("kn-status");
+  if(w>knCap){st.className="stat bad";st.textContent="总重 "+w+" 超过容量 "+knCap+"——不是合法子集，先拿掉些物品";}
+  else if(v>=knK){st.className="stat ok";st.textContent="总价值 "+v+" ≥ k="+knK+"：对当前子集，判定答案是「是」✓";}
+  else{st.className="stat";st.textContent="总价值 "+v+" < k="+knK+"：对当前子集，判定答案是「否」";}
+}
+(function(){
+  var box=$("kn-chips");
+  knData.forEach(function(d,i){
+    var b=document.createElement("button");
+    b.type="button";b.className="chip";
+    b.innerHTML="物品"+String.fromCharCode(65+i)+"<small>重 "+d.w+" · 值 "+d.v+"</small>";
+    b.addEventListener("click",function(){knSel[i]=!knSel[i];knRender();});
+    box.appendChild(b);
+  });
+  $("kn-kminus").addEventListener("click",function(){if(knK>1){knK--;knRender();}});
+  $("kn-kplus").addEventListener("click",function(){if(knK<30){knK++;knRender();}});
+  $("kn-clear").addEventListener("click",function(){knSel=knData.map(function(){return false;});knRender();});
+  knRender();
+})();
+
+/* 子集和为零 */
+var ssNums=[3,-7,4,1,-2,6,-5];
+var ssSel=ssNums.map(function(){return false;});
+function ssRender(){
+  var s=0,any=false;
+  ssNums.forEach(function(n,i){if(ssSel[i]){s+=n;any=true;}});
+  var chips=document.querySelectorAll("#ss-chips .chip");
+  for(var i=0;i<chips.length;i++){chips[i].classList.toggle("on",ssSel[i]);}
+  $("ss-sum").textContent=(s>0?"+":"")+s;
+  var st=$("ss-status");
+  if(!any){st.className="stat";st.textContent="勾选若干个数，凑出和为 0 的子集；或点「看一组可行解」";}
+  else if(s===0){st.className="stat ok";st.textContent="和为 0 ✓——验证完成：把它们加一遍就够了";}
+  else{st.className="stat";st.textContent="当前子集的和是 "+s+"，还不是 0";}
+}
+(function(){
+  var box=$("ss-chips");
+  ssNums.forEach(function(n,i){
+    var b=document.createElement("button");
+    b.type="button";b.className="chip";
+    b.textContent=(n>0?"+":"")+n;
+    b.addEventListener("click",function(){ssSel[i]=!ssSel[i];ssRender();});
+    box.appendChild(b);
+  });
+  $("ss-hint").addEventListener("click",function(){ssSel=ssNums.map(function(_,i){return i<3;});ssRender();});
+  $("ss-clear").addEventListener("click",function(){ssSel=ssNums.map(function(){return false;});ssRender();});
+  ssRender();
+})();
+
+/* NP 完全自测 */
+Array.prototype.forEach.call(document.querySelectorAll(".quiz-opt"),function(b){
+  b.addEventListener("click",function(){
+    var fb=$("quiz-fb"),k=b.getAttribute("data-k");
+    Array.prototype.forEach.call(document.querySelectorAll(".quiz-opt"),function(x){x.classList.remove("right","wrong");});
+    fb.style.display="block";
+    if(k==="b"){
+      b.classList.add("right");fb.className="quiz-fb ok";
+      fb.innerHTML="<b>正确——你证明了 P = NP。</b>任何 NP 问题都可多项式归约到它，经转换都能用同一个多项式算法求解，NP 全体随之多项式可解。至今无人做到，学界也普遍相信这不会发生。";
+    }else if(k==="a"){
+      b.classList.add("wrong");fb.className="quiz-fb no";
+      fb.innerHTML="<b>不止如此。</b>归约性质会把这个多项式算法经问题转换「放大」到全部 NP 问题，结论远不止单个问题可解。";
+    }else{
+      b.classList.add("wrong");fb.className="quiz-fb no";
+      fb.innerHTML="<b>不对。</b>结论说的是 NP 中所有问题都变成多项式可解（P = NP），与「问题难度是否相同」无关。";
+    }
+  });
+});
+
+/* BST 退化演示 */
+var SVGNS="http://www.w3.org/2000/svg";
+var bn=0,bpx=0,bpy=0;
+$("bst-add").addEventListener("click",function(){
+  if(bn>=8)return;
+  bn++;
+  var x=26+(bn-1)*34,y=18+(bn-1)*30,val=bn+4;
+  var g=$("bst-nodes");
+  if(bn>1){
+    var l=document.createElementNS(SVGNS,"line");
+    l.setAttribute("x1",bpx);l.setAttribute("y1",bpy);
+    l.setAttribute("x2",x);l.setAttribute("y2",y);
+    l.setAttribute("class","bst-edge");
+    g.appendChild(l);
+  }
+  var c=document.createElementNS(SVGNS,"circle");
+  c.setAttribute("cx",x);c.setAttribute("cy",y);c.setAttribute("r",14);c.setAttribute("class","bst-node");
+  g.appendChild(c);
+  var t=document.createElementNS(SVGNS,"text");
+  t.setAttribute("x",x);t.setAttribute("y",y+4.5);t.setAttribute("text-anchor","middle");t.setAttribute("class","bst-t");
+  t.textContent=val;g.appendChild(t);
+  bpx=x;bpy=y;
+  $("bst-n").textContent=bn;
+  $("bst-h").textContent=bn+"（已退化成链）";
+  $("bst-empty").style.display="none";
+  if(bn===8){this.disabled=true;$("bst-note").textContent="树已是一条链；继续按序插入，单次插入仍要走 O(n) 步。";}
+});
+$("bst-reset").addEventListener("click",function(){
+  bn=0;bpx=0;bpy=0;
+  $("bst-nodes").innerHTML="";
+  $("bst-empty").style.display="";
+  $("bst-n").textContent="0";
+  $("bst-h").textContent="0（空树）";
+  $("bst-add").disabled=false;
+  $("bst-note").textContent="按 5,6,7,… 递增插入——这正是最坏情形。";
+});
+
+/* 动态数组摊还演示 */
+var daArr=[],daCap=1,daTotal=0,daHist=[];
+function daRender(note){
+  var cells=$("da-cells");cells.innerHTML="";
+  for(var i=0;i<daCap;i++){
+    var d=document.createElement("i");
+    if(i<daArr.length){d.className="cell f";d.textContent=daArr[i];}
+    else{d.className="cell";}
+    cells.appendChild(d);
+  }
+  var avg=daHist.length?(daTotal/daHist.length).toFixed(2):"—";
+  $("da-metrics").innerHTML=
+    "<span>容量 m<b>"+daCap+"</b></span>"+
+    "<span>元素 n<b>"+daArr.length+"</b></span>"+
+    "<span>本次代价 c<sub>i</sub><b>"+(daHist.length?daHist[daHist.length-1].cost:"—")+"</b></span>"+
+    "<span>总代价<b>"+daTotal+"</b></span>"+
+    "<span>平均<b>"+avg+"</b></span>";
+  var bars=$("da-bars");bars.innerHTML="";
+  daHist.forEach(function(h){
+    var b=document.createElement("i");
+    b.style.height=Math.max(4,h.cost/9*40)+"px";
+    if(h.cost>1)b.className="slow";
+    bars.appendChild(b);
+  });
+  if(note)$("da-note").textContent=note;
+}
+$("da-add").addEventListener("click",function(){
+  if(daArr.length>=16)return;
+  var cost,note;
+  if(daArr.length===daCap){
+    var copies=daArr.length;
+    cost=copies+1;
+    note="数组已满 → 新建容量 "+(daCap*2)+" 的数组，复制 "+copies+" 个旧元素，再插入（代价 "+cost+"）";
+    daCap*=2;
+  }else{cost=1;note="还有空位：直接写入，代价 1";}
+  daArr.push(daArr.length+1);
+  daTotal+=cost;
+  daHist.push({cost:cost});
+  if(daArr.length>=16){
+    note+="。到 16 个为止：总代价 "+daTotal+" < 3×16=48，平均 "+(daTotal/16).toFixed(2)+"，趋近 3";
+    this.disabled=true;
+  }
+  daRender(note);
+});
+$("da-reset").addEventListener("click",function(){
+  daArr=[];daCap=1;daTotal=0;daHist=[];
+  $("da-add").disabled=false;
+  daRender("容量 1 起步；点「插入一个元素」试试。");
+});
+daRender("容量 1 起步；点「插入一个元素」试试。");
+})();
+</script>
+</body></html>

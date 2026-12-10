@@ -1,0 +1,822 @@
+<!DOCTYPE html><html lang="zh-CN" data-recap-state="ok"><head><script>(function () {
+  var RESIZE = 'voice-recorder:resize';
+  var MEASURE = 'voice-recorder:measure';
+  var SCROLL = 'voice-recorder:scroll';
+  var STATE_ATTRIBUTE = 'data-recap-state';
+  var DEFAULT_STATE = 'ok';
+  var MEASURE_FALLBACK_DELAY = 120;
+  var pending = false;
+  var pendingTimer = null;
+  var lastHeight = 0;
+  var lastBackgroundColor;
+  var raf = window.requestAnimationFrame
+    || window.webkitRequestAnimationFrame
+    || function (callback) { return setTimeout(callback, 16); };
+
+  function readState() {
+    try {
+      return document.documentElement.getAttribute(STATE_ATTRIBUTE) || DEFAULT_STATE;
+    } catch (error) {
+      return DEFAULT_STATE;
+    }
+  }
+
+  function isBlankColor(color) {
+    return !color || color === 'transparent' || /^rgba\([^)]*,\s*0\s*\)$/.test(color);
+  }
+
+  function readBackgroundColor() {
+    try {
+      var elements = [document.body, document.documentElement];
+      for (var i = 0; i < elements.length; i += 1) {
+        if (!elements[i]) continue;
+        var color = getComputedStyle(elements[i]).backgroundColor;
+        if (isBlankColor(color)) continue;
+        // 半透明色无法直接作为外层底色，交给现有主题默认色兜底。
+        if (/^rgba\(/.test(color) && !/,\s*1\s*\)$/.test(color)) return '';
+        return color;
+      }
+    } catch (error) {
+      // 取色失败不影响高度同步。
+    }
+    return '';
+  }
+
+  function measure() {
+    pending = false;
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+    var body = document.body;
+    if (!body) return;
+    var style = getComputedStyle(body);
+    var height = Math.ceil(Math.max(body.scrollHeight, body.offsetHeight)
+      + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0));
+    var backgroundColor = readBackgroundColor();
+    if (height <= 0 || (height === lastHeight && backgroundColor === lastBackgroundColor)) return;
+    lastHeight = height;
+    lastBackgroundColor = backgroundColor;
+    window.parent.postMessage({
+      type: RESIZE,
+      height: height,
+      backgroundColor: backgroundColor,
+      state: readState(),
+    }, '*');
+  }
+
+  function reportHeight() {
+    if (pending) return;
+    pending = true;
+    // rAF 在后台标签或被节流时可能长期不触发，用定时器兜底解锁，避免闩锁永久卡住。
+    pendingTimer = setTimeout(measure, MEASURE_FALLBACK_DELAY);
+    raf(measure);
+  }
+
+  window.addEventListener('message', function (event) {
+    if (event.source !== window.parent || !event.data || event.data.type !== MEASURE) return;
+    lastHeight = 0;
+    reportHeight();
+  });
+
+  function scrollToAnchor(hash) {
+    if (window.parent === window || !hash || hash.charAt(0) !== '#') return;
+    // 保留原生导航，直接读取浏览器选中的目标；ID 编码、旧式 name 和 :target 语义均由浏览器处理。
+    var target = document.querySelector(':target');
+    if (!target) {
+      var name = hash.slice(1);
+      try { name = decodeURIComponent(name); } catch (error) { /* 保留非标准编码的 ID。 */ }
+      if (name && name.toLowerCase() !== 'top') return;
+    }
+    if (target && !target.getClientRects().length) return;
+    // :target 或正文 hashchange 处理可能展开内容，先同步高度，避免父页按旧高度截断坐标。
+    measure();
+    // 使用正文文档坐标：原生导航可能先滚动旧尺寸的 iframe，全文扩高后内部滚动会归零。
+    var top = target ? target.getBoundingClientRect().top + (window.pageYOffset || 0) : 0;
+    if (target) top -= parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+    if (!isFinite(top)) return;
+    window.parent.postMessage({ type: SCROLL, top: Math.max(0, top) }, '*');
+  }
+
+  if (document.addEventListener) {
+    document.addEventListener('click', function (event) {
+      if (event.defaultPrevented || event.button !== 0
+        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var link = event.target;
+      while (link && (!link.tagName || link.tagName.toLowerCase() !== 'a')) link = link.parentNode;
+      if (!link || window.parent === window) return;
+      var previousURL = window.location.href;
+      // 捕获阶段只观察。等正文的 document/window 委托及默认动作完成后再检查是否被取消。
+      setTimeout(function () {
+        if (event.defaultPrevented || window.location.href !== previousURL || link.hasAttribute('download')) return;
+        var base = document.querySelector('base[target]');
+        var target = link.getAttribute('target') || (base && base.getAttribute('target'));
+        if (target && target.toLowerCase() !== '_self') return;
+        var href = link.href;
+        if (typeof href !== 'string' || href !== previousURL) return;
+        var separator = href.indexOf('#');
+        // 只补同一 URL 的重复点击；新的 fragment 由原生导航和 hashchange 处理。
+        if (separator >= 0) scrollToAnchor(href.slice(separator));
+      }, 0);
+    }, true);
+  }
+  window.addEventListener('hashchange', function () {
+    var href = window.location.href;
+    setTimeout(function () {
+      if (window.location.href !== href) return;
+      var separator = href.indexOf('#');
+      // location.hash 无法区分没有 fragment 和空 #；前者保留浏览器的历史位置恢复。
+      if (separator >= 0) scrollToAnchor(href.slice(separator));
+    }, 0);
+  });
+
+  function watchImages() {
+    var images = document.images || [];
+    for (var i = 0; i < images.length; i += 1) {
+      if (images[i].complete || !images[i].addEventListener) continue;
+      images[i].addEventListener('load', reportHeight);
+      images[i].addEventListener('error', reportHeight);
+    }
+  }
+
+  function observe() {
+    if (window.ResizeObserver) {
+      var sizeObserver = new ResizeObserver(reportHeight);
+      sizeObserver.observe(document.documentElement);
+      if (document.body) sizeObserver.observe(document.body);
+    }
+    if (window.MutationObserver) {
+      // 子树变化也要观察：未标注宽高的图片和异步样式都会改变正文高度。
+      new MutationObserver(reportHeight).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme'],
+        childList: true,
+        subtree: true,
+      });
+    }
+    if (window.matchMedia) {
+      var theme = window.matchMedia('(prefers-color-scheme: dark)');
+      if (theme.addEventListener) theme.addEventListener('change', reportHeight);
+      else if (theme.addListener) theme.addListener(reportHeight);
+    }
+    watchImages();
+    reportHeight();
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+      document.fonts.ready.then(reportHeight);
+    }
+  }
+
+  if (document.readyState === 'loading' && document.addEventListener) {
+    document.addEventListener('DOMContentLoaded', observe);
+  } else {
+    observe();
+  }
+  window.addEventListener('load', reportHeight);
+  window.addEventListener('resize', reportHeight);
+})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="content-status" content="substantive">
+<title>软件开发过程与经典生命周期模型</title>
+<meta name="artifact-kind" content="doc">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  color-scheme:light dark;
+  --page-bg:#f3f5fa;
+  --surface:#ffffff;
+  --surface-2:#edf1f8;
+  --text:#1c2333;
+  --text-2:#4f5a72;
+  --text-3:#8b94a9;
+  --accent:#3b5bdb;
+  --accent-soft:#e3e9fb;
+  --accent-contrast:#ffffff;
+  --secondary:#0b7285;
+  --secondary-soft:#def0f4;
+  --secondary-contrast:#ffffff;
+  --border:#dfe4ee;
+  --ok:#2f9e44;
+  --risk:#c2412b;
+  --shadow:0 1px 2px rgba(28,35,51,.04),0 8px 24px -18px rgba(28,35,51,.25);
+  --radius:14px;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --page-bg:#10141f;
+    --surface:#181e2c;
+    --surface-2:#1f2739;
+    --text:#e8ebf2;
+    --text-2:#aab3c7;
+    --text-3:#74809a;
+    --accent:#8ba2f5;
+    --accent-soft:#26304f;
+    --accent-contrast:#10141f;
+    --secondary:#5fc6d6;
+    --secondary-soft:#14343e;
+    --secondary-contrast:#06262c;
+    --border:#2a3348;
+    --ok:#6fce85;
+    --risk:#ff9b85;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px -18px rgba(0,0,0,.55);
+  }
+}
+html,body{background-color:var(--page-bg)}
+body{font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;color:var(--text);font-size:15px;line-height:1.75;-webkit-font-smoothing:antialiased}
+.wrap{max-width:880px;margin:0 auto;padding:34px 16px 72px}
+.hero{padding:6px 4px 4px}
+.kicker{font-size:12.5px;font-weight:700;letter-spacing:.16em;color:var(--secondary);margin-bottom:10px}
+h1{font-size:clamp(23px,5.6vw,31px);line-height:1.35;margin-bottom:10px}
+.lede{font-size:14.5px;color:var(--text-2);max-width:660px}
+.part-head{margin:40px 2px 16px}
+.part-tag{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.2em;color:var(--accent);background:var(--accent-soft);border-radius:999px;padding:3px 12px}
+.part-head h2{font-size:20px;margin:9px 0 5px}
+.part-note{font-size:13px;color:var(--text-2);max-width:660px}
+.mod{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:22px 20px 20px;margin-bottom:18px;box-shadow:var(--shadow)}
+.mod-title{font-size:17.5px;font-weight:700;line-height:1.45;margin-bottom:8px}
+.mnum{font-size:13px;font-weight:800;color:var(--accent);margin-right:8px;letter-spacing:.05em}
+.mod p{margin:7px 0}
+.en{color:var(--text-3);font-size:.88em}
+.note{font-size:12.8px;color:var(--text-2);line-height:1.7}
+.view{margin-top:13px;padding:10px 14px;background:var(--secondary-soft);border-left:3px solid var(--secondary);border-radius:8px;font-size:13.2px;color:var(--text-2);line-height:1.7}
+.view b{color:var(--secondary)}
+.fig{margin-top:14px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:16px 14px}
+figcaption{font-size:12.5px;color:var(--text-2);margin-top:12px;line-height:1.7}
+figcaption b{color:var(--text-2)}
+.fig-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.fig-scroll svg{display:block;width:100%;min-width:600px;height:auto}
+svg text{font-family:inherit}
+/* 子领域图 */
+.map{display:flex;flex-direction:column;align-items:center}
+.map-root{background:var(--accent);color:var(--accent-contrast);font-weight:700;padding:8px 28px;border-radius:999px;font-size:15px}
+.map-stem{width:2px;height:18px;background:var(--border)}
+.map-grid{width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}
+.map-chip{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+.map-chip b{display:block;font-size:13.5px}
+.map-chip small{display:block;font-size:11.3px;color:var(--text-3);margin-top:2px}
+.split-row{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+.split-row span{background:var(--surface-2);border-radius:6px;padding:4px 4px;font-size:11.3px;color:var(--text-2);text-align:center;line-height:1.5}
+/* 活动流程 */
+.flow{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.fstep{background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:7px 11px;font-size:12.8px;font-weight:600;line-height:1.4}
+.fstep.hl{border-color:var(--secondary);color:var(--secondary);background:var(--secondary-soft)}
+.fstep.fade{border-style:dashed;color:var(--text-3)}
+.farrow{color:var(--text-3);font-size:13px;font-weight:700}
+.tbar{display:flex;height:42px;margin-top:20px;position:relative}
+.t-dev{width:37%;background:var(--accent-soft);border:1px solid var(--border);border-right:none;border-radius:9px 0 0 9px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:var(--accent)}
+.t-ops{flex:1;background:var(--secondary-soft);border:1px solid var(--border);border-radius:0 9px 9px 0;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:var(--secondary);text-align:center;padding:0 6px}
+.t-mark{position:absolute;left:37%;top:-11px;transform:translateX(-50%);background:var(--text);color:var(--surface);font-size:11px;font-weight:700;padding:2px 10px;border-radius:999px;letter-spacing:.1em}
+.t-axis{display:flex;justify-content:space-between;font-size:11px;color:var(--text-3);margin-top:7px}
+/* 系统与模型 */
+.def-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.def{background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:13px 14px}
+.def h4{font-size:14px;margin-bottom:4px;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.def p{font-size:12.8px;color:var(--text-2);margin:0;line-height:1.7}
+.def p b{color:var(--text)}
+.pills{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:10px}
+.pill{font-size:11.5px;font-weight:600;border-radius:999px;padding:3px 10px;background:var(--accent-soft);color:var(--accent);line-height:1.5}
+.pill.core{background:var(--accent);color:var(--accent-contrast)}
+.pill.dim{background:transparent;border:1px dashed var(--text-3);color:var(--text-3);text-decoration:line-through}
+.pill.goal{background:transparent;border:1px solid var(--ok);color:var(--ok)}
+.p-link{color:var(--text-3);font-weight:700;font-size:12px}
+/* 列表 */
+ul.plist{list-style:none;margin-top:8px}
+ul.plist li{position:relative;padding:4px 0 4px 18px;font-size:14px;line-height:1.7}
+ul.plist li::before{content:"";position:absolute;left:2px;top:15px;width:7px;height:7px;border-radius:50%}
+ul.plist.adv li::before{background:var(--ok)}
+ul.plist.dis li::before{background:var(--risk)}
+ol.plist{padding-left:22px;margin-top:10px}
+ol.plist li{padding:4px 0;font-size:14px;line-height:1.7}
+ol.plist li::marker{color:var(--accent);font-weight:800}
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:8px 24px;margin-top:16px}
+/* 瀑布交互 */
+.wf-toggle{display:flex;gap:8px;margin-bottom:14px}
+.wf-btn{border:1px solid var(--border);background:var(--surface);color:var(--text-2);padding:6px 16px;border-radius:999px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;transition:.15s}
+.wf-btn.active{background:var(--accent);border-color:var(--accent);color:var(--accent-contrast)}
+.wf ol{list-style:none}
+.wf li{position:relative;display:flex;gap:13px;padding:6px 0}
+.wf li::before{content:"";position:absolute;left:14px;top:0;bottom:0;width:2px;background:var(--border)}
+.wf li:first-child::before{top:22px}
+.wf li:last-child::before{bottom:calc(100% - 22px)}
+.wf-i{position:relative;z-index:1;flex:none;width:28px;height:28px;border-radius:50%;background:var(--accent);color:var(--accent-contrast);font-size:12.5px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:2px}
+.wf-t b{font-size:14.5px}
+.wf-t small{display:block;font-size:12.3px;color:var(--text-2);margin-top:1px;line-height:1.6}
+.fb{display:none;margin-top:7px;font-size:11.8px;font-weight:600;color:var(--secondary);border:1px dashed var(--secondary);background:var(--secondary-soft);border-radius:6px;padding:2px 9px;width:max-content}
+.wf[data-mode="feedback"] .fb{display:inline-block}
+.wf[data-mode="feedback"] .wf-i{background:var(--secondary);color:var(--secondary-contrast)}
+/* 双V */
+.v-legend{display:grid;gap:6px;margin-top:12px}
+.lg{display:flex;align-items:center;gap:9px;font-size:12.4px;color:var(--text-2);line-height:1.55}
+.lg i{width:22px;height:0;border-top:2px dashed var(--text-3);flex:none}
+.lg.acc{color:var(--accent);font-weight:600}
+.lg.acc i{border-top-style:solid;border-color:var(--accent)}
+/* 阶段式对比 */
+.cmp-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:4px}
+.cmp-panel{background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:13px 13px 15px}
+.cmp-panel h4{font-size:14px;margin-bottom:2px}
+.cmp-sub{font-size:12px;color:var(--text-2);margin-bottom:10px;line-height:1.5}
+.ct{display:grid;grid-template-columns:66px repeat(3,1fr);gap:5px;align-items:center;font-size:11.3px}
+.ct .h{color:var(--text-3);text-align:center;font-weight:600}
+.ct .rl{color:var(--text-2);font-weight:700}
+.cell{height:26px;border-radius:7px;border:1px dashed var(--border);position:relative;overflow:hidden}
+.cell .fill{position:absolute;top:0;left:0;bottom:0;width:var(--f,0%);background:var(--accent-soft);border-right:2px solid var(--accent)}
+/* 过程步骤 */
+.psteps{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+.pstep{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:9px 11px}
+.pstep .n{font-size:11px;font-weight:800;color:var(--accent);letter-spacing:.06em}
+.pstep b{display:block;font-size:13px;line-height:1.45;margin-top:2px}
+.pstep small{display:block;font-size:11.4px;color:var(--text-2);line-height:1.5;margin-top:3px}
+.pstep.final{border-color:var(--accent);background:var(--accent-soft)}
+/* SVG 通用 */
+.vbox{fill:var(--surface);stroke-width:1.4}
+.vbox.l{stroke:var(--accent)}
+.vbox.r{stroke:var(--secondary)}
+.vbox.c{fill:var(--accent);stroke:var(--accent)}
+.vt{fill:var(--text);font-size:14px;font-weight:600}
+.vt.c{fill:var(--accent-contrast)}
+.vts{fill:var(--text-2);font-size:11px}
+.va{stroke:var(--text-3);stroke-width:1.6;fill:none}
+.vd{stroke:var(--text-3);stroke-width:1.5;stroke-dasharray:5 5;fill:none}
+.vd.acc{stroke:var(--accent)}
+.mkg{fill:var(--text-3)}
+.mka{fill:var(--accent)}
+.spr{fill:none;stroke:var(--text-3);stroke-width:1.3;stroke-dasharray:3 7;opacity:.55}
+.spa{fill:none;stroke:var(--accent);stroke-width:2.4}
+.spd{fill:var(--accent)}
+.spt{fill:var(--text);font-size:14px;font-weight:700}
+.sps{fill:var(--text-2);font-size:11.5px}
+/* 洞察与敏捷 */
+.insight{margin:2px 0 22px;padding:13px 16px;background:var(--secondary-soft);border-radius:12px;font-size:13.2px;line-height:1.75;color:var(--text-2)}
+.insight .it{font-weight:800;color:var(--secondary);margin-right:8px;font-size:12px;letter-spacing:.1em}
+.agile{list-style:none;margin-top:10px;display:grid;gap:8px}
+.agile li{border:1px solid var(--border);border-radius:10px;padding:11px 14px;background:var(--surface)}
+.agile li.known{border-color:var(--accent);background:var(--accent-soft)}
+.agile li.known b{font-size:14px}
+.agile small{display:block;font-size:12.3px;color:var(--text-2);margin-top:3px;line-height:1.65}
+.agile li.todo{border-style:dashed;color:var(--text-3);font-size:13.5px;font-weight:600}
+.agile li.todo small{color:var(--text-3);font-weight:500}
+@media (max-width:620px){
+  .two-col,.def-grid,.cmp-grid{grid-template-columns:1fr}
+  .psteps{grid-template-columns:repeat(2,1fr)}
+  .mod{padding:18px 16px 16px}
+}
+</style>
+<style id="recording-agent-mobile-safety">
+/* Component-name-agnostic mobile safety net.
+   Structural guarantees are expressed against CSS Grid/Flex behaviour and
+   generic attribute hooks rather than a fixed class vocabulary, so generating
+   models may invent component names freely for any recording type. */
+*, *::before, *::after { box-sizing: border-box; }
+html { width: 100%; min-width: 0; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { width: 100%; min-width: 0; margin: 0; overflow-wrap: break-word; }
+main, header, footer, nav, section, article, aside, figure, div, ul, ol, li, dl, dd, details { min-width: 0; }
+img, picture, video, canvas, svg { display: block; max-width: 100%; height: auto; }
+pre, code, kbd, samp { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, blockquote, figcaption { overflow-wrap: anywhere; }
+input, textarea, select, button { max-width: 100%; font: inherit; }
+/* Any table gets a scroll container by intent or by generic hook. */
+.table-scroll, .table-wrap, .matrix-wrap, [data-table-scroll], [data-scroll-x] {
+  max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+.table-scroll > table, .table-wrap > table, .matrix-wrap > table,
+[data-table-scroll] > table, [data-scroll-x] > table { margin: 0; }
+/* Numbered step rows: keep body copy out of the counter track. */
+.step-item, [data-step-item] { grid-template-columns: 32px minmax(0, 1fr) !important; }
+.step-item::before, [data-step-item]::before { grid-column: 1 !important; grid-row: 1 !important; }
+.step-item > :empty, [data-step-item] > :empty { display: none !important; }
+.step-item > *, [data-step-item] > * { grid-column: 2 !important; min-width: 0 !important; }
+.data-value, .metric-value, [data-value] { max-width: 100%; font-variant-numeric: tabular-nums; }
+/* A single surviving child of ANY grid spans the full row. Applied to every
+   element that declares a grid, so unknown component names are covered too. */
+[class*="grid"] > :only-child,
+[class*="board"] > :only-child,
+[class*="cluster"] > :only-child,
+[class*="row"] > :only-child,
+[class*="split"] > :only-child,
+[class*="cols"] > :only-child,
+[class*="columns"] > :only-child,
+[class*="layout"] > :only-child,
+[class*="panel"] > :only-child,
+[data-grid] > :only-child,
+[data-cols] > :only-child {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+}
+@media (max-width: 600px) {
+  body { font-size: 14.5px !important; line-height: 1.62 !important; }
+  :where(body > main, body > .report-shell, body > .report, body > .container, body > [data-shell]) {
+    width: calc(100% - 40px) !important;
+    max-width: 100% !important;
+    margin-inline: auto !important;
+  }
+  h1 { font-size: 29px !important; line-height: 1.22 !important; letter-spacing: 0 !important; }
+  h2 { font-size: 22px !important; line-height: 1.3 !important; letter-spacing: 0 !important; }
+  h3 { font-size: 16px !important; line-height: 1.42 !important; letter-spacing: 0 !important; }
+  /* Generic collapse: every multi-column grid becomes single column unless it
+     explicitly opts into staying paired (data-keep-columns) or is a table. */
+  [class*="grid"]:not([data-keep-columns]),
+  [class*="board"]:not([data-keep-columns]),
+  [class*="split"]:not([data-keep-columns]),
+  [class*="cols"]:not([data-keep-columns]),
+  [class*="columns"]:not([data-keep-columns]),
+  [class*="layout"]:not([data-keep-columns]),
+  [data-grid]:not([data-keep-columns]) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  /* Compact numeric clusters may stay two-up, but a trailing odd card must
+     span both columns so no empty half-row is left on narrow screens. */
+  [data-keep-columns] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  [data-keep-columns] > :last-child:nth-child(odd) { grid-column: 1 / -1 !important; }
+  [data-span-all], [data-value-kind="formula"], [data-value-kind="range"] { grid-column: 1 / -1 !important; }
+  /* Horizontal flows become vertical. */
+  [class*="flow"], [class*="chain"], [class*="timeline"] { flex-direction: column !important; }
+  [class*="arrow"] { transform: rotate(90deg); min-height: 16px !important; }
+  table { font-size: 12.5px; }
+  th, td { padding: 9px 8px !important; }
+  nav { max-width: 100%; }
+  nav[data-scrollable] { overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+  button, summary, [role="button"] { min-width: 44px; min-height: 44px; }
+  nav a { display: inline-flex; min-width: 44px; min-height: 44px; padding: 6px 10px !important; align-items: center; justify-content: center; font-size: 12.5px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+</style>
+<style id="recording-agent-first-viewport-safety">
+body > :first-child { margin-top: 0 !important; }
+:where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+  [class*="hero"], [class*="cover"], [data-hero]
+):first-child {
+  min-height: auto !important;
+  max-height: none !important;
+  margin-top: 0 !important;
+  padding-top: min(40px, 8vw) !important;
+}
+@media (max-width: 600px) {
+  :where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+    [class*="hero"], [class*="cover"], [data-hero]
+  ):first-child { padding-top: 20px !important; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <p class="kicker">软件工程 · 课堂讲解整理</p>
+  <h1>软件开发过程与经典生命周期模型</h1>
+  <p class="lede">从软件工程的子领域与基本活动讲起，厘清"系统"与"模型"之辨，再逐一拆解瀑布、双V、阶段式、螺旋与原型法，最后进入敏捷开发。</p>
+</header>
+
+<section class="part-head">
+  <span class="part-tag">PART 1</span>
+  <h2>软件工程的活动版图</h2>
+</section>
+
+<article class="mod">
+  <h3 class="mod-title"><span class="mnum">01</span>软件工程的子领域</h3>
+  <p>软件工程这个领域之下，包含七个子领域（sub disciplines）：</p>
+  <figure class="fig" data-visual-id="se-subdisciplines-map" data-visual-title="软件工程子领域构成图" data-visual-type="结构示意图" data-visual-relation="软件工程由七个子领域构成；项目管理同时涵盖项目任务与开发团队人员两个方面" data-visual-source="需求分析，这叫需求工程…verification and validation…project and people management…quality assurance">
+    <div class="map">
+      <div class="map-root">软件工程</div>
+      <div class="map-stem"></div>
+      <div class="map-grid">
+        <div class="map-chip"><b>需求工程</b><small>Requirement Engineering</small></div>
+        <div class="map-chip"><b>验证与确认</b><small>Verification &amp; Validation，后文双V模型展开</small></div>
+        <div class="map-chip"><b>项目与人员管理</b>
+          <div class="split-row" data-grid=""><span>项目：任务分析</span><span>人员：开发团队</span></div>
+        </div>
+        <div class="map-chip"><b>体系结构演化</b><small>Architecture Evolution</small></div>
+        <div class="map-chip"><b>数学建模</b><small>Mathematical Modeling</small></div>
+        <div class="map-chip"><b>业务建模</b><small>Business Modeling</small></div>
+        <div class="map-chip"><b>质量保证</b><small>Quality Assurance</small></div>
+      </div>
+    </div>
+    <figcaption>项目管理与人员管理是<b>两个方面</b>：项目指任务分析，人员指开发团队——两者都要管。</figcaption>
+  </figure>
+</article>
+
+<article class="mod">
+  <h3 class="mod-title"><span class="mnum">02</span>基本活动：交付不是终点</h3>
+  <p>常见观念是"软件交付了就完成了"。讲者纠正：交付之后还有<b>运行与维护</b>，它占生命周期中相当长的时段。</p>
+  <figure class="fig" data-visual-id="dev-activities-flow" data-visual-title="基本开发活动流程与维护周期" data-visual-type="流程与时间条示意图" data-visual-relation="五个基本活动顺序推进；交付是分界节点，其后的运行与维护占生命周期更长时段" data-visual-source="requirement analysis and definition…operation and maintenance；维护还是一个也占一个比较长的周期">
+    <div class="flow">
+      <span class="fstep">需求分析与定义</span><span class="farrow">→</span>
+      <span class="fstep">系统与软件设计</span><span class="farrow">→</span>
+      <span class="fstep">实现与单元测试</span><span class="farrow">→</span>
+      <span class="fstep">集成与系统测试</span><span class="farrow">→</span>
+      <span class="fstep hl">运行与维护</span>
+    </div>
+    <div class="tbar">
+      <div class="t-dev">开发各阶段</div>
+      <div class="t-ops">运行与维护：更长的周期</div>
+      <span class="t-mark">交付</span>
+    </div>
+    <div class="t-axis"><span>开始</span><span>生命周期 →</span><span>淘汰消亡</span></div>
+    <figcaption>京东、淘宝这类展示售卖的网站，同样处于"运行与维护"的生产运营阶段——定期更新版本、修 bug、加功能。</figcaption>
+  </figure>
+</article>
+
+<article class="mod">
+  <h3 class="mod-title"><span class="mnum">03</span>系统与模型：毕设选题先分清</h3>
+  <p>这两个概念要专门区分——关系到明年毕业设计选题时，你做的到底是"系统"还是"模型"。</p>
+  <figure class="fig" data-visual-id="system-vs-model" data-visual-title="系统与模型定义对比" data-visual-type="对比示意图" data-visual-relation="系统由相互关联、交互的组件组合完成预定目标；模型聚焦本质细节、隐藏非本质细节" data-visual-source="A system is a set of interrelated and interacting component parts…a model is a representation…">
+    <div class="def-grid" data-grid="">
+      <div class="def">
+        <h4>系统 <span class="en">System</span></h4>
+        <p>由<b>相互关联、相互交互</b>的组件构成，组合起来<b>完成预定目标</b>——要有完整的结构。</p>
+        <div class="pills">
+          <span class="pill">组件</span><span class="p-link">—</span><span class="pill">组件</span><span class="p-link">—</span><span class="pill">组件</span>
+          <span class="p-link">→</span><span class="pill goal">预定目标</span>
+        </div>
+      </div>
+      <div class="def">
+        <h4>模型 <span class="en">Model</span></h4>
+        <p>对系统的<b>表示</b>：聚焦<b>本质细节</b>，隐藏非本质细节——侧重模型与框架本身的演示。</p>
+        <div class="pills">
+          <span class="pill core">核心：本质细节</span><span class="pill dim">非本质细节</span>
+        </div>
+      </div>
+    </div>
+    <figcaption>模型是系统的一部分——最核心、最本质的那部分；无关紧要的功能与展示被隐藏。</figcaption>
+  </figure>
+  <div class="view"><b>毕设提示 · </b>选题时先搞清楚做系统还是做模型。例：机器识别类课题的核心是深度学习（CNN 等）视觉模型——做模型时展示输入、与其他模型的性能对比和效果可视化即可，不必做成完整系统。</div>
+</article>
+
+<article class="mod">
+  <h3 class="mod-title"><span class="mnum">04</span>生命周期：从概念到消亡</h3>
+  <p>生命周期指<b>构建某个产品或软件产物的整个过程</b>——和人一样有生老病死。</p>
+  <figure class="fig" data-visual-id="lifecycle-analogy" data-visual-title="生命周期阶段类比" data-visual-type="类比示意图" data-visual-relation="生命周期类比人的生老病死：概念定义→成型→应用→淘汰消亡" data-visual-source="Life cycle refers to a process that involves the building of some product…从它概念定义开始，到成型到应用，最后淘汰消亡">
+    <div class="lc flow">
+      <span class="fstep">概念定义</span><span class="farrow">→</span>
+      <span class="fstep">成型</span><span class="farrow">→</span>
+      <span class="fstep">应用</span><span class="farrow">→</span>
+      <span class="fstep fade">淘汰消亡</span>
+    </div>
+    <figcaption>Life cycle：从概念定义开始，到成型、应用，最后淘汰消亡——软件也有完整的一生。</figcaption>
+  </figure>
+  <p>另一个要记住的概念——<b>软件过程</b>：决定有哪些活动、以及组织流程 <span class="en">（software process determines activities and organizational procedures）</span>。</p>
+  <div class="view"><b>讲者观点 · </b>软件工程主要在管理人、管项目进度，而管理对象始终是<b>人、是团队</b>。AI 现在既能开发又能做验证测试，智能化以后一个人就能搞定——所以这套生命周期知识显得有点过时；但作为老知识点，仍要了解。</div>
+</article>
+
+<section class="part-head">
+  <span class="part-tag">PART 2</span>
+  <h2>经典生命周期模型</h2>
+  <p class="part-note">核心问题：活动这么多，用什么顺序来组织？——各模型给出不同答案。讲者说明：这一节是他补充展开的内容，听懂即可，<b>不在考试范围内</b>。</p>
+</section>
+
+<article class="mod">
+  <h3 class="mod-title"><span class="mnum">05</span>瀑布模型：一级一级向下</h3>
+  <p>最老、最经典的模型：把开发看成 cascading waterfall——像水往低处流，一个阶段完成才进入下一个阶段。</p>
+  <figure class="fig" data-visual-id="waterfall-stages" data-visual-title="瀑布模型阶段流程（可切换反馈模式）" data-visual-type="交互流程图" data-visual-relation="九个阶段逐级顺序推进；带反馈模式下每阶段成果回溯交用户确认，尽早改正会放大的错误" data-visual-source="The stages of the software development are viewed as a cascading waterfall…加了一个回溯机制">
+    <div class="wf-toggle">
+      <button type="button" class="wf-btn active" data-mode="plain" aria-pressed="true">基本瀑布</button>
+      <button type="button" class="wf-btn" data-mode="feedback" aria-pressed="false">带反馈瀑布</button>
+    </div>
+    <div class="wf" id="wfFig" data-mode="plain">
+      <ol>
+        <li><span class="wf-i">1</span><div class="wf-t"><b>需求分析</b><small>定系统框架、功能与性能指标</small><span class="fb">↩ 反馈给用户确认</span></div></li>
+        <li><span class="wf-i">2</span><div class="wf-t"><b>系统设计</b><small>落实需求定义的框架与模块，要写文档——不等于编码</small><span class="fb">↩ 与需求核对、交客户确认</span></div></li>
+        <li><span class="wf-i">3</span><div class="wf-t"><b>程序设计</b><small>写思路与框架（像数据结构），独立于具体语言</small><span class="fb">↩ 用户确认</span></div></li>
+        <li><span class="wf-i">4</span><div class="wf-t"><b>编码 coding</b><small>用 Java / Python / C++ 具体实现</small><span class="fb">↩ 用户确认</span></div></li>
+        <li><span class="wf-i">5</span><div class="wf-t"><b>单元测试</b><small>对照设计说明书，自查各模块逻辑</small><span class="fb">↩ 用户确认</span></div></li>
+        <li><span class="wf-i">6</span><div class="wf-t"><b>集成测试</b><small>把各人做的模块连接起来测</small><span class="fb">↩ 用户确认</span></div></li>
+        <li><span class="wf-i">7</span><div class="wf-t"><b>系统测试</b><small>测试工程师岗位：查模块间数据流通与校验，补找漏网问题</small><span class="fb">↩ 用户确认</span></div></li>
+        <li><span class="wf-i">8</span><div class="wf-t"><b>验收测试</b><small>交付时由客户检验是否符合需求</small><span class="fb">↩ 客户验收</span></div></li>
+        <li><span class="wf-i">9</span><div class="wf-t"><b>运行与维护</b><small>上线后更新版本、修 bug、加功能，持续整个生命周期</small></div></li>
+      </ol>
+    </div>
+    <figcaption>切到"带反馈"可见：软件公司是乙方，每个阶段成果都要回溯给用户确认；<b>千里之堤毁于蚁穴</b>——小错误拖到后期会不断放大甚至指数级放大，尽早反馈就是尽早改错。</figcaption>
+  </figure>
+  <p class="note">讲者提示：需求分析、系统设计、程序设计三步做好后，编码可以直接交给 AI——原本约一个月的编码工作，可能几个小时完成。</p>
+  <div class="two-col" data-grid="">
+    <div>
+      <div class="colhead" style="font-size:13px;font-weight:800;letter-spacing:.06em;margin-bottom:2px;color:var(--ok)">优点</div>
+      <ul class="plist adv">
+        <li>每个阶段有<b>里程碑</b>（milestone），进度一目了然，为管理控制提供清晰依据。</li>
+        <li>为进度与人力规划提供数据：百人项目并非一开始全员进场——初期两三人起步，模块展开后再逐步加人分组；做完模块的人调往其他项目。</li>
+        <li>过程像自然环节，一级一级踏实完成，看起来合理。</li>
+      </ul>
+    </div>
+    <div>
+      <div class="colhead" style="font-size:13px;font-weight:800;letter-spacing:.06em;margin-bottom:2px;color:var(--risk)">缺点</div>
+      <ul class="plist dis">
+        <li><b>没有反馈空间</b>：假设每个阶段完成时都不犯错、需求已完整。</li>
+        <li>假设客户什么都知道——客户通常不专业，不可能一次说清所有需求。</li>
+        <li>不允许迭代与变更（而变更经常发生），阶段界限难以清晰划分——这套管理框架并不适合软件开发本身。</li>
+      </ul>
+    </div>
+  </div>
+</article>
+
+<article class="mod">
+  <h3 class="mod-title"><span class="mnum">06</span>双V模型：逐级验证与确认</h3>
+  <p>两个 V：<b>Validation</b> 与 <b>Verification</b>，都靠 <b>reviews（评审）</b>与 <b>tests（测试）</b>来实现；形状上，相当于把瀑布在编码处<b>折叠</b>起来。</p>
+  <figure class="fig" data-visual-id="v-model-diagram" data-visual-title="双V模型：验证与确认逐级对应" data-visual-type="对应关系图" data-visual-relation="单元测试验程序逻辑，系统测试验设计，验收测试最终确认客户需求；瀑布在编码处折叠成V形" data-visual-source="verify program…verify system或者是verify design…validate requirement,这个requirement来自于客户">
+    <div class="fig-scroll">
+      <svg viewBox="0 0 660 330" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="双V模型：左侧开发阶段与右侧测试逐级对应">
+        <defs>
+          <marker id="arrG" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="mkg"></path></marker>
+        </defs>
+        <line class="vd acc" x1="158" y1="39" x2="520" y2="39"></line>
+        <line class="vd" x1="226" y1="119" x2="452" y2="119"></line>
+        <line class="vd" x1="294" y1="199" x2="384" y2="199"></line>
+        <line class="va" x1="103" y1="63" x2="145" y2="93" marker-end="url(#arrG)"></line>
+        <line class="va" x1="171" y1="143" x2="213" y2="173" marker-end="url(#arrG)"></line>
+        <line class="va" x1="241" y1="223" x2="292" y2="257" marker-end="url(#arrG)"></line>
+        <line class="va" x1="384" y1="257" x2="410" y2="225" marker-end="url(#arrG)"></line>
+        <line class="va" x1="477" y1="175" x2="503" y2="143" marker-end="url(#arrG)"></line>
+        <line class="va" x1="549" y1="95" x2="571" y2="63" marker-end="url(#arrG)"></line>
+        <rect class="vbox l" x="36" y="18" width="118" height="42" rx="9"></rect><text class="vt" x="95" y="44" text-anchor="middle">需求分析</text>
+        <rect class="vbox l" x="104" y="98" width="118" height="42" rx="9"></rect><text class="vt" x="163" y="124" text-anchor="middle">系统设计</text>
+        <rect class="vbox l" x="172" y="178" width="118" height="42" rx="9"></rect><text class="vt" x="231" y="204" text-anchor="middle">程序设计</text>
+        <rect class="vbox c" x="280" y="262" width="118" height="42" rx="9"></rect><text class="vt c" x="339" y="288" text-anchor="middle">编码 coding</text>
+        <rect class="vbox r" x="388" y="178" width="118" height="42" rx="9"></rect><text class="vt" x="447" y="204" text-anchor="middle">单元测试</text>
+        <rect class="vbox r" x="456" y="98" width="118" height="42" rx="9"></rect><text class="vt" x="515" y="124" text-anchor="middle">系统测试</text>
+        <rect class="vbox r" x="524" y="18" width="118" height="42" rx="9"></rect><text class="vt" x="583" y="44" text-anchor="middle">验收测试</text>
+        <text class="vts" x="339" y="322" text-anchor="middle">双 V：瀑布在编码处折叠</text>
+      </svg>
+    </div>
+    <div class="v-legend">
+      <span class="lg acc"><i></i>验收测试 ⇢ validate requirement：是不是客户要的产品（可追溯到客户需求）</span>
+      <span class="lg"><i></i>系统测试 ⇢ verify design：设计对不对</span>
+      <span class="lg"><i></i>单元测试 ⇢ verify program：程序逻辑对不对，输入输出是否符合规范</span>
+    </div>
+  </figure>
+  <div class="def-grid" data-grid="">
+    <div class="def">
+      <h4>Validation 确认</h4>
+      <p>"Are we building <b>the right product</b>?"——做的是不是正确的产品：符合客户期望，成果可追溯到客户需求。</p>
+    </div>
+    <div class="def">
+      <h4>Verification 验证</h4>
+      <p>"Are we building <b>the product right</b>?"——做得对不对：正确实现，逻辑符合设计规范。</p>
+    </div>
+  </div>
+  <p class="note">集成测试安排在单元测试与系统测试之间：各块先连通，再整体检验。</p>
+</article>
+
+<article class="mod">
+  <h3 class="mod-title"><span class="mnum">07</span>阶段式开发：迭代与渐增</h3>
+  <p>阶段式开发分两种方式，共同点：<b>每次都分片交付</b>（deliver in pieces）一个可用版本。</p>
+  <figure class="fig" data-visual-id="phased-dev-compare" data-visual-title="迭代式与渐增式对比" data-visual-type="对比示意图" data-visual-relation="迭代式：三模块并行推进，每版各做一点；渐增式：先整体完成一个模块，再依次叠加" data-visual-source="Activity这迭代式开发…release one、release two…渐增是第一是把整个模块1开发好，第二次再加上另外一个模块">
+    <div class="cmp-grid" data-grid="">
+      <div class="cmp-panel">
+        <h4>迭代式 Iterative</h4>
+        <p class="cmp-sub">三个模块并行，每版各推进一点</p>
+        <div class="ct" data-grid="">
+          <span></span><span class="h">模块一</span><span class="h">模块二</span><span class="h">模块三</span>
+          <span class="rl">R1</span><div class="cell"><span class="fill" style="--f:33%"></span></div><div class="cell"><span class="fill" style="--f:33%"></span></div><div class="cell"><span class="fill" style="--f:33%"></span></div>
+          <span class="rl">R2</span><div class="cell"><span class="fill" style="--f:66%"></span></div><div class="cell"><span class="fill" style="--f:66%"></span></div><div class="cell"><span class="fill" style="--f:66%"></span></div>
+          <span class="rl">R3</span><div class="cell"><span class="fill" style="--f:100%"></span></div><div class="cell"><span class="fill" style="--f:100%"></span></div><div class="cell"><span class="fill" style="--f:100%"></span></div>
+        </div>
+      </div>
+      <div class="cmp-panel">
+        <h4>渐增式 Incremental</h4>
+        <p class="cmp-sub">先整体做好一个模块，再叠加下一个</p>
+        <div class="ct" data-grid="">
+          <span></span><span class="h">模块一</span><span class="h">模块二</span><span class="h">模块三</span>
+          <span class="rl">R1</span><div class="cell"><span class="fill" style="--f:100%"></span></div><div class="cell"></div><div class="cell"></div>
+          <span class="rl">R2</span><div class="cell"><span class="fill" style="--f:100%"></span></div><div class="cell"><span class="fill" style="--f:100%"></span></div><div class="cell"></div>
+          <span class="rl">R3</span><div class="cell"><span class="fill" style="--f:100%"></span></div><div class="cell"><span class="fill" style="--f:100%"></span></div><div class="cell"><span class="fill" style="--f:100%"></span></div>
+        </div>
+      </div>
+    </div>
+    <figcaption>每次发布都得到一个可用版本：大变化用 1.0→2.0→3.0，小变化用 1.0.1、1.0.3 这类小数点版本（讲者以自动驾驶 1.0–4.0 分级为例）。</figcaption>
+  </figure>
+</article>
+
+<article class="mod">
+  <h3 class="mod-title"><span class="mnum">08</span>渐增式过程与三个好处</h3>
+  <div class="psteps" data-grid="" data-keep-columns="">
+    <div class="pstep"><span class="n">STEP 1</span><b>定义需求纲要</b><small>outline requirements</small></div>
+    <div class="pstep"><span class="n">STEP 2</span><b>分配需求到各增量</b><small>一期、二期、三期地规划</small></div>
+    <div class="pstep"><span class="n">STEP 3</span><b>设计系统架构</b></div>
+    <div class="pstep"><span class="n">STEP 4</span><b>开发系统增量</b></div>
+    <div class="pstep"><span class="n">STEP 5</span><b>验证增量</b><small>防"一加进来就乱套"</small></div>
+    <div class="pstep"><span class="n">STEP 6</span><b>集成增量</b></div>
+    <div class="pstep"><span class="n">STEP 7</span><b>验证整个系统</b></div>
+    <div class="pstep final"><span class="n">STEP 8</span><b>最终系统</b><small>final system</small></div>
+  </div>
+  <p class="note">讲者类比：像修地铁分期建设——先 1 号线、2 号线，再慢慢修到十几号线，一期一期建成。</p>
+  <ol class="plist">
+    <li><b>核心价值更早交付</b>：用户最看重的功能在早期版本就能用上；早期版本相当于原型，帮助引出后续版本的需求。</li>
+    <li><b>整体失败风险更低</b>：瀑布若最初设想错了，会一路错到交付才发现，时间金钱损失惨重；分片交付不会。</li>
+    <li><b>高优先级服务得到最多测试</b>：像滚雪球，先滚最核心的部分，再慢慢扩大。</li>
+  </ol>
+</article>
+
+<article class="mod">
+  <h3 class="mod-title"><span class="mnum">09</span>螺旋模型：每圈都有进步</h3>
+  <p>像<b>弹簧</b>而不是原地转圈——每绕一圈都比上一圈有进步。模型把<b>风险最小化</b>与<b>原型法</b>结合，过程画成四个象限：</p>
+  <figure class="fig" data-visual-id="spiral-quadrants" data-visual-title="螺旋模型四象限" data-visual-type="循环示意图" data-visual-relation="规划→风险分析→工程实施→用户评估四象限循环；每圈比上一圈进步，风险全程显式评估" data-visual-source="第一个象限是planning…第二个象限是risk analysis…第三个是engineering…第四个象限是customer evaluation">
+    <div class="fig-scroll">
+      <svg viewBox="0 0 660 340" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="螺旋模型四象限循环">
+        <defs>
+          <marker id="sarr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="mka"></path></marker>
+        </defs>
+        <circle class="spr" cx="330" cy="170" r="140"></circle>
+        <circle class="spr" cx="330" cy="170" r="75"></circle>
+        <path class="spa" d="M279,61 A120,120 0 0 1 381,61" marker-end="url(#sarr)"></path>
+        <path class="spa" d="M439,119 A120,120 0 0 1 439,221" marker-end="url(#sarr)"></path>
+        <path class="spa" d="M381,279 A120,120 0 0 1 279,279" marker-end="url(#sarr)"></path>
+        <path class="spa" d="M221,221 A120,120 0 0 1 221,119" marker-end="url(#sarr)"></path>
+        <circle class="spd" cx="330" cy="170" r="7"></circle>
+        <text class="spt" x="50" y="52">① 规划 Planning</text>
+        <text class="sps" x="50" y="72">初始需求 · 项目规划</text>
+        <text class="spt" x="610" y="52" text-anchor="end">② 风险分析 Risk analysis</text>
+        <text class="sps" x="610" y="72" text-anchor="end">风险全程显式评估并化解</text>
+        <text class="spt" x="610" y="290" text-anchor="end">③ 工程实施 Engineering</text>
+        <text class="sps" x="610" y="310" text-anchor="end">像机械、建筑等工程一样实施</text>
+        <text class="spt" x="50" y="290">④ 用户评估 Customer evaluation</text>
+        <text class="sps" x="50" y="310">评估本轮成果</text>
+      </svg>
+    </div>
+    <figcaption>一圈即一轮完整迭代；下一轮规划跟随上一轮的用户评估展开。</figcaption>
+  </figure>
+  <ul class="plist">
+    <li>过程表现为<b>螺旋</b>，而不是一串固定的活动序列。</li>
+    <li>没有规格说明、设计这类<b>固定阶段</b>。</li>
+    <li><b>风险被显式评估并化解</b>，贯穿全程。</li>
+  </ul>
+  <p class="note">实践中，螺旋模型经常作为一种元模型（meta-model）使用。</p>
+</article>
+
+<article class="mod">
+  <h3 class="mod-title"><span class="mnum">10</span>原型法：先捏泥坯，再进窑</h3>
+  <p>像景德镇做瓷：先把泥坯捏成模子，看合不合适；不合适不能进窑，修到定型才烧成瓷器。原型就是在<b>原型系统上不停打磨</b>。</p>
+  <figure class="fig" data-visual-id="prototype-process" data-visual-title="原型法过程与修改循环" data-visual-type="流程示意图" data-visual-relation="从初始需求到原型系统，用户试用评审后反复修改，符合期望即成为最终系统" data-visual-source="initial system requirement…user test drives mockup…listen to user…final system">
+    <div class="fig-scroll">
+      <svg viewBox="0 0 660 252" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="原型法流程与修改循环">
+        <defs>
+          <marker id="parr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="mkg"></path></marker>
+        </defs>
+        <line class="va" x1="140" y1="48" x2="163" y2="48" marker-end="url(#parr)"></line>
+        <line class="va" x1="274" y1="48" x2="297" y2="48" marker-end="url(#parr)"></line>
+        <line class="va" x1="408" y1="48" x2="431" y2="48" marker-end="url(#parr)"></line>
+        <line class="va" x1="511" y1="74" x2="511" y2="109" marker-end="url(#parr)"></line>
+        <line class="va" x1="511" y1="162" x2="511" y2="191" marker-end="url(#parr)"></line>
+        <path class="vd" d="M436,137 L366,137 Q354,137 354,125 L354,79" marker-end="url(#parr)"></path>
+        <rect class="vbox l" x="14" y="26" width="124" height="44" rx="9"></rect><text class="vt" x="76" y="53" text-anchor="middle">初始系统需求</text>
+        <rect class="vbox l" x="168" y="26" width="104" height="44" rx="9"></rect><text class="vt" x="220" y="53" text-anchor="middle">原型需求</text>
+        <rect class="vbox l" x="302" y="26" width="104" height="44" rx="9"></rect><text class="vt" x="354" y="53" text-anchor="middle">原型设计</text>
+        <rect class="vbox r" x="436" y="26" width="150" height="46" rx="9"></rect>
+          <text class="vt" x="511" y="45" text-anchor="middle">原型系统</text>
+          <text class="vts" x="511" y="62" text-anchor="middle">mockup · 模子</text>
+        <rect class="vbox r" x="436" y="114" width="150" height="46" rx="9"></rect>
+          <text class="vt" x="511" y="133" text-anchor="middle">用户试用</text>
+          <text class="vts" x="511" y="150" text-anchor="middle">听取用户意见</text>
+        <rect class="vbox c" x="436" y="196" width="150" height="44" rx="9"></rect><text class="vt c" x="511" y="223" text-anchor="middle">最终系统</text>
+        <text class="vts" x="362" y="158">修改原型</text>
+        <text class="vts" x="520" y="181">符合期望</text>
+      </svg>
+    </div>
+    <figcaption>mockup 即"模子"（像泥坯糊成的碗、杯形状）；每个阶段都带用户评审与修改记录（list of revisions），直到成为最终系统。</figcaption>
+  </figure>
+</article>
+
+<aside class="insight">
+  <span class="it">经验线索</span>
+  需求越确定的领域，瀑布"客户一开始什么都知道"的前提越接近成立——讲者举例：省人民医院、浙一、邵逸夫的体检排队叫号系统都大同小异。需求要边做边看清时，早期交付、持续反馈的模型更稳，整体失败风险也更低。
+</aside>
+
+<section class="part-head">
+  <span class="part-tag">PART 3</span>
+  <h2>走向敏捷</h2>
+</section>
+
+<article class="mod">
+  <h3 class="mod-title"><span class="mnum">11</span>敏捷开发：讲到第一条</h3>
+  <p>进入 21 世纪后最具代表性的方法：面向<b>小团队、小规模</b>开发，不需要遵循前面那些模型的固定流程，现在很多公司都在用。</p>
+  <p>精髓总结为<b>四条推荐</b>（recommendations）——录音在第一条讲完后中断，其余三条未涉及：</p>
+  <ol class="agile">
+    <li class="known">
+      <b>① 个体与交互，胜过流程与工具</b>
+      <small>Individuals and interactions over processes and tools——很多公司流程太官僚、太形式化，做一点变更、走一轮开发周期都很长。</small>
+    </li>
+    <li class="todo">② 第二条推荐<small>录音中断，未讲到</small></li>
+    <li class="todo">③ 第三条推荐<small>录音中断，未讲到</small></li>
+    <li class="todo">④ 第四条推荐<small>录音中断，未讲到</small></li>
+  </ol>
+</article>
+
+</div>
+<script>
+(function(){
+  var fig=document.getElementById('wfFig');
+  var btns=document.querySelectorAll('.wf-btn');
+  btns.forEach(function(b){
+    b.addEventListener('click',function(){
+      btns.forEach(function(x){
+        var on=(x===b);
+        x.classList.toggle('active',on);
+        x.setAttribute('aria-pressed',on?'true':'false');
+      });
+      fig.dataset.mode=b.dataset.mode;
+    });
+  });
+})();
+</script>
+<template id="share-cover"><svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><rect width="512" height="512" fill="#f3f5fa"></rect><circle cx="256" cy="262" r="206" fill="#e3e9fb"></circle><path d="M256,262 C256,210 316,210 316,262 C316,330 196,330 196,262 C196,145 376,145 376,262 C376,408 136,408 136,262 C136,102 420,102 420,262" fill="none" stroke="#3b5bdb" stroke-width="30" stroke-linecap="round"></path><path d="M420,296 L398,256 L442,256 Z" fill="#0b7285"></path><circle cx="256" cy="262" r="14" fill="#0b7285"></circle></svg></template>
+
+</body></html>

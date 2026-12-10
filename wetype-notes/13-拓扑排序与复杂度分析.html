@@ -1,0 +1,855 @@
+<!DOCTYPE html><html lang="zh-CN" data-recap-state="ok"><head><script>(function () {
+  var RESIZE = 'voice-recorder:resize';
+  var MEASURE = 'voice-recorder:measure';
+  var SCROLL = 'voice-recorder:scroll';
+  var STATE_ATTRIBUTE = 'data-recap-state';
+  var DEFAULT_STATE = 'ok';
+  var MEASURE_FALLBACK_DELAY = 120;
+  var pending = false;
+  var pendingTimer = null;
+  var lastHeight = 0;
+  var lastBackgroundColor;
+  var raf = window.requestAnimationFrame
+    || window.webkitRequestAnimationFrame
+    || function (callback) { return setTimeout(callback, 16); };
+
+  function readState() {
+    try {
+      return document.documentElement.getAttribute(STATE_ATTRIBUTE) || DEFAULT_STATE;
+    } catch (error) {
+      return DEFAULT_STATE;
+    }
+  }
+
+  function isBlankColor(color) {
+    return !color || color === 'transparent' || /^rgba\([^)]*,\s*0\s*\)$/.test(color);
+  }
+
+  function readBackgroundColor() {
+    try {
+      var elements = [document.body, document.documentElement];
+      for (var i = 0; i < elements.length; i += 1) {
+        if (!elements[i]) continue;
+        var color = getComputedStyle(elements[i]).backgroundColor;
+        if (isBlankColor(color)) continue;
+        // 半透明色无法直接作为外层底色，交给现有主题默认色兜底。
+        if (/^rgba\(/.test(color) && !/,\s*1\s*\)$/.test(color)) return '';
+        return color;
+      }
+    } catch (error) {
+      // 取色失败不影响高度同步。
+    }
+    return '';
+  }
+
+  function measure() {
+    pending = false;
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+    var body = document.body;
+    if (!body) return;
+    var style = getComputedStyle(body);
+    var height = Math.ceil(Math.max(body.scrollHeight, body.offsetHeight)
+      + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0));
+    var backgroundColor = readBackgroundColor();
+    if (height <= 0 || (height === lastHeight && backgroundColor === lastBackgroundColor)) return;
+    lastHeight = height;
+    lastBackgroundColor = backgroundColor;
+    window.parent.postMessage({
+      type: RESIZE,
+      height: height,
+      backgroundColor: backgroundColor,
+      state: readState(),
+    }, '*');
+  }
+
+  function reportHeight() {
+    if (pending) return;
+    pending = true;
+    // rAF 在后台标签或被节流时可能长期不触发，用定时器兜底解锁，避免闩锁永久卡住。
+    pendingTimer = setTimeout(measure, MEASURE_FALLBACK_DELAY);
+    raf(measure);
+  }
+
+  window.addEventListener('message', function (event) {
+    if (event.source !== window.parent || !event.data || event.data.type !== MEASURE) return;
+    lastHeight = 0;
+    reportHeight();
+  });
+
+  function scrollToAnchor(hash) {
+    if (window.parent === window || !hash || hash.charAt(0) !== '#') return;
+    // 保留原生导航，直接读取浏览器选中的目标；ID 编码、旧式 name 和 :target 语义均由浏览器处理。
+    var target = document.querySelector(':target');
+    if (!target) {
+      var name = hash.slice(1);
+      try { name = decodeURIComponent(name); } catch (error) { /* 保留非标准编码的 ID。 */ }
+      if (name && name.toLowerCase() !== 'top') return;
+    }
+    if (target && !target.getClientRects().length) return;
+    // :target 或正文 hashchange 处理可能展开内容，先同步高度，避免父页按旧高度截断坐标。
+    measure();
+    // 使用正文文档坐标：原生导航可能先滚动旧尺寸的 iframe，全文扩高后内部滚动会归零。
+    var top = target ? target.getBoundingClientRect().top + (window.pageYOffset || 0) : 0;
+    if (target) top -= parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+    if (!isFinite(top)) return;
+    window.parent.postMessage({ type: SCROLL, top: Math.max(0, top) }, '*');
+  }
+
+  if (document.addEventListener) {
+    document.addEventListener('click', function (event) {
+      if (event.defaultPrevented || event.button !== 0
+        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var link = event.target;
+      while (link && (!link.tagName || link.tagName.toLowerCase() !== 'a')) link = link.parentNode;
+      if (!link || window.parent === window) return;
+      var previousURL = window.location.href;
+      // 捕获阶段只观察。等正文的 document/window 委托及默认动作完成后再检查是否被取消。
+      setTimeout(function () {
+        if (event.defaultPrevented || window.location.href !== previousURL || link.hasAttribute('download')) return;
+        var base = document.querySelector('base[target]');
+        var target = link.getAttribute('target') || (base && base.getAttribute('target'));
+        if (target && target.toLowerCase() !== '_self') return;
+        var href = link.href;
+        if (typeof href !== 'string' || href !== previousURL) return;
+        var separator = href.indexOf('#');
+        // 只补同一 URL 的重复点击；新的 fragment 由原生导航和 hashchange 处理。
+        if (separator >= 0) scrollToAnchor(href.slice(separator));
+      }, 0);
+    }, true);
+  }
+  window.addEventListener('hashchange', function () {
+    var href = window.location.href;
+    setTimeout(function () {
+      if (window.location.href !== href) return;
+      var separator = href.indexOf('#');
+      // location.hash 无法区分没有 fragment 和空 #；前者保留浏览器的历史位置恢复。
+      if (separator >= 0) scrollToAnchor(href.slice(separator));
+    }, 0);
+  });
+
+  function watchImages() {
+    var images = document.images || [];
+    for (var i = 0; i < images.length; i += 1) {
+      if (images[i].complete || !images[i].addEventListener) continue;
+      images[i].addEventListener('load', reportHeight);
+      images[i].addEventListener('error', reportHeight);
+    }
+  }
+
+  function observe() {
+    if (window.ResizeObserver) {
+      var sizeObserver = new ResizeObserver(reportHeight);
+      sizeObserver.observe(document.documentElement);
+      if (document.body) sizeObserver.observe(document.body);
+    }
+    if (window.MutationObserver) {
+      // 子树变化也要观察：未标注宽高的图片和异步样式都会改变正文高度。
+      new MutationObserver(reportHeight).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme'],
+        childList: true,
+        subtree: true,
+      });
+    }
+    if (window.matchMedia) {
+      var theme = window.matchMedia('(prefers-color-scheme: dark)');
+      if (theme.addEventListener) theme.addEventListener('change', reportHeight);
+      else if (theme.addListener) theme.addListener(reportHeight);
+    }
+    watchImages();
+    reportHeight();
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+      document.fonts.ready.then(reportHeight);
+    }
+  }
+
+  if (document.readyState === 'loading' && document.addEventListener) {
+    document.addEventListener('DOMContentLoaded', observe);
+  } else {
+    observe();
+  }
+  window.addEventListener('load', reportHeight);
+  window.addEventListener('resize', reportHeight);
+})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="content-status" content="substantive">
+<title>拓扑排序与复杂度分析</title>
+<meta name="artifact-kind" content="mixed">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --page-bg:#f5f6fa;--surface:#ffffff;--surface-2:#eef1f8;
+  --text:#1b1e2b;--muted:#5c6172;
+  --accent:#3d5bd6;--accent-soft:#e7ecfb;--on-accent:#ffffff;
+  --border:#dcdfea;--edge-c:#98a0b8;
+  --ok:#178a57;--ok-soft:#e2f4ea;--on-ok:#ffffff;
+  --bad:#bf3a3a;--bad-soft:#fbe9e9;
+  --radius:12px;
+  color-scheme:light dark;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --page-bg:#10131c;--surface:#191d2a;--surface-2:#232842;
+    --text:#e7e9f2;--muted:#9aa0b6;
+    --accent:#8b9cf4;--accent-soft:#252c4d;--on-accent:#0e1120;
+    --border:#2b3043;--edge-c:#6d7794;
+    --ok:#46c98d;--ok-soft:#15301f;--on-ok:#0d2015;
+    --bad:#ef8080;--bad-soft:#3a2126;
+  }
+}
+html,body{background-color:var(--page-bg)}
+body{
+  color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  font-size:15.5px;line-height:1.75;-webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:880px;margin:0 auto;padding:34px 20px 72px}
+.hero{padding:6px 4px 24px;border-bottom:1px solid var(--border);margin-bottom:8px}
+.kicker{color:var(--accent);font-size:.76rem;font-weight:800;letter-spacing:.16em}
+h1{font-size:clamp(1.6rem,4.6vw,2.15rem);line-height:1.25;margin:8px 0 10px}
+.lede{color:var(--muted);font-size:.94rem;max-width:42em}
+.part{margin-top:36px}
+.part-head{display:flex;align-items:baseline;gap:12px;margin:0 2px 14px}
+.part-no{font-size:.74rem;font-weight:800;color:var(--accent);letter-spacing:.14em;white-space:nowrap}
+.part-head h2{font-size:1.2rem;font-weight:700;white-space:nowrap}
+.part-head::after{content:"";flex:1;height:1px;background:var(--border)}
+.mod{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:22px 22px 20px;margin-bottom:16px}
+@media(max-width:520px){.mod{padding:18px 15px 16px}}
+.mod h3{font-size:1.06rem;margin-bottom:8px}
+.mod p{margin:8px 0}
+.k{color:var(--accent);font-weight:700}
+.defcard{border-left:3px solid var(--accent);background:var(--accent-soft);padding:11px 14px;border-radius:0 10px 10px 0;font-weight:600;margin:12px 0}
+.deftag{display:inline-block;margin-left:8px;padding:1px 9px;border-radius:99px;background:var(--surface);color:var(--accent);font-size:.72rem;font-weight:700;border:1px solid var(--accent);vertical-align:1px;white-space:nowrap}
+.insight{background:var(--surface-2);border-radius:10px;padding:10px 14px;font-size:.88rem;color:var(--muted);margin-top:12px;line-height:1.7}
+.insight b{color:var(--text)}
+.note{font-size:.85rem;color:var(--muted);margin-top:10px}
+.concl{font-weight:600;margin-top:12px}
+.concl b{color:var(--accent)}
+figure{margin:16px 0 2px}
+figcaption{font-size:.82rem;color:var(--muted);margin-top:10px;line-height:1.65}
+/* 序列条 */
+.seq{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 2px}
+.sq{display:inline-flex;flex-direction:column;align-items:center;gap:1px;background:var(--accent-soft);border-radius:9px;padding:6px 11px;min-width:44px}
+.sq .v{font-weight:800;font-size:.92rem;color:var(--accent);line-height:1.2}
+.sq .p{font-size:.66rem;color:var(--muted);font-weight:700;line-height:1.2}
+.sq-mini{padding:3px 9px;min-width:38px}
+.checks{margin-top:12px;display:grid;gap:7px}
+.ck{display:flex;align-items:center;flex-wrap:wrap;gap:7px;font-size:.87rem;padding:8px 12px;background:var(--surface-2);border-radius:9px}
+.ck .src{font-weight:800;color:var(--accent)}
+.ck .lbl{color:var(--muted)}
+.ck .tg{font-weight:600}
+.ck .pp{color:var(--muted);font-size:.79rem}
+.ck .ok{margin-left:auto;color:var(--ok);font-weight:800}
+/* 流量调整 */
+.fa{display:grid;gap:8px;max-width:420px}
+.fa-row{display:flex;align-items:center;gap:12px;background:var(--surface-2);border-radius:9px;padding:9px 14px}
+.fa-link{font-weight:700;font-size:.9rem;min-width:54px}
+.fa-op{font-weight:800;font-size:.9rem}
+.op-up{color:var(--accent)}
+.op-down{color:var(--muted)}
+.fa-net{margin-top:2px;background:var(--accent-soft);color:var(--accent);border-radius:9px;padding:9px 14px;display:flex;justify-content:space-between;align-items:baseline;font-weight:700}
+.fa-net b{font-size:1.05rem}
+/* 环矛盾 */
+.cygrid{display:grid;grid-template-columns:1fr;gap:14px;margin-top:6px}
+@media(min-width:640px){.cygrid{grid-template-columns:300px 1fr;align-items:center}}
+.cyc-svg{display:block;width:100%;max-width:340px;margin:0 auto}
+.cy-e{stroke:var(--edge-c);stroke-width:2.2;fill:none}
+.cy-bad{stroke:var(--bad);stroke-width:2.6}
+.cy-n circle{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2}
+.cy-n text{fill:var(--accent);font-size:15px;font-weight:800;text-anchor:middle;dominant-baseline:central}
+.cy-step circle{fill:var(--surface);stroke:var(--edge-c);stroke-width:1.5}
+.cy-step text{fill:var(--muted);font-size:11px;font-weight:700;text-anchor:middle;dominant-baseline:central}
+.cy-stepbad circle{fill:var(--bad);stroke:none}
+.cy-stepbad text{fill:#fff}
+.steps{display:grid;gap:7px;font-size:.9rem}
+.stp{display:flex;gap:9px;align-items:baseline}
+.sn{width:20px;height:20px;border-radius:50%;background:var(--surface-2);color:var(--muted);font-size:.72rem;font-weight:800;display:inline-flex;align-items:center;justify-content:center;flex:none;transform:translateY(4px)}
+.stp .sn{transform:none;align-self:center}
+.stp.bad .sn{background:var(--bad);color:#fff}
+.stp.con{background:var(--bad-soft);color:var(--bad);font-weight:700;padding:9px 12px;border-radius:8px;align-items:center}
+/* 入度条形图 */
+.deg{display:grid;gap:7px;max-width:520px}
+.degrow{display:flex;align-items:center;gap:10px}
+.degrow .lab{width:32px;font-weight:700;font-size:.88rem;flex:none}
+.track{flex:1;height:14px;background:var(--surface-2);border-radius:7px;overflow:hidden}
+.fill{height:100%;background:var(--accent);border-radius:7px}
+.val{width:20px;text-align:right;font-weight:700;font-size:.85rem;color:var(--muted);flex:none}
+.degrow.zero{background:var(--accent-soft);border-radius:8px;padding:5px 8px;margin:-5px -8px}
+.degrow.zero .val{color:var(--accent)}
+.zerotag{font-size:.72rem;color:var(--accent);font-weight:700;flex:none;margin-left:2px}
+/* 流程图 */
+.scrollwrap{overflow-x:auto;-webkit-overflow-scrolling:touch;padding:2px 0}
+.flow-svg{display:block;width:100%;min-width:560px;height:auto}
+.fc-box{fill:var(--surface);stroke:var(--border);stroke-width:1.5}
+.fc-start{stroke:var(--accent)}
+.fc-dec{fill:var(--accent-soft);stroke:var(--accent)}
+.fc-t{fill:var(--text);font-size:14px;font-weight:600;text-anchor:middle}
+.fc-sub{fill:var(--muted);font-size:12px;text-anchor:middle}
+.fc-badt{fill:var(--bad);font-weight:700;font-size:12.5px;text-anchor:middle}
+.fc-okt{fill:var(--ok);font-weight:700;font-size:12.5px;text-anchor:middle}
+.fc-lab{fill:var(--muted);font-size:12px;font-weight:700}
+.fc-arrow{stroke:var(--edge-c);stroke-width:2;fill:none}
+.fc-loop{stroke:var(--muted);stroke-width:1.8;stroke-dasharray:5 4;fill:none}
+.arrow-fill{fill:var(--edge-c)}
+.arrow-fill-lit{fill:var(--accent)}
+/* 交互演示 */
+#topoSvg{display:block;width:100%;min-width:680px;height:auto;user-select:none}
+.edge{stroke:var(--edge-c);stroke-width:2;fill:none;transition:stroke .25s,stroke-width .25s}
+.edge.lit{stroke:var(--accent);stroke-width:2.6}
+.node .n-circle{fill:var(--surface);stroke:var(--border);stroke-width:2;transition:fill .25s,stroke .25s}
+.node .n-label{fill:var(--text);font-size:15px;font-weight:700;text-anchor:middle;dominant-baseline:central;transition:fill .25s}
+.node .n-bc{fill:var(--surface-2);stroke:var(--border);transition:fill .25s}
+.node .n-bt{fill:var(--muted);font-size:11px;font-weight:700;text-anchor:middle;dominant-baseline:central;transition:fill .25s}
+.node.st-ready .n-circle{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2.5}
+.node.st-ready .n-bc{fill:var(--accent);stroke:none}
+.node.st-ready .n-bt{fill:var(--on-accent)}
+.node.st-added .n-circle{fill:var(--accent);stroke:var(--accent)}
+.node.st-added .n-label{fill:var(--on-accent)}
+.node.st-added .n-bc{fill:var(--ok);stroke:none}
+.node.st-added .n-bt{fill:var(--on-ok)}
+.node.st-stall .n-circle{fill:var(--bad-soft);stroke:var(--bad);stroke-width:2.5}
+.node.st-stall .n-label{fill:var(--bad)}
+.demo{margin-top:12px}
+.demo-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.demo-bar select{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:9px;padding:8px 10px;font-weight:600;font-size:.85rem;font-family:inherit}
+.btn{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:9px;padding:8px 14px;font-weight:700;font-size:.87rem;cursor:pointer;font-family:inherit;transition:opacity .2s}
+.btn.pri{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.btn.ghost{background:transparent;color:var(--muted)}
+.btn:disabled{opacity:.4;cursor:default}
+button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.banner{margin-top:12px;font-size:.88rem;background:var(--surface-2);color:var(--muted);border-radius:9px;padding:10px 14px;line-height:1.6}
+.banner.b-done{background:var(--ok-soft);color:var(--ok);font-weight:600}
+.banner.b-cycle{background:var(--bad-soft);color:var(--bad);font-weight:600}
+.trow{display:flex;gap:10px;align-items:flex-start;margin-top:12px}
+.tlab{font-weight:700;font-size:.8rem;color:var(--muted);min-width:52px;flex:none;padding-top:7px}
+.tchips{display:flex;flex-wrap:wrap;gap:6px}
+.tempty{color:var(--muted);font-size:.86rem;padding-top:5px}
+.aleft{font-size:.88rem;color:var(--muted);padding-top:6px}
+.dlog{margin-top:14px;max-height:180px;overflow:auto;display:grid;gap:6px;font-size:.84rem;color:var(--muted);list-style:none}
+.dlog li{background:var(--surface-2);border-radius:8px;padding:7px 11px;line-height:1.6}
+.dlog li b{color:var(--text)}
+/* 复杂度构成条 */
+.costbar{display:flex;gap:6px;margin-top:8px}
+.cb-seg{padding:10px 13px;border-radius:9px;display:flex;flex-direction:column;gap:1px;min-width:0}
+.cb-seg b{font-size:.8rem;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cb-seg span{font-weight:800;font-size:.98rem}
+.cb-v{flex:8;background:var(--accent);color:var(--on-accent)}
+.cb-v span{opacity:.85}
+.cb-e{flex:11;background:var(--accent-soft);color:var(--accent)}
+@media(max-width:560px){.costbar{flex-direction:column}}
+/* 通用列表 */
+.pts{display:grid;gap:10px;margin:10px 0}
+.pts li{list-style:none;position:relative;padding-left:17px;font-size:.94rem}
+.pts li::before{content:"";width:6px;height:6px;border-radius:2px;background:var(--accent);position:absolute;left:2px;top:.62em}
+.pts b{font-weight:700}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.duo-c{background:var(--surface-2);border-radius:10px;padding:12px 14px}
+.duo-c b{display:block;color:var(--accent);font-size:.95rem;margin-bottom:2px}
+.duo-c span{font-size:.83rem;color:var(--muted)}
+</style>
+<style id="recording-agent-mobile-safety">
+/* Component-name-agnostic mobile safety net.
+   Structural guarantees are expressed against CSS Grid/Flex behaviour and
+   generic attribute hooks rather than a fixed class vocabulary, so generating
+   models may invent component names freely for any recording type. */
+*, *::before, *::after { box-sizing: border-box; }
+html { width: 100%; min-width: 0; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { width: 100%; min-width: 0; margin: 0; overflow-wrap: break-word; }
+main, header, footer, nav, section, article, aside, figure, div, ul, ol, li, dl, dd, details { min-width: 0; }
+img, picture, video, canvas, svg { display: block; max-width: 100%; height: auto; }
+pre, code, kbd, samp { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, blockquote, figcaption { overflow-wrap: anywhere; }
+input, textarea, select, button { max-width: 100%; font: inherit; }
+/* Any table gets a scroll container by intent or by generic hook. */
+.table-scroll, .table-wrap, .matrix-wrap, [data-table-scroll], [data-scroll-x] {
+  max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+.table-scroll > table, .table-wrap > table, .matrix-wrap > table,
+[data-table-scroll] > table, [data-scroll-x] > table { margin: 0; }
+/* Numbered step rows: keep body copy out of the counter track. */
+.step-item, [data-step-item] { grid-template-columns: 32px minmax(0, 1fr) !important; }
+.step-item::before, [data-step-item]::before { grid-column: 1 !important; grid-row: 1 !important; }
+.step-item > :empty, [data-step-item] > :empty { display: none !important; }
+.step-item > *, [data-step-item] > * { grid-column: 2 !important; min-width: 0 !important; }
+.data-value, .metric-value, [data-value] { max-width: 100%; font-variant-numeric: tabular-nums; }
+/* A single surviving child of ANY grid spans the full row. Applied to every
+   element that declares a grid, so unknown component names are covered too. */
+[class*="grid"] > :only-child,
+[class*="board"] > :only-child,
+[class*="cluster"] > :only-child,
+[class*="row"] > :only-child,
+[class*="split"] > :only-child,
+[class*="cols"] > :only-child,
+[class*="columns"] > :only-child,
+[class*="layout"] > :only-child,
+[class*="panel"] > :only-child,
+[data-grid] > :only-child,
+[data-cols] > :only-child {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+}
+@media (max-width: 600px) {
+  body { font-size: 14.5px !important; line-height: 1.62 !important; }
+  :where(body > main, body > .report-shell, body > .report, body > .container, body > [data-shell]) {
+    width: calc(100% - 40px) !important;
+    max-width: 100% !important;
+    margin-inline: auto !important;
+  }
+  h1 { font-size: 29px !important; line-height: 1.22 !important; letter-spacing: 0 !important; }
+  h2 { font-size: 22px !important; line-height: 1.3 !important; letter-spacing: 0 !important; }
+  h3 { font-size: 16px !important; line-height: 1.42 !important; letter-spacing: 0 !important; }
+  /* Generic collapse: every multi-column grid becomes single column unless it
+     explicitly opts into staying paired (data-keep-columns) or is a table. */
+  [class*="grid"]:not([data-keep-columns]),
+  [class*="board"]:not([data-keep-columns]),
+  [class*="split"]:not([data-keep-columns]),
+  [class*="cols"]:not([data-keep-columns]),
+  [class*="columns"]:not([data-keep-columns]),
+  [class*="layout"]:not([data-keep-columns]),
+  [data-grid]:not([data-keep-columns]) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  /* Compact numeric clusters may stay two-up, but a trailing odd card must
+     span both columns so no empty half-row is left on narrow screens. */
+  [data-keep-columns] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  [data-keep-columns] > :last-child:nth-child(odd) { grid-column: 1 / -1 !important; }
+  [data-span-all], [data-value-kind="formula"], [data-value-kind="range"] { grid-column: 1 / -1 !important; }
+  /* Horizontal flows become vertical. */
+  [class*="flow"], [class*="chain"], [class*="timeline"] { flex-direction: column !important; }
+  [class*="arrow"] { transform: rotate(90deg); min-height: 16px !important; }
+  table { font-size: 12.5px; }
+  th, td { padding: 9px 8px !important; }
+  nav { max-width: 100%; }
+  nav[data-scrollable] { overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+  button, summary, [role="button"] { min-width: 44px; min-height: 44px; }
+  nav a { display: inline-flex; min-width: 44px; min-height: 44px; padding: 6px 10px !important; align-items: center; justify-content: center; font-size: 12.5px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+</style>
+<style id="recording-agent-first-viewport-safety">
+body > :first-child { margin-top: 0 !important; }
+:where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+  [class*="hero"], [class*="cover"], [data-hero]
+):first-child {
+  min-height: auto !important;
+  max-height: none !important;
+  margin-top: 0 !important;
+  padding-top: min(40px, 8vw) !important;
+}
+@media (max-width: 600px) {
+  :where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+    [class*="hero"], [class*="cover"], [data-hero]
+  ):first-child { padding-top: 20px !important; }
+}
+</style>
+<style id="rigid-flex-row-v1">@media (max-width:767px){body > div:nth-child(1) > section:nth-child(2) > div:nth-child(1) > h2:nth-child(2){white-space:normal!important;flex-shrink:1!important;min-width:0!important;overflow-wrap:anywhere!important}
+body > div:nth-child(1) > section:nth-child(2) > div:nth-child(1)::after{margin-left:-12px!important;clip-path:inset(0 0 0 12px)!important}}
+@media (max-width:767px){body > div:nth-child(1) > section:nth-child(3) > div:nth-child(1) > h2:nth-child(2){white-space:normal!important;flex-shrink:1!important;min-width:0!important;overflow-wrap:anywhere!important}
+body > div:nth-child(1) > section:nth-child(3) > div:nth-child(1)::after{margin-left:-12px!important;clip-path:inset(0 0 0 12px)!important}}
+@media (max-width:767px){body > div:nth-child(1) > section:nth-child(4) > div:nth-child(1) > h2:nth-child(2){white-space:normal!important;flex-shrink:1!important;min-width:0!important;overflow-wrap:anywhere!important}
+body > div:nth-child(1) > section:nth-child(4) > div:nth-child(1)::after{margin-left:-12px!important;clip-path:inset(0 0 0 12px)!important}}</style></head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <p class="kicker">算法讲座 · 收尾部分</p>
+    <h1>拓扑排序与复杂度分析</h1>
+    <p class="lede">本段讲三件事：收束上一话题的流量调整；讲透拓扑排序——定义、环、入度、逐轮摘取算法与它的复杂度；最后五分钟开启复杂度分析新话题。</p>
+  </header>
+
+  <section class="part">
+    <div class="part-head"><span class="part-no">PART 01</span><h2>承前：流量调整收尾</h2></div>
+
+    <article class="mod">
+      <h3>一次增流，两处联动减流</h3>
+      <p>增加一条链路的流量，必须同时在另外两条链路上各减 6，净改善 <b class="k">+6</b>。这条调整可行，但并非局部最优。随后另一处改善同时作用于两段，一次可再送 <b class="k">2 个单位</b>流量。</p>
+      <figure data-visual-id="fig-flow-augment" data-visual-title="一次增流的联动减量" data-visual-type="关系示意图" data-visual-relation="一条链路 +6 须伴随两条链路各 −6，净改善 +6；另一次调整可再 +2" data-visual-source="if we increase the flow this link here, that means that we have to decrease it here and also decrease it here, then we can get an improvement on of six">
+        <div class="fa">
+          <div class="fa-row"><span class="fa-link">链路 ①</span><span class="fa-op op-up">流量 +6</span></div>
+          <div class="fa-row"><span class="fa-link">链路 ②</span><span class="fa-op op-down">流量 −6</span></div>
+          <div class="fa-row"><span class="fa-link">链路 ③</span><span class="fa-op op-down">流量 −6</span></div>
+          <div class="fa-net"><span>净改善</span><b>+6</b></div>
+        </div>
+        <figcaption>调整关系示意：增一条、减两条，幅度同为 6。录音未指明具体节点，以①②③代称。</figcaption>
+      </figure>
+    </article>
+  </section>
+
+  <section class="part">
+    <div class="part-head"><span class="part-no">PART 02</span><h2>拓扑排序：让依赖决定先后</h2></div>
+
+    <article class="mod">
+      <h3>定义：u→v 的边要求 u 排在 v 前</h3>
+      <div class="defcard">拓扑序：有向无环图全部顶点的一个排列——每条边 u→v 中，u 都必须排在 v 之前。<span class="deftag">仅对有向无环图存在</span></div>
+      <figure data-visual-id="fig-topo-sequence" data-visual-title="一组合法拓扑序列与逐对核对" data-visual-type="序列条" data-visual-relation="边 u→v 要求 u 在序列中先于 v；按出边分组逐对核对全部通过" data-visual-source="One ordering here for this is we got V1, V4, V5 ... V6 has to come before V7">
+        <div class="seq">
+          <span class="sq"><span class="v">V1</span><span class="p">1</span></span>
+          <span class="sq"><span class="v">V4</span><span class="p">2</span></span>
+          <span class="sq"><span class="v">V5</span><span class="p">3</span></span>
+          <span class="sq"><span class="v">V2</span><span class="p">4</span></span>
+          <span class="sq"><span class="v">V8</span><span class="p">5</span></span>
+          <span class="sq"><span class="v">V6</span><span class="p">6</span></span>
+          <span class="sq"><span class="v">V7</span><span class="p">7</span></span>
+          <span class="sq"><span class="v">V3</span><span class="p">8</span></span>
+        </div>
+        <div class="checks">
+          <div class="ck"><span class="src">V1</span><span class="lbl">先于</span><span class="tg">V2 · V4 · V5</span><span class="pp">位置 1 ＜ 2 · 3 · 4</span><span class="ok">✓</span></div>
+          <div class="ck"><span class="src">V4</span><span class="lbl">先于</span><span class="tg">V2 · V6</span><span class="pp">位置 2 ＜ 4 · 6</span><span class="ok">✓</span></div>
+          <div class="ck"><span class="src">V5</span><span class="lbl">先于</span><span class="tg">V6 · V8</span><span class="pp">位置 3 ＜ 5 · 6</span><span class="ok">✓</span></div>
+          <div class="ck"><span class="src">V8</span><span class="lbl">先于</span><span class="tg">V6</span><span class="pp">位置 5 ＜ 6</span><span class="ok">✓</span></div>
+          <div class="ck"><span class="src">V6</span><span class="lbl">先于</span><span class="tg">V7 · V3</span><span class="pp">位置 6 ＜ 7 · 8</span><span class="ok">✓</span></div>
+          <div class="ck"><span class="src">V7</span><span class="lbl">先于</span><span class="tg">V3</span><span class="pp">位置 7 ＜ 8</span><span class="ok">✓</span></div>
+        </div>
+        <figcaption>芯片下排数字为序列位置；按出边分组核对每条先后要求。合法序列通常不唯一：讲座先展示 3 组，按走查规则可推出本图共 4 种。</figcaption>
+      </figure>
+    </article>
+
+    <article class="mod">
+      <h3>有环必无解：三角形上的矛盾</h3>
+      <p>把一个三角环 V5→V6→V8→V5 代入定义，会推出自相矛盾的先后要求：</p>
+      <figure data-visual-id="fig-cycle-contradiction" data-visual-title="环导致的顺序矛盾" data-visual-type="SVG 示意图" data-visual-relation="V5＜V6、V6＜V8 传递出 V5＜V8，与边 V8→V5 要求的 V8＜V5 矛盾" data-visual-source="it cannot come before and after at the same time. This shows that it is impossible">
+        <div class="cygrid" data-grid="">
+          <svg class="cyc-svg" viewBox="0 0 360 250" role="img" aria-label="V5、V6、V8 构成的有向环">
+            <defs>
+              <marker id="carr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" class="arrow-fill"></path></marker>
+              <marker id="carrBad" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" style="fill:var(--bad)"></path></marker>
+            </defs>
+            <path d="M92,149 L159,85" class="cy-e" marker-end="url(#carr)"></path>
+            <path d="M208,80 L273,136" class="cy-e" marker-end="url(#carr)"></path>
+            <path d="M270,161 L106,168" class="cy-e cy-bad" marker-end="url(#carrBad)"></path>
+            <g class="cy-n"><circle cx="70" cy="170" r="26"></circle><text x="70" y="170">V5</text></g>
+            <g class="cy-n"><circle cx="185" cy="60" r="26"></circle><text x="185" y="60">V6</text></g>
+            <g class="cy-n"><circle cx="300" cy="160" r="26"></circle><text x="300" y="160">V8</text></g>
+            <g class="cy-step"><circle cx="116" cy="104" r="10"></circle><text x="116" y="104">1</text></g>
+            <g class="cy-step"><circle cx="252" cy="98" r="10"></circle><text x="252" y="98">2</text></g>
+            <g class="cy-step cy-stepbad"><circle cx="188" cy="196" r="10"></circle><text x="188" y="196">4</text></g>
+          </svg>
+          <div class="steps">
+            <div class="stp"><span class="sn">1</span><span>边 V5→V6 ⇒ <b>V5 在 V6 前</b></span></div>
+            <div class="stp"><span class="sn">2</span><span>边 V6→V8 ⇒ <b>V6 在 V8 前</b></span></div>
+            <div class="stp"><span class="sn">3</span><span>连锁传递 ⇒ <b>V5 在 V8 前</b></span></div>
+            <div class="stp bad"><span class="sn">4</span><span>边 V8→V5 ⇒ <b>V8 在 V5 前</b></span></div>
+            <div class="stp con"><span>V5 既要先于、又要后于 V8 —— 矛盾，无解。</span></div>
+          </div>
+        </div>
+        <figcaption>环上顶点的先后要求互相锁死，红色返边与推导 ③ 直接冲突。</figcaption>
+      </figure>
+      <p class="concl"><b>有环，就推不出拓扑序</b>——所以拓扑序只对有向无环图存在。</p>
+    </article>
+
+    <article class="mod">
+      <h3>入度：数一数有多少边指进来</h3>
+      <div class="defcard">入度（in-degree）：指向该顶点的边数。</div>
+      <figure data-visual-id="fig-indegree-bars" data-visual-title="定义示例图各顶点入度" data-visual-type="条形图" data-visual-relation="入度＝指入边数；入度 0 的 V7 可排最前，全 ≥1 则无拓扑序" data-visual-source="the in degree of vertex ... we have V7 ... zero because it doesn't have any edge">
+        <div class="deg">
+          <div class="degrow"><span class="lab">V1</span><span class="track"><span class="fill" style="width:33.3%"></span></span><span class="val">1</span></div>
+          <div class="degrow"><span class="lab">V2</span><span class="track"><span class="fill" style="width:100%"></span></span><span class="val">3</span></div>
+          <div class="degrow"><span class="lab">V3</span><span class="track"><span class="fill" style="width:66.7%"></span></span><span class="val">2</span></div>
+          <div class="degrow"><span class="lab">V4</span><span class="track"><span class="fill" style="width:33.3%"></span></span><span class="val">1</span></div>
+          <div class="degrow"><span class="lab">V5</span><span class="track"><span class="fill" style="width:33.3%"></span></span><span class="val">1</span></div>
+          <div class="degrow"><span class="lab">V6</span><span class="track"><span class="fill" style="width:100%"></span></span><span class="val">3</span></div>
+          <div class="degrow zero"><span class="lab">V7</span><span class="track"><span class="fill" style="width:2px"></span></span><span class="val">0</span><span class="zerotag">可最先输出</span></div>
+          <div class="degrow"><span class="lab">V8</span><span class="track"><span class="fill" style="width:66.7%"></span></span><span class="val">2</span></div>
+        </div>
+        <figcaption>条长按入度 0–3 绘制。注意：这是定义讲解用的示例图，与后面算法演示的图不同，入度数值不同。</figcaption>
+      </figure>
+      <div class="insight"><b>思考题（讲座留给同学）</b>：若所有顶点入度都 ≥1，就没有顶点能排第一——图中必有环，拓扑序不存在。排序永远从入度为 0 的顶点开始。</div>
+    </article>
+
+    <article class="mod">
+      <h3>算法：每轮摘走入度 0 的顶点</h3>
+      <p>从空序列开始逐轮构造拓扑序 T；每轮只做一件事：把当时入度为 0 的顶点全部摘走，直到摘空或发现环。</p>
+      <figure data-visual-id="fig-kahn-flow" data-visual-title="拓扑排序算法流程图" data-visual-type="流程图" data-visual-relation="每轮取全部入度 0 顶点追加到 T 并更新后继入度；A 空即完成，无人可摘则判定有环" data-visual-source="we add all vertices in degree zero ... if now a is empty ... then we're done ... there is some cycle">
+        <div class="scrollwrap">
+          <svg class="flow-svg" viewBox="0 0 620 540" role="img" aria-label="拓扑排序算法流程图">
+            <defs><marker id="farr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" class="arrow-fill"></path></marker></defs>
+            <rect x="130" y="16" width="280" height="56" rx="10" class="fc-box fc-start"></rect>
+            <text x="270" y="40" class="fc-t">初始化：T = ∅，A = 全部顶点</text>
+            <text x="270" y="60" class="fc-sub">并计算每个顶点的入度</text>
+            <path d="M270,72 L270,98" class="fc-arrow" marker-end="url(#farr)"></path>
+            <rect x="130" y="102" width="280" height="46" rx="10" class="fc-box"></rect>
+            <text x="270" y="130" class="fc-t">收集 A 中所有入度为 0 的顶点</text>
+            <path d="M270,148 L270,176" class="fc-arrow" marker-end="url(#farr)"></path>
+            <rect x="130" y="180" width="280" height="46" rx="10" class="fc-box fc-dec"></rect>
+            <text x="270" y="208" class="fc-t">这批顶点一个都没有？</text>
+            <path d="M410,203 L462,203" class="fc-arrow" marker-end="url(#farr)"></path>
+            <text x="430" y="193" class="fc-lab">是</text>
+            <rect x="466" y="175" width="136" height="56" rx="10" class="fc-box" style="stroke:var(--bad);fill:var(--bad-soft)"></rect>
+            <text x="534" y="199" class="fc-badt">存在环：终止</text>
+            <text x="534" y="217" class="fc-badt">无拓扑序</text>
+            <path d="M270,226 L270,254" class="fc-arrow" marker-end="url(#farr)"></path>
+            <text x="282" y="247" class="fc-lab">否</text>
+            <rect x="130" y="258" width="280" height="46" rx="10" class="fc-box"></rect>
+            <text x="270" y="286" class="fc-t">追加到 T 末尾，并移出 A</text>
+            <path d="M270,304 L270,332" class="fc-arrow" marker-end="url(#farr)"></path>
+            <rect x="130" y="336" width="280" height="56" rx="10" class="fc-box"></rect>
+            <text x="270" y="360" class="fc-t">对每个新顶点的每条出边</text>
+            <text x="270" y="380" class="fc-t">把目标顶点的入度 −1</text>
+            <path d="M270,392 L270,420" class="fc-arrow" marker-end="url(#farr)"></path>
+            <rect x="130" y="424" width="280" height="46" rx="10" class="fc-box fc-dec"></rect>
+            <text x="270" y="452" class="fc-t">A 已空？</text>
+            <path d="M410,447 L462,447" class="fc-arrow" marker-end="url(#farr)"></path>
+            <text x="430" y="437" class="fc-lab">是</text>
+            <rect x="466" y="419" width="136" height="56" rx="10" class="fc-box" style="stroke:var(--ok);fill:var(--ok-soft)"></rect>
+            <text x="534" y="443" class="fc-okt">完成</text>
+            <text x="534" y="461" class="fc-okt">T 即拓扑序</text>
+            <path d="M270,470 L270,506 L40,506 L40,125 L124,125" class="fc-loop" marker-end="url(#farr)"></path>
+            <text x="150" y="500" class="fc-lab">否 · 进入下一轮</text>
+          </svg>
+        </div>
+      </figure>
+      <ul class="pts">
+        <li><b>T 是有序集合</b>：新顶点只能追加在已有序列的末尾。</li>
+        <li><b>同一轮摘出的顶点互不依赖</b>、先后任意——多种合法序列由此而来。</li>
+        <li><b>入度更新只沿新加入顶点的出边进行</b>：每个目标顶点减 1。</li>
+      </ul>
+    </article>
+
+    <article class="mod">
+      <h3>跟着讲座示例跑一遍</h3>
+      <p>示例图按讲座走查整理：<b class="k">8 个顶点、11 条边</b>。切到「有环」预设，可看算法如何报出环。</p>
+      <figure data-visual-id="demo-kahn-topo" data-visual-title="拓扑排序过程演示（示例数据）" data-visual-type="交互原型" data-visual-relation="每轮摘出全部入度 0 顶点并更新后继入度，演示 4 种合法序列与环检测" data-visual-source="we add all vertices in degree zero ... we update the in degree ... now we're done">
+        <div class="demo">
+          <div class="demo-bar">
+            <select id="preset" aria-label="选择示例图">
+              <option value="dag">讲座示例（无环）</option>
+              <option value="cyc">加入 V3→V6（有环）</option>
+            </select>
+            <button id="btnStep" class="btn pri" type="button">单步</button>
+            <button id="btnAuto" class="btn" type="button">自动播放</button>
+            <button id="btnReset" class="btn ghost" type="button">重置</button>
+          </div>
+          <p id="demoBanner" class="banner"></p>
+          <div class="scrollwrap"><svg id="topoSvg" viewBox="0 0 760 400" role="img" aria-label="拓扑排序示例图，V1 到 V8 共 8 个顶点"></svg></div>
+          <div class="trow"><span class="tlab">T 序列</span><div id="tSeq" class="tchips"></div></div>
+          <div class="trow"><span class="tlab">A 剩余</span><span id="aLeft" class="aleft"></span></div>
+          <ol id="demoLog" class="dlog"></ol>
+        </div>
+        <figcaption>静态走查：V1 →（V4·V5 任选）→（V2·V8 任选）→ V6 → V7 → V3，共 6 轮；第 2、3 轮各有 2 种顺序 → 全图 4 种合法序列。图较宽，手机上可左右滑动。</figcaption>
+      </figure>
+    </article>
+
+    <article class="mod">
+      <h3>聪明实现：代价 ∝ 顶点数＋边数</h3>
+      <ul class="pts">
+        <li><b>聪明实现</b>：把入度为 0 的顶点放进队列；某顶点入度一变 0 就立刻入队，免去每轮全图搜索。</li>
+        <li><b>代价构成</b>：最坏情形每轮只加入 1 个顶点，最多 |V| 轮（讲者举例：5 个顶点最多 5 轮）；每条边只在起点入列时处理一次，共 |E| 次更新——合计 <b class="k">∝ |V|＋|E|</b>。</li>
+        <li><b>口径提醒</b>：「最坏情形」指只会更快、不会更慢；这是近似量级，不是精确运行时间。</li>
+      </ul>
+      <figure data-visual-id="fig-cost-breakdown" data-visual-title="最坏情形代价构成（示例推算）" data-visual-type="构成条形图" data-visual-relation="最坏情形代价＝至多 |V| 轮迭代＋每条边 1 次更新，合计 ∝ V+E" data-visual-source="running time that in the worst case is proportional to the number of vertices plus the number [of edges]">
+        <div class="costbar">
+          <div class="cb-seg cb-v"><b>迭代轮数 ≤ |V|</b><span>≤ 8 轮</span></div>
+          <div class="cb-seg cb-e"><b>每条边更新 1 次</b><span>11 次</span></div>
+        </div>
+        <figcaption>以示例图推算：≤8 轮迭代＋11 次边更新，量级 ∝ |V|+|E|；最坏口径，实际可能更快。</figcaption>
+      </figure>
+    </article>
+  </section>
+
+  <section class="part">
+    <div class="part-head"><span class="part-no">PART 03</span><h2>复杂度分析：开题</h2></div>
+
+    <article class="mod">
+      <h3>正确性之外，还要量资源</h3>
+      <div class="duo" data-grid="">
+        <div class="duo-c"><b>正确性</b><span>程序对不对——靠各种测试保证</span></div>
+        <div class="duo-c"><b>资源用量</b><span>由复杂度衡量——本部分主题</span></div>
+      </div>
+      <p>复杂度＝程序需要的资源量：<b class="k">空间</b>看内存，<b class="k">时间</b>看 CPU 算力，也叫工作量。<b class="k">时间复杂度是本课重点</b>——内存大到跑不动的算法同样不可用。</p>
+      <p class="note">前序数据结构课程已接触过复杂度；本课将更深入，并引入新的分析类型。</p>
+    </article>
+
+    <article class="mod">
+      <h3>先算清楚，再决定写不写</h3>
+      <ul class="pts">
+        <li><b>为什么重要</b>：运行 10 年、100 年的算法没有意义；有些问题加 1 台还是 1000 台计算机都一样，堆机器救不了。</li>
+        <li><b>取舍依据</b>：资源估算告诉我们哪些算法可用、哪些复杂到不必再考虑。</li>
+        <li><b>与实现解耦</b>：度量要独立于机器、语言和循环、临时变量等开销——慢的算法换种写法照样慢，这些开销通常可忽略；解耦后才能公平比较不同算法。</li>
+      </ul>
+      <p class="note">讲座预告：复杂度分析明天继续，将介绍此前未接触的分析类型。</p>
+    </article>
+  </section>
+
+</div>
+
+<template id="share-cover"><svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><rect width="512" height="512" fill="#f5f6fa"></rect><defs><marker id="cvA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0,0L10,5L0,10z" fill="#3d5bd6"></path></marker></defs><g fill="none" stroke="#3d5bd6" stroke-width="9" stroke-linecap="round"><path d="M168,346 L239,285" marker-end="url(#cvA)"></path><path d="M281,252 L355,195" marker-end="url(#cvA)"></path><path d="M154,161 L241,246" marker-end="url(#cvA)"></path><path d="M284,280 L360,327" marker-end="url(#cvA)"></path><path d="M380,206 L380,302" marker-end="url(#cvA)"></path></g><circle cx="142" cy="368" r="30" fill="#3d5bd6"></circle><circle cx="132" cy="140" r="22" fill="none" stroke="#3d5bd6" stroke-width="9"></circle><circle cx="262" cy="266" r="22" fill="#f5f6fa" stroke="#3d5bd6" stroke-width="9"></circle><circle cx="380" cy="176" r="22" fill="none" stroke="#3d5bd6" stroke-width="9"></circle><circle cx="380" cy="340" r="30" fill="#3d5bd6"></circle></svg></template>
+
+<script>
+(function(){
+'use strict';
+var NS='http://www.w3.org/2000/svg';
+var NODES=[
+ {id:1,x:70,y:205},{id:4,x:205,y:112},{id:5,x:205,y:300},
+ {id:2,x:355,y:88},{id:8,x:355,y:306},{id:6,x:505,y:198},
+ {id:7,x:640,y:100},{id:3,x:688,y:282}
+];
+var EDGES=[[1,2],[1,4],[1,5],[4,2],[4,6],[5,6],[5,8],[8,6],[6,7],[6,3],[7,3]];
+var EXTRA=[3,6];
+var R=24;
+var svg=document.getElementById('topoSvg');
+var presetSel=document.getElementById('preset');
+var banner=document.getElementById('demoBanner');
+var tSeq=document.getElementById('tSeq');
+var aLeft=document.getElementById('aLeft');
+var logEl=document.getElementById('demoLog');
+var btnStep=document.getElementById('btnStep');
+var btnAuto=document.getElementById('btnAuto');
+var btnReset=document.getElementById('btnReset');
+var inDeg={},added=[],iter=0,phase='idle',lastAdded=[],timer=null;
+var edgeEls=[],nodeEls={};
+
+function edgesNow(){var e=EDGES.slice();if(presetSel.value==='cyc')e.push(EXTRA);return e;}
+function nodeById(id){for(var i=0;i<NODES.length;i++){if(NODES[i].id===id)return NODES[i];}return null;}
+function el(tag,attrs){var n=document.createElementNS(NS,tag);for(var k in attrs)n.setAttribute(k,attrs[k]);return n;}
+
+function edgeGeom(a,b,side){
+ var A=nodeById(a),B=nodeById(b);
+ var dx=B.x-A.x,dy=B.y-A.y,len=Math.sqrt(dx*dx+dy*dy),ux=dx/len,uy=dy/len;
+ var px=-uy,py=ux,off=side?15:0;
+ var sx=A.x+ux*30+px*off,sy=A.y+uy*30+py*off;
+ var ex=B.x-ux*36+px*off,ey=B.y-uy*36+py*off;
+ if(side){
+  var cx=(A.x+B.x)/2+px*46*side,cy=(A.y+B.y)/2+py*46*side;
+  return 'M'+sx.toFixed(1)+','+sy.toFixed(1)+' Q'+cx.toFixed(1)+','+cy.toFixed(1)+' '+ex.toFixed(1)+','+ey.toFixed(1);
+ }
+ return 'M'+sx.toFixed(1)+','+sy.toFixed(1)+' L'+ex.toFixed(1)+','+ey.toFixed(1);
+}
+
+function buildSvg(){
+ while(svg.firstChild)svg.removeChild(svg.firstChild);
+ edgeEls=[];nodeEls={};
+ var defs=el('defs',{});
+ var m1=el('marker',{id:'arr',viewBox:'0 0 10 10',refX:'8.5',refY:'5',markerWidth:'7',markerHeight:'7',orient:'auto'});
+ m1.appendChild(el('path',{'class':'arrow-fill',d:'M0,0L10,5L0,10z'}));
+ var m2=el('marker',{id:'arrLit',viewBox:'0 0 10 10',refX:'8.5',refY:'5',markerWidth:'7',markerHeight:'7',orient:'auto'});
+ m2.appendChild(el('path',{'class':'arrow-fill-lit',d:'M0,0L10,5L0,10z'}));
+ defs.appendChild(m1);defs.appendChild(m2);svg.appendChild(defs);
+ var es=edgesNow(),has={};
+ es.forEach(function(e){has[e[0]+'>'+e[1]]=true;});
+ es.forEach(function(e){
+  var curved=has[e[1]+'>'+e[0]]?1:0;
+  var side=curved?(e[0]<e[1]?1:-1):0;
+  var p=el('path',{d:edgeGeom(e[0],e[1],side),'class':'edge','marker-end':'url(#arr)'});
+  svg.appendChild(p);
+  edgeEls.push({a:e[0],b:e[1],el:p});
+ });
+ NODES.forEach(function(n){
+  var g=el('g',{'class':'node st-pending'});
+  g.appendChild(el('circle',{cx:n.x,cy:n.y,r:R,'class':'n-circle'}));
+  var t=el('text',{x:n.x,y:n.y,'class':'n-label'});t.textContent='V'+n.id;g.appendChild(t);
+  var bg=el('g',{transform:'translate('+(n.x+18)+','+(n.y-18)+')','class':'n-badge'});
+  bg.appendChild(el('circle',{r:11,'class':'n-bc'}));
+  var bt=el('text',{'class':'n-bt',y:'0.5'});bt.textContent=inDeg[n.id];bg.appendChild(bt);
+  g.appendChild(bg);svg.appendChild(g);
+  nodeEls[n.id]={g:g,bt:bt};
+ });
+}
+
+function setBanner(ph){
+ banner.className='banner';
+ if(ph==='idle'){banner.classList.add('b-idle');banner.textContent='点击「单步」逐轮执行，或「自动播放」连续演示——每轮把当时入度为 0 的顶点全部入列。';}
+ else if(ph==='done'){banner.classList.add('b-done');banner.textContent='完成：8 个顶点全部入列，共 '+iter+' 轮。第 2、3 轮各有 2 种顺序——全图共 4 种合法序列。';}
+ else if(ph==='cycle'){banner.classList.add('b-cycle');banner.textContent='本轮没有入度为 0 的顶点 → 判定存在环，终止：无拓扑序。';}
+}
+
+function addLog(html){var li=document.createElement('li');li.innerHTML=html;logEl.insertBefore(li,logEl.firstChild);}
+
+function reset(){
+ stopAuto();
+ inDeg={};added=[];iter=0;phase='idle';lastAdded=[];
+ NODES.forEach(function(n){inDeg[n.id]=0;});
+ edgesNow().forEach(function(e){inDeg[e[1]]++;});
+ logEl.innerHTML='';
+ buildSvg();
+ setBanner('idle');
+ addLog('初始化：T = ∅，A = 全部 8 个顶点；入度已计算。');
+ renderState();
+}
+
+function step(){
+ if(phase==='done'||phase==='cycle')return;
+ var remaining=NODES.filter(function(n){return added.indexOf(n.id)<0;});
+ if(!remaining.length){phase='done';setBanner('done');renderState();stopAuto();return;}
+ var ready=remaining.filter(function(n){return inDeg[n.id]===0;});
+ if(!ready.length){
+  phase='cycle';
+  var names=remaining.map(function(n){return 'V'+n.id;}).join('、');
+  addLog('第 '+(iter+1)+' 轮：剩余 '+names+' 的入度均 ≥1，无可摘顶点 → <b>判定有环，终止</b>。');
+  setBanner('cycle');renderState();stopAuto();return;
+ }
+ var names2=ready.map(function(n){return 'V'+n.id;}).join('、');
+ ready.forEach(function(n){added.push(n.id);});
+ lastAdded=ready.map(function(n){return n.id;});
+ var updMap={},order=[];
+ lastAdded.forEach(function(id){
+  edgesNow().forEach(function(e){
+   if(e[0]===id&&added.indexOf(e[1])<0){
+    if(!(e[1] in updMap)){updMap[e[1]]={old:inDeg[e[1]]};order.push(e[1]);}
+    inDeg[e[1]]--;updMap[e[1]].neu=inDeg[e[1]];
+   }
+  });
+ });
+ iter++;
+ var ustr=order.map(function(t){return 'V'+t+' '+updMap[t].old+'→'+updMap[t].neu;}).join('，');
+ addLog('第 '+iter+' 轮：加入 <b>'+names2+'</b>'+(ustr?'；更新 '+ustr:'；无入度更新'));
+ phase='run';
+ if(added.length===NODES.length){phase='done';setBanner('done');stopAuto();}
+ renderState();
+}
+
+function renderState(){
+ NODES.forEach(function(n){
+  var rec=nodeEls[n.id];if(!rec)return;
+  var idx=added.indexOf(n.id);
+  var cls='node ';
+  if(idx>=0)cls+='st-added';
+  else if(phase==='cycle'&&inDeg[n.id]>0)cls+='st-stall';
+  else if(inDeg[n.id]===0)cls+='st-ready';
+  else cls+='st-pending';
+  rec.g.setAttribute('class',cls);
+  rec.bt.textContent=idx>=0?(idx+1):inDeg[n.id];
+ });
+ edgeEls.forEach(function(e){
+  var lit=lastAdded.indexOf(e.a)>=0;
+  e.el.setAttribute('class','edge'+(lit?' lit':''));
+  e.el.setAttribute('marker-end',lit?'url(#arrLit)':'url(#arr)');
+ });
+ tSeq.innerHTML='';
+ if(!added.length){var s=document.createElement('span');s.className='tempty';s.textContent='（空）';tSeq.appendChild(s);}
+ else added.forEach(function(id,i){
+  var c=document.createElement('span');c.className='sq sq-mini';
+  c.innerHTML='<span class="v">V'+id+'</span><span class="p">'+(i+1)+'</span>';
+  tSeq.appendChild(c);
+ });
+ aLeft.textContent=(NODES.length-added.length)+' 个顶点';
+ btnStep.disabled=(phase==='done'||phase==='cycle');
+}
+
+function stopAuto(){
+ if(timer){clearInterval(timer);timer=null;}
+ btnAuto.textContent='自动播放';
+}
+
+btnAuto.addEventListener('click',function(){
+ if(timer){stopAuto();return;}
+ if(phase==='done'||phase==='cycle')return;
+ btnAuto.textContent='暂停';
+ timer=setInterval(function(){
+  if(phase==='done'||phase==='cycle'){stopAuto();return;}
+  step();
+ },1100);
+});
+btnStep.addEventListener('click',function(){stopAuto();step();});
+btnReset.addEventListener('click',reset);
+presetSel.addEventListener('change',reset);
+reset();
+})();
+</script>
+
+</body></html>

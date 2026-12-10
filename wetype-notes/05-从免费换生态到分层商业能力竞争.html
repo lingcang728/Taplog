@@ -1,0 +1,526 @@
+<!DOCTYPE html><html lang="zh-CN" data-recap-state="ok"><head><script>(function () {
+  var RESIZE = 'voice-recorder:resize';
+  var MEASURE = 'voice-recorder:measure';
+  var SCROLL = 'voice-recorder:scroll';
+  var STATE_ATTRIBUTE = 'data-recap-state';
+  var DEFAULT_STATE = 'ok';
+  var MEASURE_FALLBACK_DELAY = 120;
+  var pending = false;
+  var pendingTimer = null;
+  var lastHeight = 0;
+  var lastBackgroundColor;
+  var raf = window.requestAnimationFrame
+    || window.webkitRequestAnimationFrame
+    || function (callback) { return setTimeout(callback, 16); };
+
+  function readState() {
+    try {
+      return document.documentElement.getAttribute(STATE_ATTRIBUTE) || DEFAULT_STATE;
+    } catch (error) {
+      return DEFAULT_STATE;
+    }
+  }
+
+  function isBlankColor(color) {
+    return !color || color === 'transparent' || /^rgba\([^)]*,\s*0\s*\)$/.test(color);
+  }
+
+  function readBackgroundColor() {
+    try {
+      var elements = [document.body, document.documentElement];
+      for (var i = 0; i < elements.length; i += 1) {
+        if (!elements[i]) continue;
+        var color = getComputedStyle(elements[i]).backgroundColor;
+        if (isBlankColor(color)) continue;
+        // 半透明色无法直接作为外层底色，交给现有主题默认色兜底。
+        if (/^rgba\(/.test(color) && !/,\s*1\s*\)$/.test(color)) return '';
+        return color;
+      }
+    } catch (error) {
+      // 取色失败不影响高度同步。
+    }
+    return '';
+  }
+
+  function measure() {
+    pending = false;
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+    var body = document.body;
+    if (!body) return;
+    var style = getComputedStyle(body);
+    var height = Math.ceil(Math.max(body.scrollHeight, body.offsetHeight)
+      + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0));
+    var backgroundColor = readBackgroundColor();
+    if (height <= 0 || (height === lastHeight && backgroundColor === lastBackgroundColor)) return;
+    lastHeight = height;
+    lastBackgroundColor = backgroundColor;
+    window.parent.postMessage({
+      type: RESIZE,
+      height: height,
+      backgroundColor: backgroundColor,
+      state: readState(),
+    }, '*');
+  }
+
+  function reportHeight() {
+    if (pending) return;
+    pending = true;
+    // rAF 在后台标签或被节流时可能长期不触发，用定时器兜底解锁，避免闩锁永久卡住。
+    pendingTimer = setTimeout(measure, MEASURE_FALLBACK_DELAY);
+    raf(measure);
+  }
+
+  window.addEventListener('message', function (event) {
+    if (event.source !== window.parent || !event.data || event.data.type !== MEASURE) return;
+    lastHeight = 0;
+    reportHeight();
+  });
+
+  function scrollToAnchor(hash) {
+    if (window.parent === window || !hash || hash.charAt(0) !== '#') return;
+    // 保留原生导航，直接读取浏览器选中的目标；ID 编码、旧式 name 和 :target 语义均由浏览器处理。
+    var target = document.querySelector(':target');
+    if (!target) {
+      var name = hash.slice(1);
+      try { name = decodeURIComponent(name); } catch (error) { /* 保留非标准编码的 ID。 */ }
+      if (name && name.toLowerCase() !== 'top') return;
+    }
+    if (target && !target.getClientRects().length) return;
+    // :target 或正文 hashchange 处理可能展开内容，先同步高度，避免父页按旧高度截断坐标。
+    measure();
+    // 使用正文文档坐标：原生导航可能先滚动旧尺寸的 iframe，全文扩高后内部滚动会归零。
+    var top = target ? target.getBoundingClientRect().top + (window.pageYOffset || 0) : 0;
+    if (target) top -= parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+    if (!isFinite(top)) return;
+    window.parent.postMessage({ type: SCROLL, top: Math.max(0, top) }, '*');
+  }
+
+  if (document.addEventListener) {
+    document.addEventListener('click', function (event) {
+      if (event.defaultPrevented || event.button !== 0
+        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var link = event.target;
+      while (link && (!link.tagName || link.tagName.toLowerCase() !== 'a')) link = link.parentNode;
+      if (!link || window.parent === window) return;
+      var previousURL = window.location.href;
+      // 捕获阶段只观察。等正文的 document/window 委托及默认动作完成后再检查是否被取消。
+      setTimeout(function () {
+        if (event.defaultPrevented || window.location.href !== previousURL || link.hasAttribute('download')) return;
+        var base = document.querySelector('base[target]');
+        var target = link.getAttribute('target') || (base && base.getAttribute('target'));
+        if (target && target.toLowerCase() !== '_self') return;
+        var href = link.href;
+        if (typeof href !== 'string' || href !== previousURL) return;
+        var separator = href.indexOf('#');
+        // 只补同一 URL 的重复点击；新的 fragment 由原生导航和 hashchange 处理。
+        if (separator >= 0) scrollToAnchor(href.slice(separator));
+      }, 0);
+    }, true);
+  }
+  window.addEventListener('hashchange', function () {
+    var href = window.location.href;
+    setTimeout(function () {
+      if (window.location.href !== href) return;
+      var separator = href.indexOf('#');
+      // location.hash 无法区分没有 fragment 和空 #；前者保留浏览器的历史位置恢复。
+      if (separator >= 0) scrollToAnchor(href.slice(separator));
+    }, 0);
+  });
+
+  function watchImages() {
+    var images = document.images || [];
+    for (var i = 0; i < images.length; i += 1) {
+      if (images[i].complete || !images[i].addEventListener) continue;
+      images[i].addEventListener('load', reportHeight);
+      images[i].addEventListener('error', reportHeight);
+    }
+  }
+
+  function observe() {
+    if (window.ResizeObserver) {
+      var sizeObserver = new ResizeObserver(reportHeight);
+      sizeObserver.observe(document.documentElement);
+      if (document.body) sizeObserver.observe(document.body);
+    }
+    if (window.MutationObserver) {
+      // 子树变化也要观察：未标注宽高的图片和异步样式都会改变正文高度。
+      new MutationObserver(reportHeight).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme'],
+        childList: true,
+        subtree: true,
+      });
+    }
+    if (window.matchMedia) {
+      var theme = window.matchMedia('(prefers-color-scheme: dark)');
+      if (theme.addEventListener) theme.addEventListener('change', reportHeight);
+      else if (theme.addListener) theme.addListener(reportHeight);
+    }
+    watchImages();
+    reportHeight();
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+      document.fonts.ready.then(reportHeight);
+    }
+  }
+
+  if (document.readyState === 'loading' && document.addEventListener) {
+    document.addEventListener('DOMContentLoaded', observe);
+  } else {
+    observe();
+  }
+  window.addEventListener('load', reportHeight);
+  window.addEventListener('resize', reportHeight);
+})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="content-status" content="substantive">
+<title>从免费换生态到分层商业能力竞争</title>
+<meta name="artifact-kind" content="doc">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --mono:ui-monospace,"SF Mono","Cascadia Code",Menlo,Consolas,monospace;
+  --page-bg:#f4f5fa;--surface:#ffffff;--surface-2:#f1f3fa;
+  --ink:#1b1f2e;--ink-2:#565d73;--ink-3:#8d93a8;--line:#e4e7f0;
+  --accent:#4f46e5;--accent-text:#4f46e5;--accent-soft:#eeedfc;--accent-line:#cfcef5;
+  --grad:linear-gradient(135deg,#4f46e5,#0891b2);
+  --done:#0d9488;--pulse:rgba(79,70,229,.28);
+  --shadow:0 1px 2px rgba(27,31,46,.05),0 12px 28px -22px rgba(27,31,46,.28);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --page-bg:#0d0f17;--surface:#151926;--surface-2:#1b2030;
+    --ink:#e9ebf5;--ink-2:#a7adc0;--ink-3:#6f7590;--line:#262c3f;
+    --accent:#6f79ff;--accent-text:#aab3ff;--accent-soft:#22284b;--accent-line:#3c4379;
+    --grad:linear-gradient(135deg,#8f97ff,#37cfe8);
+    --done:#2fbfae;--pulse:rgba(139,148,255,.32);
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 12px 30px -22px rgba(0,0,0,.65);
+  }
+}
+html{color-scheme:light dark;-webkit-text-size-adjust:100%}
+html,body{background-color:var(--page-bg)}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;font-size:15px;line-height:1.72;color:var(--ink);-webkit-font-smoothing:antialiased}
+.wrap{max-width:744px;margin:0 auto;padding:38px 18px 72px}
+@media(max-width:480px){.wrap{padding:26px 14px 56px}}
+
+.kicker{font-family:var(--mono);font-size:12px;letter-spacing:.16em;font-weight:700;color:var(--accent-text)}
+h1{font-size:clamp(25px,5.8vw,34px);font-weight:800;line-height:1.32;letter-spacing:.01em;margin-top:10px}
+.grad-text{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.rule{width:52px;height:4px;border-radius:2px;background:var(--grad);margin:16px 0 13px}
+.lede{color:var(--ink-2);font-size:14.5px;max-width:62ch}
+
+.mod{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:24px 22px;margin-top:18px;box-shadow:var(--shadow)}
+@media(max-width:480px){.mod{padding:20px 16px;border-radius:15px}}
+.mod-head{display:flex;align-items:center;gap:10px}
+.idx{font-family:var(--mono);font-size:11.5px;font-weight:700;letter-spacing:.1em;color:var(--accent-text);background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:7px;padding:2px 8px}
+.mod-head h2{font-size:18.5px;font-weight:700;letter-spacing:.01em}
+.mod-sub{font-size:12.5px;color:var(--ink-3);margin-top:3px}
+.mod .lead{font-size:14.5px;color:var(--ink-2);margin-top:10px}
+
+.fig{margin-top:14px;background:var(--surface-2);border:1px solid var(--line);border-radius:13px;padding:18px 16px}
+@media(max-width:480px){.fig{padding:16px 13px}}
+figcaption{margin-top:13px;padding-top:11px;border-top:1px dashed var(--line);font-size:12.8px;color:var(--ink-2);line-height:1.7}
+
+.stages{display:flex;flex-direction:column;gap:9px}
+.stage{border-radius:12px;padding:13px 15px;text-align:center}
+.stag{display:block;font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;font-weight:700;margin-bottom:3px}
+.stage strong{font-size:15.5px;letter-spacing:.02em}
+.stage.old{background:transparent;border:1.5px dashed var(--ink-3);color:var(--ink-2)}
+.stage.old .stag{color:var(--ink-3)}
+.stage.new{background:var(--accent-soft);border:1.5px solid var(--accent-line)}
+.stage.new strong{font-size:16.5px;color:var(--accent-text)}
+.stage.new .stag{color:var(--accent-text)}
+.layers{display:flex;gap:4px;justify-content:center;margin-top:9px}
+.layers i{height:4px;border-radius:2px;background:var(--accent-text)}
+.layers i:nth-child(1){width:46px;opacity:.9}
+.layers i:nth-child(2){width:33px;opacity:.55}
+.layers i:nth-child(3){width:21px;opacity:.3}
+.sarrow{display:flex;align-items:center;justify-content:center;gap:7px;color:var(--ink-3);font-size:11.5px;font-family:var(--mono);letter-spacing:.12em}
+.sarrow b{font-size:15px;color:var(--accent-text)}
+.sarrow .ah{display:none}
+@media(min-width:560px){
+  .stages{flex-direction:row;align-items:stretch}
+  .stage{flex:1;display:flex;flex-direction:column;justify-content:center}
+  .sarrow{flex-direction:column;gap:1px;padding:0 4px}
+  .sarrow .av{display:none}.sarrow .ah{display:inline}
+}
+
+.jlist{margin-top:4px}
+.judge{display:flex;gap:14px;padding:17px 0;border-top:1px solid var(--line)}
+.judge:first-child{border-top:0;padding-top:13px}
+.jnum{flex:0 0 26px;font-family:var(--mono);font-weight:800;font-size:14px;color:var(--accent-text);padding-top:3px}
+.jbody{flex:1;min-width:0}
+.jbody h3{font-size:16px;font-weight:700;line-height:1.5}
+.jbody p{font-size:14px;color:var(--ink-2);margin-top:5px}
+.neq{color:var(--accent-text);font-weight:800}
+.jbody p.jquote{margin-top:9px;padding:3px 0 3px 12px;border-left:3px solid var(--accent-line);color:var(--ink-2);font-size:13.8px}
+
+.stack{display:flex;flex-direction:column;gap:9px}
+.stack-top{align-self:center;width:min(74%,300px);border:1.5px dashed var(--ink-3);border-radius:11px;padding:9px 12px;text-align:center}
+.stack-top strong{display:block;font-size:14px;color:var(--ink)}
+.stack-top span{font-size:12px;color:var(--ink-3)}
+.shift{display:flex;align-items:center;justify-content:center;gap:7px;font-family:var(--mono);font-size:11px;letter-spacing:.12em;color:var(--ink-3)}
+.shift b{font-size:14px;color:var(--accent-text)}
+.stack-base{background:var(--accent-soft);border:1.5px solid var(--accent-line);border-radius:12px;padding:13px 14px;text-align:center}
+.base-head strong{font-size:15.5px;color:var(--accent-text);letter-spacing:.02em}
+.base-head span{display:block;font-size:12.3px;color:var(--ink-2);margin-top:2px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:11px}
+.chip{font-size:12.5px;font-weight:600;color:var(--accent-text);background:var(--surface);border:1px solid var(--accent-line);padding:4px 13px;border-radius:999px}
+.base-note{margin-top:10px;font-size:12.3px;color:var(--ink-3)}
+
+.lockroom{background:var(--surface);border:1.5px solid var(--line);border-radius:13px;padding:14px 13px 12px}
+.room-head{display:flex;align-items:center;justify-content:center;gap:7px;font-size:12.3px;font-weight:600;color:var(--ink-3);letter-spacing:.06em}
+.room-head svg{width:15px;height:15px;color:var(--ink-3);flex:0 0 15px}
+.lockrow{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:12px;flex-wrap:wrap}
+.locknode{border:1.5px solid var(--accent-line);background:var(--accent-soft);color:var(--accent-text);font-weight:700;font-size:13.5px;padding:7px 15px;border-radius:10px}
+.lockbond{display:flex;flex-direction:column;align-items:center;gap:4px}
+.lockbond .bars{display:flex;align-items:center;gap:3px}
+.lockbond .bars i{width:15px;height:2.5px;background:var(--accent);border-radius:2px}
+.lockbond .bars b{width:7px;height:7px;background:var(--accent);transform:rotate(45deg);border-radius:1.5px}
+.lockbond .lbl{font-size:11.5px;color:var(--accent-text);font-weight:800;letter-spacing:.18em}
+.room-note{text-align:center;font-size:12.2px;color:var(--ink-3);margin-top:11px}
+.lock-conn{width:2px;height:13px;background:var(--line);margin:9px auto 0;border-radius:1px}
+.inds{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;margin-top:9px}
+.ind-label{font-size:12.3px;color:var(--ink-3);font-weight:600}
+.ind-chip{font-size:12.5px;font-weight:600;padding:4px 13px;border-radius:999px;background:var(--surface);border:1px solid var(--line);color:var(--ink-2)}
+
+.observe{margin-top:18px;background:var(--surface-2);border-radius:11px;padding:13px 15px;display:flex;gap:11px;align-items:flex-start}
+.obs-tag{flex:0 0 auto;font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:.16em;color:var(--accent-text);border:1px solid var(--accent-line);border-radius:6px;padding:2.5px 8px;margin-top:3px}
+.observe p{font-size:13.8px;color:var(--ink-2);line-height:1.7}
+.observe b{color:var(--ink)}
+
+.speaker{display:flex;gap:14px;align-items:center;background:var(--surface-2);border:1px solid var(--line);border-radius:13px;padding:15px;margin-top:14px}
+.avatar{flex:0 0 46px;width:46px;height:46px;border-radius:13px;background:var(--grad);color:#fff;font-weight:700;font-size:19px;display:flex;align-items:center;justify-content:center}
+.s-name{font-weight:800;font-size:16.5px;line-height:1.3}
+.s-role{font-size:12.6px;color:var(--ink-2);margin-top:2px;line-height:1.55}
+.s-topic{margin-top:8px;font-size:13px;font-weight:600;color:var(--accent-text);display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.chip.sm{font-size:11px;padding:2px 9px;font-weight:700}
+
+.stepper{display:flex;align-items:flex-start}
+.step{flex:1;display:flex;flex-direction:column;align-items:center;text-align:center;gap:5px;min-width:0}
+.sdot{width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;flex:0 0 26px}
+.step.done .sdot{background:var(--done);color:#fff}
+.step.now .sdot{background:var(--surface);border:2px solid var(--accent)}
+.step.now .sdot::after{content:"";width:10px;height:10px;border-radius:50%;background:var(--accent);animation:pulse 2.2s ease-out infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 var(--pulse)}75%,100%{box-shadow:0 0 0 10px rgba(0,0,0,0)}}
+.sline{flex:0 0 30px;height:2px;background:var(--line);margin-top:12px;border-radius:1px}
+.step strong{font-size:13.5px;line-height:1.35}
+.sst{font-size:11.3px;font-family:var(--mono);color:var(--ink-3);letter-spacing:.04em}
+.step.now .sst{color:var(--accent-text);font-weight:700}
+</style>
+<style id="recording-agent-mobile-safety">
+/* Component-name-agnostic mobile safety net.
+   Structural guarantees are expressed against CSS Grid/Flex behaviour and
+   generic attribute hooks rather than a fixed class vocabulary, so generating
+   models may invent component names freely for any recording type. */
+*, *::before, *::after { box-sizing: border-box; }
+html { width: 100%; min-width: 0; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { width: 100%; min-width: 0; margin: 0; overflow-wrap: break-word; }
+main, header, footer, nav, section, article, aside, figure, div, ul, ol, li, dl, dd, details { min-width: 0; }
+img, picture, video, canvas, svg { display: block; max-width: 100%; height: auto; }
+pre, code, kbd, samp { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, blockquote, figcaption { overflow-wrap: anywhere; }
+input, textarea, select, button { max-width: 100%; font: inherit; }
+/* Any table gets a scroll container by intent or by generic hook. */
+.table-scroll, .table-wrap, .matrix-wrap, [data-table-scroll], [data-scroll-x] {
+  max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+.table-scroll > table, .table-wrap > table, .matrix-wrap > table,
+[data-table-scroll] > table, [data-scroll-x] > table { margin: 0; }
+/* Numbered step rows: keep body copy out of the counter track. */
+.step-item, [data-step-item] { grid-template-columns: 32px minmax(0, 1fr) !important; }
+.step-item::before, [data-step-item]::before { grid-column: 1 !important; grid-row: 1 !important; }
+.step-item > :empty, [data-step-item] > :empty { display: none !important; }
+.step-item > *, [data-step-item] > * { grid-column: 2 !important; min-width: 0 !important; }
+.data-value, .metric-value, [data-value] { max-width: 100%; font-variant-numeric: tabular-nums; }
+/* A single surviving child of ANY grid spans the full row. Applied to every
+   element that declares a grid, so unknown component names are covered too. */
+[class*="grid"] > :only-child,
+[class*="board"] > :only-child,
+[class*="cluster"] > :only-child,
+[class*="row"] > :only-child,
+[class*="split"] > :only-child,
+[class*="cols"] > :only-child,
+[class*="columns"] > :only-child,
+[class*="layout"] > :only-child,
+[class*="panel"] > :only-child,
+[data-grid] > :only-child,
+[data-cols] > :only-child {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+}
+@media (max-width: 600px) {
+  body { font-size: 14.5px !important; line-height: 1.62 !important; }
+  :where(body > main, body > .report-shell, body > .report, body > .container, body > [data-shell]) {
+    width: calc(100% - 40px) !important;
+    max-width: 100% !important;
+    margin-inline: auto !important;
+  }
+  h1 { font-size: 29px !important; line-height: 1.22 !important; letter-spacing: 0 !important; }
+  h2 { font-size: 22px !important; line-height: 1.3 !important; letter-spacing: 0 !important; }
+  h3 { font-size: 16px !important; line-height: 1.42 !important; letter-spacing: 0 !important; }
+  /* Generic collapse: every multi-column grid becomes single column unless it
+     explicitly opts into staying paired (data-keep-columns) or is a table. */
+  [class*="grid"]:not([data-keep-columns]),
+  [class*="board"]:not([data-keep-columns]),
+  [class*="split"]:not([data-keep-columns]),
+  [class*="cols"]:not([data-keep-columns]),
+  [class*="columns"]:not([data-keep-columns]),
+  [class*="layout"]:not([data-keep-columns]),
+  [data-grid]:not([data-keep-columns]) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  /* Compact numeric clusters may stay two-up, but a trailing odd card must
+     span both columns so no empty half-row is left on narrow screens. */
+  [data-keep-columns] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  [data-keep-columns] > :last-child:nth-child(odd) { grid-column: 1 / -1 !important; }
+  [data-span-all], [data-value-kind="formula"], [data-value-kind="range"] { grid-column: 1 / -1 !important; }
+  /* Horizontal flows become vertical. */
+  [class*="flow"], [class*="chain"], [class*="timeline"] { flex-direction: column !important; }
+  [class*="arrow"] { transform: rotate(90deg); min-height: 16px !important; }
+  table { font-size: 12.5px; }
+  th, td { padding: 9px 8px !important; }
+  nav { max-width: 100%; }
+  nav[data-scrollable] { overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+  button, summary, [role="button"] { min-width: 44px; min-height: 44px; }
+  nav a { display: inline-flex; min-width: 44px; min-height: 44px; padding: 6px 10px !important; align-items: center; justify-content: center; font-size: 12.5px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+</style>
+<style id="recording-agent-first-viewport-safety">
+body > :first-child { margin-top: 0 !important; }
+:where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+  [class*="hero"], [class*="cover"], [data-hero]
+):first-child {
+  min-height: auto !important;
+  max-height: none !important;
+  margin-top: 0 !important;
+  padding-top: min(40px, 8vw) !important;
+}
+@media (max-width: 600px) {
+  :where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+    [class*="hero"], [class*="cover"], [data-hero]
+  ):first-child { padding-top: 20px !important; }
+}
+</style>
+<style id="repair-arrow-label-orientation-v1">repair-arrow-glyph{display:contents}@media(max-width:600px){[data-repair-arrow-label="al-0"]{transform:none!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important}}
+@media(max-width:600px){[data-repair-arrow-label="al-0"] [data-repair-arrow-glyph="al-0"]{display:inline-block!important;transform:rotate(90deg)!important}}
+@media(max-width:600px){[data-repair-arrow-label="al-0"] repair-arrow-glyph{display:inline-block!important;transform:rotate(90deg)!important}}</style></head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <p class="kicker">开源生态 · 主题活动记录</p>
+    <h1>从免费换生态到<span class="grad-text">分层商业能力竞争</span></h1>
+    <div class="rule" aria-hidden="true"></div>
+    <p class="lede">记录从分享收尾处开始：邱所长给出对开源模型趋势的四个判断，随后活动进入最后一项议程——华为专题报告。</p>
+  </header>
+
+  <section class="mod">
+    <div class="mod-head"><span class="idx">01</span><h2>核心判断：阶段正在切换</h2></div>
+    <p class="lead">分享的结尾，邱所长把开源模型的演进概括为一次阶段切换：</p>
+    <figure class="fig" data-visual-id="stage-shift" data-visual-title="开源模型的阶段切换" data-visual-type="阶段演进图" data-visual-relation="开源模型从免费换生态，走向分层商业能力竞争的新阶段" data-visual-source="开源模型呢，正从免费换生态走向分层商业能力去做竞争的一个新的阶段">
+      <div class="stages">
+        <div class="stage old"><span class="stag">上一阶段</span><strong>免费换生态</strong></div>
+        <div class="sarrow" data-repair-arrow-label="al-0"><b class="av" aria-hidden="true">↓</b><b class="ah" aria-hidden="true" data-repair-arrow-glyph="al-0"><repair-arrow-glyph data-repair-arrow-glyph="al-0">→</repair-arrow-glyph></b><span>阶段切换</span></div>
+        <div class="stage new"><span class="stag">新阶段</span><strong>分层商业能力竞争</strong><span class="layers" aria-hidden="true"><i></i><i></i><i></i></span></div>
+      </div>
+    </figure>
+  </section>
+
+  <section class="mod">
+    <div class="mod-head"><span class="idx">02</span><h2>四个趋势判断</h2></div>
+    <p class="mod-sub">邱所长 · 分享收尾</p>
+    <div class="jlist">
+      <article class="judge">
+        <span class="jnum">01</span>
+        <div class="jbody">
+          <h3>开源权重持续扩大，但开源 <span class="neq">≠ 免费</span></h3>
+        </div>
+      </article>
+      <article class="judge">
+        <span class="jnum">02</span>
+        <div class="jbody">
+          <h3>竞争焦点：从模型参数转向推理工程与生态底座</h3>
+          <figure class="fig" data-visual-id="competition-stack" data-visual-title="竞争重心的层级转移" data-visual-type="层级示意图" data-visual-relation="竞争焦点从参数榜（越来越像营销）下移到推理工程与生态底座，缓存调度、推理框架、芯片适配决定模型可持续发展" data-visual-source="竞争的焦点会从模型参数转向推理工程和生态底座……参数榜会越来越像营销，工程方面才是地位">
+            <div class="stack">
+              <div class="stack-top"><strong>参数榜</strong><span>越来越像营销</span></div>
+              <div class="shift"><span>竞争焦点下移</span><b aria-hidden="true">↓</b></div>
+              <div class="stack-base">
+                <div class="base-head"><strong>推理工程 × 生态底座</strong><span>工程方面才是地位</span></div>
+                <div class="chips"><span class="chip">缓存调度</span><span class="chip">推理框架</span><span class="chip">芯片适配</span></div>
+                <div class="base-note">这些模型之外的因素，决定模型的可持续发展</div>
+              </div>
+            </div>
+          </figure>
+        </div>
+      </article>
+      <article class="judge">
+        <span class="jnum">03</span>
+        <div class="jbody">
+          <h3>中国开源家族成为全球供给的一极，多强并存</h3>
+        </div>
+      </article>
+      <article class="judge">
+        <span class="jnum">04</span>
+        <div class="jbody">
+          <h3>开源模型与国产算力，走向“锁定”</h3>
+          <p class="jquote">“不能叫绑定，这叫锁定。”</p>
+          <figure class="fig" data-visual-id="lockin-deployment" data-visual-title="开源模型×国产算力的锁定与机房部署" data-visual-type="关系示意图" data-visual-relation="开源模型与国产算力相互锁定而非绑定；物流、制造、机器人等数据敏感行业私有化部署加速，模型装进自己机房" data-visual-source="不能叫绑定，这叫锁定。垂直行业的私有化部署会加速，在物流、制造、机器人这些数据敏感的（行业）……装进自己机房">
+            <div class="lockroom">
+              <div class="room-head">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="2"></rect><rect x="3" y="14" width="18" height="6" rx="2"></rect><circle cx="7" cy="7" r="0.6" fill="currentColor" stroke="none"></circle><circle cx="7" cy="17" r="0.6" fill="currentColor" stroke="none"></circle></svg>
+                企业自己的机房
+              </div>
+              <div class="lockrow">
+                <span class="locknode">开源模型</span>
+                <span class="lockbond"><span class="bars" aria-hidden="true"><i></i><b></b><i></i></span><span class="lbl">锁定</span></span>
+                <span class="locknode">国产算力</span>
+              </div>
+              <div class="room-note">私有化部署加速 · 把模型装进自己机房</div>
+            </div>
+            <div class="lock-conn" aria-hidden="true"></div>
+            <div class="inds">
+              <span class="ind-label">数据敏感行业 · 企业天然更愿意：</span>
+              <span class="ind-chip">物流</span><span class="ind-chip">制造</span><span class="ind-chip">机器人</span>
+            </div>
+          </figure>
+        </div>
+      </article>
+    </div>
+    <aside class="observe">
+      <span class="obs-tag">观察</span>
+      <p>一条贯穿四个判断的线：<b>决定开源模型地位的，正在从参数与权重，转向模型之外的工程、算力与生态。</b></p>
+    </aside>
+  </section>
+
+  <section class="mod">
+    <div class="mod-head"><span class="idx">03</span><h2>最后一项议程：华为专题报告</h2></div>
+    <p class="lead">主持人把专题报告作为本次活动的最后一项议程，并说明缘由：开源理念要落地，离不开企业实践与产业场景；企业是开源生态的重要建设者。</p>
+    <div class="speaker">
+      <span class="avatar" aria-hidden="true">刘</span>
+      <div>
+        <div class="s-name">刘亮</div>
+        <div class="s-role">华为浙江分公司副总经理 · 产业发展与生态部总经理</div>
+        <div class="s-topic"><span class="chip sm">报告主题</span>华为开源战略与开源体系建设</div>
+      </div>
+    </div>
+    <figure class="fig" data-visual-id="session-flow" data-visual-title="活动议程推进与记录止点" data-visual-type="流程时间线" data-visual-relation="趋势分享（邱所长）已完成，最后一项议程华为专题报告（刘亮）刚开始，记录止于开场致意" data-visual-source="感谢邱所长的精彩演讲。下面进入到本次活动的最后一项议程专题报告……有请华为……刘亮">
+      <div class="stepper">
+        <div class="step done"><span class="sdot" aria-hidden="true">✓</span><strong>趋势分享</strong><span class="sst">邱所长 · 已完成</span></div>
+        <span class="sline" aria-hidden="true"></span>
+        <div class="step now"><span class="sdot" aria-hidden="true"></span><strong>专题报告</strong><span class="sst">刘亮 · 刚开始</span></div>
+      </div>
+      <figcaption>本段记录止于开场致意——“非常荣幸能够参加此次活动。刚才各位专家的发言，我们收获非常多。”报告正题未及展开。</figcaption>
+    </figure>
+  </section>
+
+</div>
+<template id="share-cover"><svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><rect width="512" height="512" fill="#f6f7fc"></rect><circle cx="256" cy="266" r="196" fill="#e9ecf8"></circle><rect x="171" y="132" width="170" height="52" rx="14" fill="none" stroke="#98a2bd" stroke-width="7" stroke-dasharray="18 12"></rect><path d="M238 206 L274 206 L256 232 Z" fill="#4f46e5"></path><rect x="146" y="250" width="220" height="56" rx="14" fill="#c7d2fe"></rect><rect x="121" y="324" width="270" height="62" rx="14" fill="#4f46e5"></rect><circle cx="221" cy="355" r="8" fill="#f6f7fc"></circle><circle cx="256" cy="355" r="8" fill="#f6f7fc"></circle><circle cx="291" cy="355" r="8" fill="#f6f7fc"></circle></svg></template>
+
+</body></html>

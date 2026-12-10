@@ -1,0 +1,940 @@
+<!DOCTYPE html><html lang="zh-CN" data-recap-state="ok"><head><script>(function () {
+  var RESIZE = 'voice-recorder:resize';
+  var MEASURE = 'voice-recorder:measure';
+  var SCROLL = 'voice-recorder:scroll';
+  var STATE_ATTRIBUTE = 'data-recap-state';
+  var DEFAULT_STATE = 'ok';
+  var MEASURE_FALLBACK_DELAY = 120;
+  var pending = false;
+  var pendingTimer = null;
+  var lastHeight = 0;
+  var lastBackgroundColor;
+  var raf = window.requestAnimationFrame
+    || window.webkitRequestAnimationFrame
+    || function (callback) { return setTimeout(callback, 16); };
+
+  function readState() {
+    try {
+      return document.documentElement.getAttribute(STATE_ATTRIBUTE) || DEFAULT_STATE;
+    } catch (error) {
+      return DEFAULT_STATE;
+    }
+  }
+
+  function isBlankColor(color) {
+    return !color || color === 'transparent' || /^rgba\([^)]*,\s*0\s*\)$/.test(color);
+  }
+
+  function readBackgroundColor() {
+    try {
+      var elements = [document.body, document.documentElement];
+      for (var i = 0; i < elements.length; i += 1) {
+        if (!elements[i]) continue;
+        var color = getComputedStyle(elements[i]).backgroundColor;
+        if (isBlankColor(color)) continue;
+        // 半透明色无法直接作为外层底色，交给现有主题默认色兜底。
+        if (/^rgba\(/.test(color) && !/,\s*1\s*\)$/.test(color)) return '';
+        return color;
+      }
+    } catch (error) {
+      // 取色失败不影响高度同步。
+    }
+    return '';
+  }
+
+  function measure() {
+    pending = false;
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+    var body = document.body;
+    if (!body) return;
+    var style = getComputedStyle(body);
+    var height = Math.ceil(Math.max(body.scrollHeight, body.offsetHeight)
+      + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0));
+    var backgroundColor = readBackgroundColor();
+    if (height <= 0 || (height === lastHeight && backgroundColor === lastBackgroundColor)) return;
+    lastHeight = height;
+    lastBackgroundColor = backgroundColor;
+    window.parent.postMessage({
+      type: RESIZE,
+      height: height,
+      backgroundColor: backgroundColor,
+      state: readState(),
+    }, '*');
+  }
+
+  function reportHeight() {
+    if (pending) return;
+    pending = true;
+    // rAF 在后台标签或被节流时可能长期不触发，用定时器兜底解锁，避免闩锁永久卡住。
+    pendingTimer = setTimeout(measure, MEASURE_FALLBACK_DELAY);
+    raf(measure);
+  }
+
+  window.addEventListener('message', function (event) {
+    if (event.source !== window.parent || !event.data || event.data.type !== MEASURE) return;
+    lastHeight = 0;
+    reportHeight();
+  });
+
+  function scrollToAnchor(hash) {
+    if (window.parent === window || !hash || hash.charAt(0) !== '#') return;
+    // 保留原生导航，直接读取浏览器选中的目标；ID 编码、旧式 name 和 :target 语义均由浏览器处理。
+    var target = document.querySelector(':target');
+    if (!target) {
+      var name = hash.slice(1);
+      try { name = decodeURIComponent(name); } catch (error) { /* 保留非标准编码的 ID。 */ }
+      if (name && name.toLowerCase() !== 'top') return;
+    }
+    if (target && !target.getClientRects().length) return;
+    // :target 或正文 hashchange 处理可能展开内容，先同步高度，避免父页按旧高度截断坐标。
+    measure();
+    // 使用正文文档坐标：原生导航可能先滚动旧尺寸的 iframe，全文扩高后内部滚动会归零。
+    var top = target ? target.getBoundingClientRect().top + (window.pageYOffset || 0) : 0;
+    if (target) top -= parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+    if (!isFinite(top)) return;
+    window.parent.postMessage({ type: SCROLL, top: Math.max(0, top) }, '*');
+  }
+
+  if (document.addEventListener) {
+    document.addEventListener('click', function (event) {
+      if (event.defaultPrevented || event.button !== 0
+        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var link = event.target;
+      while (link && (!link.tagName || link.tagName.toLowerCase() !== 'a')) link = link.parentNode;
+      if (!link || window.parent === window) return;
+      var previousURL = window.location.href;
+      // 捕获阶段只观察。等正文的 document/window 委托及默认动作完成后再检查是否被取消。
+      setTimeout(function () {
+        if (event.defaultPrevented || window.location.href !== previousURL || link.hasAttribute('download')) return;
+        var base = document.querySelector('base[target]');
+        var target = link.getAttribute('target') || (base && base.getAttribute('target'));
+        if (target && target.toLowerCase() !== '_self') return;
+        var href = link.href;
+        if (typeof href !== 'string' || href !== previousURL) return;
+        var separator = href.indexOf('#');
+        // 只补同一 URL 的重复点击；新的 fragment 由原生导航和 hashchange 处理。
+        if (separator >= 0) scrollToAnchor(href.slice(separator));
+      }, 0);
+    }, true);
+  }
+  window.addEventListener('hashchange', function () {
+    var href = window.location.href;
+    setTimeout(function () {
+      if (window.location.href !== href) return;
+      var separator = href.indexOf('#');
+      // location.hash 无法区分没有 fragment 和空 #；前者保留浏览器的历史位置恢复。
+      if (separator >= 0) scrollToAnchor(href.slice(separator));
+    }, 0);
+  });
+
+  function watchImages() {
+    var images = document.images || [];
+    for (var i = 0; i < images.length; i += 1) {
+      if (images[i].complete || !images[i].addEventListener) continue;
+      images[i].addEventListener('load', reportHeight);
+      images[i].addEventListener('error', reportHeight);
+    }
+  }
+
+  function observe() {
+    if (window.ResizeObserver) {
+      var sizeObserver = new ResizeObserver(reportHeight);
+      sizeObserver.observe(document.documentElement);
+      if (document.body) sizeObserver.observe(document.body);
+    }
+    if (window.MutationObserver) {
+      // 子树变化也要观察：未标注宽高的图片和异步样式都会改变正文高度。
+      new MutationObserver(reportHeight).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme'],
+        childList: true,
+        subtree: true,
+      });
+    }
+    if (window.matchMedia) {
+      var theme = window.matchMedia('(prefers-color-scheme: dark)');
+      if (theme.addEventListener) theme.addEventListener('change', reportHeight);
+      else if (theme.addListener) theme.addListener(reportHeight);
+    }
+    watchImages();
+    reportHeight();
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+      document.fonts.ready.then(reportHeight);
+    }
+  }
+
+  if (document.readyState === 'loading' && document.addEventListener) {
+    document.addEventListener('DOMContentLoaded', observe);
+  } else {
+    observe();
+  }
+  window.addEventListener('load', reportHeight);
+  window.addEventListener('resize', reportHeight);
+})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="content-status" content="substantive">
+<title>算法复杂度分析：从基本操作到 Θ 记号</title>
+<meta name="artifact-kind" content="doc">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --page-bg:#f6f7fb; --surface:#ffffff; --surface-2:#eef1f8;
+  --text:#1c2333; --muted:#5f6880; --border:#c9cfdf; --border-soft:#e2e6f0;
+  --accent:#3d5af1; --accent-deep:#2e46c9; --accent-soft:#e9edfe;
+  --good:#0e8a5f; --good-soft:#e0f4ea;
+  --bad:#d64545; --bad-soft:#fbe9e9;
+  --on-accent:#ffffff; --on-good:#ffffff;
+  --radius:16px;
+  --font:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+  color-scheme:light dark;
+}
+@media (prefers-color-scheme:dark){:root{
+  --page-bg:#12151f; --surface:#191e2c; --surface-2:#20273a;
+  --text:#e8ebf4; --muted:#98a1b8; --border:#39415c; --border-soft:#2a3149;
+  --accent:#7d92ff; --accent-deep:#9dabff; --accent-soft:#242c4e;
+  --good:#45c795; --good-soft:#15302a;
+  --bad:#f28b8b; --bad-soft:#3a2226;
+  --on-accent:#141a33; --on-good:#0c211a;
+}}
+html{scroll-behavior:smooth}
+html,body{background-color:var(--page-bg)}
+body{font-family:var(--font);color:var(--text);line-height:1.72;font-size:15px;-webkit-font-smoothing:antialiased}
+.page{max-width:880px;margin:0 auto;padding:38px 18px 76px}
+sub,sup{font-size:.72em}
+
+/* ---------- 头部 ---------- */
+.hero{padding:6px 2px 0}
+.overline{font-size:12px;letter-spacing:.18em;color:var(--accent);font-weight:800;margin-bottom:12px}
+h1{font-size:clamp(25px,5.4vw,36px);line-height:1.32;font-weight:800;letter-spacing:.01em}
+h1 .hl{color:var(--accent)}
+.lede{color:var(--muted);margin-top:12px;font-size:14.5px;max-width:660px}
+.map{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.map a{font-size:12.5px;color:var(--text);text-decoration:none;border:1px solid var(--border);border-radius:999px;padding:4px 13px;background:var(--surface);transition:color .15s,border-color .15s}
+.map a:hover{color:var(--accent);border-color:var(--accent)}
+
+/* ---------- Part 与模块 ---------- */
+.part{margin-top:48px}
+.part-head{display:flex;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--border-soft);margin-bottom:18px}
+.part-no{font-size:11px;font-weight:800;letter-spacing:.16em;color:var(--accent);background:var(--accent-soft);border-radius:999px;padding:3px 11px;white-space:nowrap}
+.part-head h2{font-size:19px;font-weight:750}
+.mod{background:var(--surface);border:1px solid var(--border-soft);border-radius:var(--radius);padding:20px 22px;margin-bottom:16px}
+@media(max-width:520px){.mod{padding:17px 15px}}
+.mod h3{font-size:16.5px;font-weight:700;margin-bottom:10px;display:flex;align-items:center;gap:9px;line-height:1.45}
+.mod h3::before{content:"";width:7px;height:18px;border-radius:3px;background:var(--accent);flex:none}
+.mod h4{font-size:13px;color:var(--muted);letter-spacing:.06em;font-weight:750;margin:16px 0 6px}
+.mod p{font-size:14px;margin:7px 0}
+.mod p.sec,.sec-t{color:var(--muted);font-size:13.5px}
+.mod ul{list-style:none;margin:6px 0}
+.mod li{font-size:14px;padding:4px 0 4px 16px;position:relative}
+.mod li::before{content:"";position:absolute;left:2px;top:14px;width:6px;height:6px;border-radius:2px;background:var(--accent);opacity:.55}
+.kw{color:var(--accent);font-weight:650}
+.g{color:var(--good);font-weight:650}
+.b{color:var(--bad);font-weight:650}
+.fm{font-family:Georgia,"Times New Roman",serif;font-style:italic;white-space:nowrap}
+
+/* 要点提示 */
+.note{margin-top:14px;border-left:3px solid var(--accent);background:var(--accent-soft);border-radius:0 10px 10px 0;padding:9px 13px;font-size:13px;color:var(--muted);line-height:1.7}
+.note b{color:var(--accent-deep)}
+
+/* ---------- 图形通用 ---------- */
+.fig{margin-top:14px;background:var(--surface-2);border:1px solid var(--border-soft);border-radius:12px;padding:14px 14px 12px}
+.fig svg{display:block;width:100%;height:auto}
+.fig figcaption{font-size:12.5px;color:var(--muted);margin-top:10px;line-height:1.65}
+.tblwrap{overflow-x:auto}
+.tbl{width:100%;border-collapse:collapse;margin-top:4px;font-size:13.5px;min-width:340px}
+.tbl th{font-size:12px;color:var(--muted);font-weight:650;text-align:left;padding:7px 10px;border-bottom:1px solid var(--border);white-space:nowrap}
+.tbl td{padding:9px 10px;border-bottom:1px solid var(--border-soft);vertical-align:middle}
+.tbl tr:last-child td{border-bottom:none}
+.tbl .fm{font-size:14px}
+
+/* 度量链条 */
+.chain{display:flex;flex-wrap:wrap;align-items:center;gap:7px;row-gap:10px}
+.chain .st{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:7px 13px;font-size:13px;font-weight:600;white-space:nowrap}
+.chain .st.end{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.chain .ar{color:var(--accent);font-weight:800;font-size:15px}
+.chain .bk{flex-basis:100%;display:inline-flex;align-items:center;font-size:12.5px;color:var(--accent-deep);background:var(--accent-soft);border-radius:8px;padding:6px 11px;font-weight:600;line-height:1.6}
+
+/* 比例条 */
+.hv{display:flex;flex-direction:column;gap:7px}
+.hv-row{display:grid;grid-template-columns:36px 1fr 62px;align-items:center;gap:10px}
+.hv-n{font-size:13.5px;font-weight:700;text-align:right;color:var(--muted);font-family:Georgia,serif}
+.hv-track{background:var(--surface);border-radius:6px;height:22px;border:1px solid var(--border-soft);overflow:hidden}
+.hv-bar{height:100%;background:linear-gradient(90deg,var(--accent),var(--accent-deep));border-radius:5px;min-width:9px}
+.hv-bar.good{background:var(--good)}
+.hv-p{font-size:12.5px;color:var(--muted);font-family:Georgia,serif}
+.hv-p.hit{color:var(--good);font-weight:800}
+
+/* 规模示意柱 */
+.sc{display:flex;align-items:flex-end;gap:30px;height:132px;padding:0 12px;justify-content:center}
+.sc-col{display:flex;flex-direction:column;align-items:center;gap:7px;height:100%;justify-content:flex-end}
+.sc-bar{width:54px;background:linear-gradient(180deg,var(--accent),var(--accent-deep));border-radius:8px 8px 4px 4px}
+.sc-lb{font-size:12px;color:var(--muted);font-family:Georgia,serif;white-space:nowrap}
+
+/* 二分查找演示 */
+.bs-grid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}
+.bs-cell{border:1px solid var(--border-soft);border-radius:9px;padding:6px 2px 7px;text-align:center;background:var(--surface);transition:opacity .25s,background .25s,border-color .25s,transform .25s}
+.bs-cell .pos{display:block;font-size:9.5px;color:var(--muted);font-family:Georgia,serif;line-height:1.3}
+.bs-cell .val{display:block;font-size:15px;font-weight:700;font-family:Georgia,serif;line-height:1.35}
+.bs-cell.range{background:var(--accent-soft);border-color:var(--accent)}
+.bs-cell.dim{opacity:.32;transform:scale(.95)}
+.bs-cell.mid{background:var(--accent);border-color:var(--accent)}
+.bs-cell.found{background:var(--good);border-color:var(--good)}
+.bs-cell.mid .val,.bs-cell.mid .pos,.bs-cell.found .val,.bs-cell.found .pos{color:var(--on-accent)}
+.bs-status{margin-top:12px;font-size:13.5px;font-weight:700}
+.hitline{color:var(--good)}
+.bs-ctl{display:flex;gap:8px;margin-top:11px;flex-wrap:wrap}
+.btn{appearance:none;border:1px solid var(--accent);background:var(--accent);color:var(--on-accent);border-radius:10px;padding:8px 18px;font-size:13.5px;font-weight:650;cursor:pointer;font-family:var(--font);transition:opacity .15s,transform .1s}
+.btn.ghost{background:transparent;color:var(--accent)}
+.btn:disabled{opacity:.35;cursor:default}
+.btn:not(:disabled):active{transform:translateY(1px)}
+.bs-log{margin-top:10px;font-size:12.5px;color:var(--muted);display:flex;flex-direction:column;gap:3px}
+.bs-log .ln b{color:var(--text)}
+.bs-log .ln.hit,.bs-log .ln.hit b{color:var(--good)}
+.bs-legend{display:flex;flex-wrap:wrap;gap:13px;margin-top:10px;font-size:11.5px;color:var(--muted)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+
+/* 合并对照 */
+.mc{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:680px){.mc{grid-template-columns:1fr}}
+.mc-p{background:var(--surface);border:1px solid var(--border-soft);border-radius:10px;padding:12px 13px}
+.mc-p.worst{border-top:3px solid var(--bad)}
+.mc-p.best{border-top:3px solid var(--good)}
+.mc-h{font-size:13.5px;font-weight:800;margin-bottom:2px}
+.worst .mc-h{color:var(--bad)}
+.best .mc-h{color:var(--good)}
+.mc-cond{font-size:12px;color:var(--muted);margin-bottom:9px}
+.mc-lists{display:flex;flex-direction:column;gap:5px;margin-bottom:9px}
+.mc-l{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.mc-l b{font-family:Georgia,serif;color:var(--accent);width:14px;flex:none}
+.chips{display:flex;gap:4px;flex-wrap:wrap}
+.chip{border:1px solid var(--border);background:var(--surface-2);border-radius:6px;padding:1px 7px;font-size:12.5px;font-weight:650;font-family:Georgia,serif;color:var(--text)}
+.mc-chain{font-size:12px;line-height:2;color:var(--muted)}
+.pair{border:1px solid var(--border-soft);border-radius:6px;padding:1px 6px;font-family:Georgia,serif;color:var(--text);white-space:nowrap;margin:2px 2px 2px 0;display:inline-block}
+.mc-cnt{margin-top:8px;font-size:12.5px;font-weight:750}
+.worst .mc-cnt{color:var(--bad)}
+.best .mc-cnt{color:var(--good)}
+
+/* 分层计数 */
+.lv-row{display:grid;grid-template-columns:44px 1fr 96px;gap:10px;align-items:center;padding:9px 0;border-bottom:1px dashed var(--border-soft)}
+.lv-row:last-of-type{border-bottom:none}
+.lv-l{font-size:12.5px;font-weight:750;color:var(--muted);white-space:nowrap}
+.lv-m{display:flex;gap:8px;flex-wrap:wrap}
+.grp{display:inline-flex;gap:3px;padding:4px;border:1px dashed var(--border);border-radius:7px}
+.sq{width:9px;height:9px;border-radius:2.5px;background:var(--accent);opacity:.8;display:inline-block}
+.lv-r{font-size:12px;color:var(--muted);text-align:right;font-family:Georgia,serif;white-space:nowrap}
+.lv-sum{margin-top:11px;font-size:13px;background:var(--accent-soft);border-radius:8px;padding:8px 12px;color:var(--accent-deep);font-weight:650;line-height:1.7}
+
+/* 证明步骤 */
+.pf-tag{display:inline-block;font-size:11px;font-weight:800;color:var(--accent-deep);background:var(--accent-soft);border-radius:999px;padding:2px 10px;margin:14px 0 8px}
+.pf .fm{font-size:14px}
+.pf-line{display:flex;gap:10px;padding:6px 0;align-items:baseline}
+.pf-no{flex:none;width:20px;height:20px;border-radius:50%;background:var(--accent-soft);color:var(--accent-deep);font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;margin-top:4px}
+.eqs{background:var(--surface);border:1px solid var(--border-soft);border-radius:10px;padding:12px 14px;font-size:13.5px;display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.eqs .eq{font-family:Georgia,"Times New Roman",serif;font-style:italic;line-height:1.9}
+.eqs .dots{color:var(--muted);font-family:var(--font);font-style:normal;font-size:12.5px}
+.eqs .res{font-weight:700;color:var(--text)}
+.eqs .res .tag2{font-family:var(--font);font-style:normal;font-weight:400;font-size:12px;color:var(--muted)}
+.cancel{text-decoration:line-through;opacity:.42}
+.pf-note{font-size:12.5px;color:var(--muted);margin-top:9px;line-height:1.8}
+.pf-note b{color:var(--accent-deep);font-weight:700}
+.cf{color:var(--accent);font-weight:700}
+.pf-final{background:var(--accent-soft);border-radius:9px;padding:9px 13px;font-weight:700;color:var(--accent-deep);margin-top:10px;font-size:13.5px}
+
+/* 常数对照 */
+.cmp2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+@media(max-width:640px){.cmp2{grid-template-columns:1fr}}
+.cc{border:1px solid var(--border-soft);border-radius:10px;padding:11px 13px;font-size:13px;line-height:1.75}
+.cc .tag{font-size:11px;font-weight:800;letter-spacing:.08em;border-radius:999px;padding:2px 10px;display:inline-block;margin-bottom:7px}
+.cc.same .tag{background:var(--good-soft);color:var(--good)}
+.cc.diff .tag{background:var(--bad-soft);color:var(--bad)}
+.shr{display:inline-block;width:72px;height:8px;background:var(--surface);border-radius:4px;overflow:hidden;vertical-align:middle;margin-right:7px;border:1px solid var(--border-soft)}
+.shr i{display:block;height:100%;background:var(--accent)}
+
+/* 速查表 */
+ol.two{list-style:none;counter-reset:s;margin-top:8px}
+ol.two li{counter-increment:s;position:relative;padding:6px 0 6px 34px;font-size:14px}
+ol.two li::before{content:counter(s);position:absolute;left:0;top:8px;width:22px;height:22px;border-radius:50%;background:var(--accent-soft);color:var(--accent-deep);font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center}
+
+/* SVG 主题色 */
+.gsvg .grid{stroke:var(--border-soft);stroke-width:1}
+.gsvg .axis{stroke:var(--border);stroke-width:1.5}
+.gsvg .c-log{fill:none;stroke:var(--good);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.gsvg .c-n{fill:none;stroke:var(--muted);stroke-width:2.5;stroke-linecap:round}
+.gsvg .c-nlogn{fill:none;stroke:var(--accent);stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round}
+.gsvg .c-n2{fill:none;stroke:var(--bad);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.gsvg .lb{font-size:13.5px;font-family:Georgia,serif;font-style:italic;fill:var(--text)}
+.gsvg .lb-good{fill:var(--good);font-weight:700}
+.gsvg .lb-acc{fill:var(--accent);font-weight:700}
+.gsvg .lb-bad{fill:var(--bad);font-weight:700}
+.gsvg .tick{font-size:11px;fill:var(--muted);font-family:Georgia,serif}
+.gsvg .exit-bad{fill:var(--bad)}
+.gsvg .exit-acc{fill:var(--accent)}
+.nsvg .axis{stroke:var(--border);stroke-width:1.5}
+.nsvg .band{fill:var(--accent-soft);opacity:.8}
+.nsvg .dsh{stroke:var(--muted);stroke-width:1;stroke-dasharray:4 4;opacity:.6}
+.nsvg .bnd{stroke:var(--muted);stroke-width:1.6;stroke-dasharray:6 5}
+.nsvg .fn{stroke:var(--accent);stroke-width:3;stroke-linecap:round}
+.nsvg .lb{fill:var(--text);font:italic 700 13px Georgia,serif}
+.nsvg .lb2{font-size:12px;fill:var(--muted);font-family:Georgia,serif;font-style:italic}
+.nsvg .lb3{font-size:12.5px;fill:var(--muted);font-family:var(--font)}
+.nsvg .lb3.acc{fill:var(--accent-deep);font-weight:700}
+.nsvg .tick{font-size:11px;fill:var(--muted);font-family:Georgia,serif;font-style:italic}
+.nsvg .lb4{font-size:12px;fill:var(--muted);font-family:Georgia,serif;font-style:italic}
+.tsvg .ln{stroke:var(--border);stroke-width:1.4;fill:none}
+.tsvg .nd{fill:var(--accent)}
+.tsvg .nd2{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.2}
+.tsvg .nd3{fill:var(--surface);stroke:var(--border);stroke-width:1.2}
+.tsvg .nt{font-family:Georgia,serif;font-style:italic;font-size:12.5px;fill:var(--on-accent);text-anchor:middle}
+.tsvg .nt2{font-family:Georgia,serif;font-style:italic;font-size:11.5px;fill:var(--accent-deep);text-anchor:middle}
+.tsvg .nt3{font-family:Georgia,serif;font-style:italic;font-size:10.5px;fill:var(--muted);text-anchor:middle}
+.tsvg .cost{font-size:11.5px;fill:var(--muted);font-family:var(--font)}
+.tsvg .more{font-size:11.5px;fill:var(--muted);font-family:var(--font);text-anchor:middle}
+</style>
+<style id="recording-agent-mobile-safety">
+/* Component-name-agnostic mobile safety net.
+   Structural guarantees are expressed against CSS Grid/Flex behaviour and
+   generic attribute hooks rather than a fixed class vocabulary, so generating
+   models may invent component names freely for any recording type. */
+*, *::before, *::after { box-sizing: border-box; }
+html { width: 100%; min-width: 0; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { width: 100%; min-width: 0; margin: 0; overflow-wrap: break-word; }
+main, header, footer, nav, section, article, aside, figure, div, ul, ol, li, dl, dd, details { min-width: 0; }
+img, picture, video, canvas, svg { display: block; max-width: 100%; height: auto; }
+pre, code, kbd, samp { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, blockquote, figcaption { overflow-wrap: anywhere; }
+input, textarea, select, button { max-width: 100%; font: inherit; }
+/* Any table gets a scroll container by intent or by generic hook. */
+.table-scroll, .table-wrap, .matrix-wrap, [data-table-scroll], [data-scroll-x] {
+  max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+.table-scroll > table, .table-wrap > table, .matrix-wrap > table,
+[data-table-scroll] > table, [data-scroll-x] > table { margin: 0; }
+/* Numbered step rows: keep body copy out of the counter track. */
+.step-item, [data-step-item] { grid-template-columns: 32px minmax(0, 1fr) !important; }
+.step-item::before, [data-step-item]::before { grid-column: 1 !important; grid-row: 1 !important; }
+.step-item > :empty, [data-step-item] > :empty { display: none !important; }
+.step-item > *, [data-step-item] > * { grid-column: 2 !important; min-width: 0 !important; }
+.data-value, .metric-value, [data-value] { max-width: 100%; font-variant-numeric: tabular-nums; }
+/* A single surviving child of ANY grid spans the full row. Applied to every
+   element that declares a grid, so unknown component names are covered too. */
+[class*="grid"] > :only-child,
+[class*="board"] > :only-child,
+[class*="cluster"] > :only-child,
+[class*="row"] > :only-child,
+[class*="split"] > :only-child,
+[class*="cols"] > :only-child,
+[class*="columns"] > :only-child,
+[class*="layout"] > :only-child,
+[class*="panel"] > :only-child,
+[data-grid] > :only-child,
+[data-cols] > :only-child {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+}
+@media (max-width: 600px) {
+  body { font-size: 14.5px !important; line-height: 1.62 !important; }
+  :where(body > main, body > .report-shell, body > .report, body > .container, body > [data-shell]) {
+    width: calc(100% - 40px) !important;
+    max-width: 100% !important;
+    margin-inline: auto !important;
+  }
+  h1 { font-size: 29px !important; line-height: 1.22 !important; letter-spacing: 0 !important; }
+  h2 { font-size: 22px !important; line-height: 1.3 !important; letter-spacing: 0 !important; }
+  h3 { font-size: 16px !important; line-height: 1.42 !important; letter-spacing: 0 !important; }
+  /* Generic collapse: every multi-column grid becomes single column unless it
+     explicitly opts into staying paired (data-keep-columns) or is a table. */
+  [class*="grid"]:not([data-keep-columns]),
+  [class*="board"]:not([data-keep-columns]),
+  [class*="split"]:not([data-keep-columns]),
+  [class*="cols"]:not([data-keep-columns]),
+  [class*="columns"]:not([data-keep-columns]),
+  [class*="layout"]:not([data-keep-columns]),
+  [data-grid]:not([data-keep-columns]) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  /* Compact numeric clusters may stay two-up, but a trailing odd card must
+     span both columns so no empty half-row is left on narrow screens. */
+  [data-keep-columns] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  [data-keep-columns] > :last-child:nth-child(odd) { grid-column: 1 / -1 !important; }
+  [data-span-all], [data-value-kind="formula"], [data-value-kind="range"] { grid-column: 1 / -1 !important; }
+  /* Horizontal flows become vertical. */
+  [class*="flow"], [class*="chain"], [class*="timeline"] { flex-direction: column !important; }
+  [class*="arrow"] { transform: rotate(90deg); min-height: 16px !important; }
+  table { font-size: 12.5px; }
+  th, td { padding: 9px 8px !important; }
+  nav { max-width: 100%; }
+  nav[data-scrollable] { overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+  button, summary, [role="button"] { min-width: 44px; min-height: 44px; }
+  nav a { display: inline-flex; min-width: 44px; min-height: 44px; padding: 6px 10px !important; align-items: center; justify-content: center; font-size: 12.5px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+</style>
+<style id="recording-agent-first-viewport-safety">
+body > :first-child { margin-top: 0 !important; }
+:where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+  [class*="hero"], [class*="cover"], [data-hero]
+):first-child {
+  min-height: auto !important;
+  max-height: none !important;
+  margin-top: 0 !important;
+  padding-top: min(40px, 8vw) !important;
+}
+@media (max-width: 600px) {
+  :where(body, body > main, [class*="shell"], [class*="container"]) > :where(
+    [class*="hero"], [class*="cover"], [data-hero]
+  ):first-child { padding-top: 20px !important; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="hero">
+    <p class="overline">算法分析 · 课堂讲义</p>
+    <h1>算法复杂度分析：<span class="hl">从基本操作到 Θ 记号</span></h1>
+    <p class="lede">核心方法：选定基本操作并计数，把复杂度写成输入规模 n 的函数。沿二分查找（log₂n）与归并排序（n·log₂n）走完整个推导，再引入最坏/平均情形与 O、Ω、Θ 记号。</p>
+    <nav class="map">
+      <a href="#p1">① 度量框架</a>
+      <a href="#p2">② 二分查找</a>
+      <a href="#p3">③ 归并排序</a>
+      <a href="#p4">④ 最坏与平均</a>
+      <a href="#p5">⑤ 记号与问题复杂度</a>
+    </nav>
+  </header>
+
+  <!-- ============ Part 1 ============ -->
+  <section class="part" id="p1">
+    <div class="part-head"><span class="part-no">PART 1</span><h2>先统一度量，再谈快慢</h2></div>
+
+    <article class="mod">
+      <h3>性能度量：数基本操作</h3>
+      <p>要比较不同算法，先要有统一的性能度量——下图自左向右就是这个推理链。</p>
+      <figure class="fig" data-visual-id="measure-chain" data-visual-title="从比较需求到操作计数" data-visual-type="流程图" data-visual-relation="比较算法需要统一度量：数基本操作次数，运行时间与计数成正比" data-visual-source="We need a measure of performance… number of basic operations provides an appropriate measure">
+        <div class="chain">
+          <span class="st">要比较算法</span><span class="ar">→</span>
+          <span class="st">需要统一度量</span><span class="ar">→</span>
+          <span class="st">定义基本操作</span><span class="ar">→</span>
+          <span class="st">数执行次数</span><span class="ar">→</span>
+          <span class="st end">运行时间 ∝ 次数</span>
+          <span class="bk">↳ 排序算法：基本操作 = 比较两个元素 ⇒ 分析排序 = 数比较次数</span>
+        </div>
+        <figcaption>为什么计数、数什么、得到什么：其余实现细节对性能的影响相对次要。</figcaption>
+      </figure>
+      <p><span class="kw">基本操作</span>：对算法起基础作用、可明确识别的一类操作。它不总是一眼可定——在某些语言里可以是一个循环，由分析者结合实际情况判断。</p>
+    </article>
+
+    <article class="mod">
+      <h3>复杂度写成输入规模的函数</h3>
+      <p>只报一个数（如“这个算法要 1000 次操作”）通常<span class="b">不够</span>：输入规模对所需步数有显著影响。</p>
+      <figure class="fig" data-visual-id="scaling-trend" data-visual-title="输入规模增大，操作计数上升" data-visual-type="示意条形图" data-visual-relation="输入规模从 10 增到 100、1000，所需基本操作数随之上升" data-visual-source="if you divide in 10 in hundred or in thousand rate of operation the depth goes up">
+        <div class="sc">
+          <div class="sc-col"><div class="sc-bar" style="height:16%"></div><span class="sc-lb">n = 10</span></div>
+          <div class="sc-col"><div class="sc-bar" style="height:46%"></div><span class="sc-lb">n = 100</span></div>
+          <div class="sc-col"><div class="sc-bar" style="height:90%"></div><span class="sc-lb">n = 1000</span></div>
+        </div>
+        <figcaption>示意高度，非精确数值：规模每升一级，基本操作数随之上升。</figcaption>
+      </figure>
+      <p>因此复杂度写成<span class="kw">输入规模的函数 f(n)</span>，对各种输入规模都成立。函数增长越快 ⇒ 复杂度越差、问题越难；增长很慢的问题通常好解。</p>
+    </article>
+  </section>
+
+  <!-- ============ Part 2 ============ -->
+  <section class="part" id="p2">
+    <div class="part-head"><span class="part-no">PART 2</span><h2>二分查找：每轮减半</h2></div>
+
+    <article class="mod">
+      <h3>每轮丢弃一半，log₂n 内定位</h3>
+      <ul>
+        <li>前提：<span class="kw">列表必须已排序</span>。</li>
+        <li>每轮与当前区间的<span class="kw">中点</span>比较：目标更大就保留右半，更小就保留左半；候选为偶数个时取<span class="kw">前一个</span>中点（本讲约定）。</li>
+        <li>结论：复杂度与 <span class="fm">log₂n</span> <span class="kw">成正比</span>；讲义口径：最坏情形<span class="kw">至多 log₂n + 1 次比较</span>（16 个元素 → 至多 5 次的界）。当目标恰是最后剩下的元素、或根本不存在时，会多花一次确认比较。</li>
+      </ul>
+      <figure class="fig" data-visual-id="halving-chain" data-visual-title="二分查找的减半过程" data-visual-type="比例示意" data-visual-relation="每轮与中点比较后丢弃一半候选，16→8→4→2→1，比例 100%→50%→25%→12.5%" data-visual-source="after one iteration we have n divided by two… after two iterations, we have n divided by four">
+        <div class="hv">
+          <div class="hv-row" data-grid=""><span class="hv-n">16</span><div class="hv-track"><div class="hv-bar" style="width:100%"></div></div><span class="hv-p">100%</span></div>
+          <div class="hv-row" data-grid=""><span class="hv-n">8</span><div class="hv-track"><div class="hv-bar" style="width:50%"></div></div><span class="hv-p">50%</span></div>
+          <div class="hv-row" data-grid=""><span class="hv-n">4</span><div class="hv-track"><div class="hv-bar" style="width:25%"></div></div><span class="hv-p">25%</span></div>
+          <div class="hv-row" data-grid=""><span class="hv-n">2</span><div class="hv-track"><div class="hv-bar" style="width:12.5%"></div></div><span class="hv-p">12.5%</span></div>
+          <div class="hv-row" data-grid=""><span class="hv-n">1</span><div class="hv-track"><div class="hv-bar good" style="width:6.25%"></div></div><span class="hv-p hit">命中</span></div>
+        </div>
+        <figcaption>n = 16 示例：每轮减半，第 4 次比较命中；一般地最坏至多 log₂n + 1 次。目标不存在时同样在该界内判定“不存在”。</figcaption>
+      </figure>
+    </article>
+
+    <article class="mod">
+      <h3>交互演示：在 16 个数中找 38</h3>
+      <p>点击「下一步」逐步执行：每步只做一次比较，然后丢弃一半候选。</p>
+      <figure class="fig" data-visual-id="binary-search-demo" data-visual-title="二分查找交互演示：找 38" data-visual-type="交互示意" data-visual-relation="每次与中点（偶数取前一个）比较后丢弃一半区间，4 轮定位目标" data-visual-source="we are looking for number 38 … 38 is larger … Now we found our element, four iterations">
+        <div class="bs-grid" id="bsGrid" role="group" aria-label="二分查找示例列表，16 个元素" data-grid=""></div>
+        <div class="bs-status" id="bsStatus"></div>
+        <div class="bs-ctl">
+          <button type="button" class="btn" id="bsNext">下一步</button>
+          <button type="button" class="btn ghost" id="bsPrev">上一步</button>
+          <button type="button" class="btn ghost" id="bsReset">重置</button>
+        </div>
+        <div class="bs-log" id="bsLog"></div>
+        <div class="bs-legend">
+          <span><i class="dot" style="background:var(--accent-soft);border:1px solid var(--accent)"></i>当前候选</span>
+          <span><i class="dot" style="background:var(--accent)"></i>本次比较</span>
+          <span><i class="dot" style="background:var(--good)"></i>命中</span>
+          <span><i class="dot" style="background:var(--surface);border:1px solid var(--border)"></i>已丢弃</span>
+        </div>
+        <figcaption>偶数个候选时取前一个中点（本讲约定）；示例列表数值为示意，关键比较值 22 / 37 / 38 来自讲解。</figcaption>
+      </figure>
+    </article>
+  </section>
+
+  <!-- ============ Part 3 ============ -->
+  <section class="part" id="p3">
+    <div class="part-head"><span class="part-no">PART 3</span><h2>归并排序：分层归并</h2></div>
+
+    <article class="mod">
+      <h3>归并：最好与最坏相差近一倍</h3>
+      <p><span class="kw">归并</span>：把两个已排序列表合成一个已排序列表——它是归并排序反复使用的核心操作，也是这个算法的基本操作。</p>
+      <figure class="fig" data-visual-id="merge-case-compare" data-visual-title="合并的最好与最坏情况" data-visual-type="对照图" data-visual-relation="最坏：最大与次大元素分处两列表，需 n−1 次；最好：一列表全部更小，只需 n/2 次" data-visual-source="the largest element is in one of the list and the second largest … in the other … all elements in one list is smaller">
+        <div class="mc" data-grid="">
+          <div class="mc-p worst">
+            <div class="mc-h">最坏：n−1 次比较</div>
+            <div class="mc-cond">条件：最大元素与次大元素分处两个列表</div>
+            <div class="mc-lists">
+              <div class="mc-l"><b>A</b><span class="chips"><span class="chip">8</span><span class="chip">20</span><span class="chip">33</span><span class="chip">38</span></span></div>
+              <div class="mc-l"><b>B</b><span class="chips"><span class="chip">17</span><span class="chip">24</span><span class="chip">34</span><span class="chip">39</span></span></div>
+            </div>
+            <div class="mc-chain"><span class="pair">8&lt;17</span><span class="pair">17&lt;20</span><span class="pair">20&lt;24</span><span class="pair">24&lt;33</span><span class="pair">33&lt;34</span><span class="pair">34&lt;38</span><span class="pair">38&lt;39</span><br>→ A 耗尽，39 直接接上</div>
+            <div class="mc-cnt">7 次比较（n = 8）</div>
+          </div>
+          <div class="mc-p best">
+            <div class="mc-h">最好：n/2 次比较</div>
+            <div class="mc-cond">条件：一个列表的全部元素小于另一列表</div>
+            <div class="mc-lists">
+              <div class="mc-l"><b>A</b><span class="chips"><span class="chip">1</span><span class="chip">2</span><span class="chip">3</span><span class="chip">4</span></span></div>
+              <div class="mc-l"><b>B</b><span class="chips"><span class="chip">5</span><span class="chip">6</span><span class="chip">7</span><span class="chip">8</span></span></div>
+            </div>
+            <div class="mc-chain"><span class="pair">1&lt;5</span><span class="pair">2&lt;5</span><span class="pair">3&lt;5</span><span class="pair">4&lt;5</span><br>→ A 耗尽，B 剩余直接接上</div>
+            <div class="mc-cnt">4 次比较（n = 8）</div>
+          </div>
+        </div>
+        <figcaption>同为 8 个元素：最坏 7 次（n−1）、最好 4 次（n/2）——归并代价取决于元素分布。</figcaption>
+      </figure>
+    </article>
+
+    <article class="mod">
+      <h3>按层计数：每层约 n 次比较</h3>
+      <p>以 <span class="fm">n</span> = 8 为例，归并分 <span class="kw">3 层</span>进行——正是 log₂8 = 3。每层的比较总数介于 <span class="fm">n/2</span> 与 <span class="fm">n−1</span> 之间，并逐层<span class="kw">趋近 n</span>，所以粗略说“每层约 n 次”。</p>
+      <figure class="fig" data-visual-id="merge-level-count" data-visual-title="归并排序按层计数：每层约 n 次比较" data-visual-type="分层结构图" data-visual-relation="8 个元素分 3 层归并，每层合计约 n 次比较，共 log₂n 层 ⇒ n·log₂n" data-visual-source="each of these steps requires approximately n comparisons… we have log two of eight steps">
+        <div class="lv">
+          <div class="lv-row" data-grid=""><span class="lv-l">层 1</span>
+            <div class="lv-m">
+              <span class="grp"><i class="sq"></i><i class="sq"></i></span><span class="grp"><i class="sq"></i><i class="sq"></i></span><span class="grp"><i class="sq"></i><i class="sq"></i></span><span class="grp"><i class="sq"></i><i class="sq"></i></span>
+            </div>
+            <span class="lv-r">4 × ≤1 = 4</span>
+          </div>
+          <div class="lv-row" data-grid=""><span class="lv-l">层 2</span>
+            <div class="lv-m">
+              <span class="grp"><i class="sq"></i><i class="sq"></i><i class="sq"></i><i class="sq"></i></span><span class="grp"><i class="sq"></i><i class="sq"></i><i class="sq"></i><i class="sq"></i></span>
+            </div>
+            <span class="lv-r">2 × ≤3 = 6</span>
+          </div>
+          <div class="lv-row" data-grid=""><span class="lv-l">层 3</span>
+            <div class="lv-m"><span class="grp"><i class="sq"></i><i class="sq"></i><i class="sq"></i><i class="sq"></i><i class="sq"></i><i class="sq"></i><i class="sq"></i><i class="sq"></i></span></div>
+            <span class="lv-r">1 × ≤7 = 7</span>
+          </div>
+        </div>
+        <div class="lv-sum">层数 = log₂n ⇒ 总比较次数 ≈ n × log₂n：16 个元素 4 层、32 个元素 5 层，一般 n 个元素 log₂n 层。</div>
+        <figcaption>n = 8 示例：方块 = 元素，虚线框 = 一次归并；三层合计 4+6+7，逐层趋近 n = 8。递归实现中归并的实际执行顺序不一定从左到右按层进行，但“每层合计 ≈ n”的计数不受影响。</figcaption>
+      </figure>
+      <p class="sec">这是直观推理而非严格证明——正式证明见下一模块，课程书给出两个。</p>
+    </article>
+
+    <article class="mod">
+      <h3>递归关系式：T(n) = 2T(n/2) + n</h3>
+      <ul>
+        <li><span class="kw">基准</span>：<span class="fm">T(1) = 1</span> —— 只有一个元素，常数时间完成。</li>
+        <li><span class="kw">递归</span>：<span class="fm">T(n) = 2·T(n/2) + n</span> —— 先递归排好两个 n/2 的半表，再合并；合并是<span class="kw">线性</span>的，需 n/2 ~ n−1 次比较，近似记为 n。</li>
+        <li>前提：证明假设 <span class="kw">n 为 2 的幂</span>（1,2,4,8,16,…），保证每次恰好等分；可修改后推广到一般 n。</li>
+      </ul>
+      <figure class="fig" data-visual-id="recurrence-tree" data-visual-title="递归展开：每层减半，代价合计 +n" data-visual-type="递归树" data-visual-relation="T(n) 递归展开为两半 T(n/2)，每层合并代价合计 n，共 log₂n 层" data-visual-source="the time to merge sort n items equals… two recursive sorts plus the time to merge">
+        <svg class="tsvg" viewBox="0 0 480 224" role="img" aria-label="归并排序递归展开树，每层合并代价合计 n">
+          <path class="ln" d="M154 44 L88 91 M154 44 L220 91"></path>
+          <path class="ln" d="M88 117 L44 164 M88 117 L132 164 M220 117 L220 164 M220 117 L308 164"></path>
+          <rect class="nd" x="118" y="16" width="72" height="28" rx="9"></rect>
+          <text class="nt" x="154" y="35">T(n)</text>
+          <rect class="nd2" x="55" y="91" width="66" height="26" rx="8"></rect>
+          <text class="nt2" x="88" y="108">T(n/2)</text>
+          <rect class="nd2" x="187" y="91" width="66" height="26" rx="8"></rect>
+          <text class="nt2" x="220" y="108">T(n/2)</text>
+          <rect class="nd3" x="16" y="164" width="56" height="24" rx="7"></rect>
+          <text class="nt3" x="44" y="180">T(n/4)</text>
+          <rect class="nd3" x="104" y="164" width="56" height="24" rx="7"></rect>
+          <text class="nt3" x="132" y="180">T(n/4)</text>
+          <rect class="nd3" x="192" y="164" width="56" height="24" rx="7"></rect>
+          <text class="nt3" x="220" y="180">T(n/4)</text>
+          <rect class="nd3" x="280" y="164" width="56" height="24" rx="7"></rect>
+          <text class="nt3" x="308" y="180">T(n/4)</text>
+          <text class="cost" x="352" y="34">层 0 合并：n</text>
+          <text class="cost" x="352" y="108">层 1：n/2 × 2 = n</text>
+          <text class="cost" x="352" y="180">层 2：n/4 × 4 = n</text>
+          <text class="more" x="154" y="214">⋮ 直到 T(1) —— 共 log₂n 层</text>
+        </svg>
+        <figcaption>每层规模减半、合并代价合计恒为 n ⇒ 总代价 ≈ n·log₂n。</figcaption>
+      </figure>
+    </article>
+
+    <article class="mod">
+      <h3>两种证明，同一个结论</h3>
+      <p>两种证明都建立在上述递归式上，结论一致：<span class="fm kw">T(n) = n·T(1) + n·log₂n</span>。当 n→∞，n·log₂n 的增长远快于 n，后者可忽略 ⇒ <span class="kw">T(n) ∝ n·log₂n</span>。</p>
+
+      <span class="pf-tag">证明一 · 相消求和</span>
+      <figure class="fig pf" data-visual-id="telescoping-steps" data-visual-title="相消求和证明的展开步骤" data-visual-type="步骤推导" data-visual-relation="两边除以 n 展开求和，相同项相消，得 T(n)=n·T(1)+n·log₂n，低阶项可忽略" data-visual-source="sum up the left hand sides… multiply with n… n log n will go towards infinity much faster">
+        <div class="pf-line"><span class="pf-no">1</span><p style="margin:0">每层等式两边<span class="kw">同除以该层的 n</span>：</p></div>
+        <div class="eqs">
+          <div class="eq">T(n)/n = <span class="cancel">T(n/2)/(n/2)</span> + 1</div>
+          <div class="eq"><span class="cancel">T(n/2)/(n/2)</span> = <span class="cancel">T(n/4)/(n/4)</span> + 1</div>
+          <div class="eq"><span class="cancel">T(n/4)/(n/4)</span> = <span class="cancel">T(n/8)/(n/8)</span> + 1</div>
+          <div class="eq dots">⋮（同样展开到 T(2)/2 = T(1) + 1，共 log₂n 个等式）</div>
+        </div>
+        <div class="pf-line"><span class="pf-no">2</span><p style="margin:0">左列与右列分别<span class="kw">求和</span>，重复出现的项相互抵消（灰色划线）：</p></div>
+        <div class="eqs">
+          <div class="eq res">T(n)/n = T(1) + log₂n <span class="tag2">—— 右边 1 的个数正是 log₂n</span></div>
+        </div>
+        <div class="pf-line"><span class="pf-no">3</span><p style="margin:0">两边乘以 n：</p></div>
+        <div class="pf-final">T(n) = n·T(1) + n·log₂n　→　n·log₂n 远快于 n ⇒ T(n) ∝ n·log₂n</div>
+        <figcaption>同项相消后只剩 T(n)/n 与 T(1) + log₂n。</figcaption>
+      </figure>
+
+      <span class="pf-tag">证明二 · 逐层代入</span>
+      <figure class="fig pf" data-visual-id="substitution-steps" data-visual-title="代入法：逐层替换递归式" data-visual-type="步骤推导" data-visual-relation="反复用低阶递归式代入，k=log₂n 次后达边界，得 n·T(1)+n·log₂n" data-visual-source="we repeat the substitute… we would have t of n equals two to power k">
+        <div class="pf-line"><span class="pf-no">1</span><p style="margin:0">把右边的 <span class="fm">T(n/2)</span> 用它自己的递归式替换，再重复代入：</p></div>
+        <div class="eqs">
+          <div class="eq">T(n) = <span class="cf">2</span>·T(n/2) + <span class="cf">n</span></div>
+          <div class="eq">&nbsp;&nbsp;&nbsp;&nbsp; = <span class="cf">4</span>·T(n/4) + <span class="cf">2</span>n</div>
+          <div class="eq">&nbsp;&nbsp;&nbsp;&nbsp; = <span class="cf">8</span>·T(n/8) + <span class="cf">3</span>n</div>
+          <div class="eq dots">⋮（共代入 log₂n 次，直到 T(n/2<sup>k</sup>) = T(1)）</div>
+          <div class="eq res">T(n) = <span class="cf">n</span>·T(1) + <span class="cf">n</span>·log₂n</div>
+        </div>
+        <div class="pf-note">T 的系数每层翻倍：1 → 2 → 4 → 8 → … → 2<sup>k</sup>；n 的系数每层加一：1 → 2 → 3 → … → k = log₂n。第 log₂n 次代入时 2<sup>k</sup> = n，恰好到达基准。</div>
+        <figcaption>k = log₂n 次代入后到达基准 T(1)，与证明一殊途同归。</figcaption>
+      </figure>
+
+      <p class="note"><b>要点</b>：两种证明都只用“代入 + 求和”，就足以确立 n·log₂n——理解它们，也就掌握了分析一般递归算法复杂度的通用技巧。</p>
+    </article>
+  </section>
+
+  <!-- ============ Part 4 ============ -->
+  <section class="part" id="p4">
+    <div class="part-head"><span class="part-no">PART 4</span><h2>最坏与平均：规模相同，工作不同</h2></div>
+
+    <article class="mod">
+      <h3>快速排序：已排序反而最慢</h3>
+      <p>输入规模通常是最主要的影响因素，但<span class="b">不是唯一变量</span>：规模相同、内容不同的输入，所需工作量可以差别巨大。</p>
+      <p>典型例子是<span class="kw">快速排序</span>：大多数输入上它非常快；可一旦列表<span class="b">已经排好序</span>，工作量反而显著增大——已排序恰是它的最坏输入。同一规模下，未排序很快、已排序很慢。</p>
+      <p class="note" style="margin-top:12px"><b>讲者建议</b>：排序前先检查列表是否已排好序；已排好就别再送进快速排序，避免落入最坏情形。</p>
+    </article>
+
+    <article class="mod">
+      <h3>最坏 W(n) 与平均 A(n)</h3>
+      <ul>
+        <li><span class="kw">最坏情形 W(n)</span>：规模 n 的任何输入上，<span class="kw">最多</span>执行的基本操作数（取最大值）。</li>
+        <li><span class="kw">平均情形 A(n)</span>：各输入按概率 <span class="fm">pᵢ</span> 出现时的平均基本操作数——必须考虑每种输入实际出现的可能性。</li>
+        <li>若最坏输入出现得频繁，平均表现会向最坏靠拢；最坏输入罕见，则平均可以快得多。</li>
+      </ul>
+      <p>一个现成的实例（见 Part 3）：一次归并最坏 <span class="fm">n−1</span> 次、最好 <span class="fm">n/2</span> 次、平均<span class="kw">接近 n</span>。</p>
+    </article>
+  </section>
+
+  <!-- ============ Part 5 ============ -->
+  <section class="part" id="p5">
+    <div class="part-head"><span class="part-no">PART 5</span><h2>增长、记号与问题的复杂度</h2></div>
+
+    <article class="mod">
+      <h3>增长速度决定难易</h3>
+      <p>把常见复杂度函数画在一起：<span class="g">log₂n 几乎贴地</span>，n 线性上升，<span class="kw">n·log₂n 中速</span>，<span class="b">n² 很快冲出图外</span>。</p>
+      <figure class="fig" data-visual-id="growth-curves" data-visual-title="log₂n、n、n·log₂n、n² 的增长对比" data-visual-type="趋势图" data-visual-relation="随 n 增大，log₂n 几乎持平，n 线性，n·log₂n 中速，n² 最快冲出图外——增长越慢问题越容易" data-visual-source="grows very slowly… easy problem… grows fast… worse complexity">
+        <svg class="gsvg" viewBox="0 0 480 262" role="img" aria-label="四种复杂度函数的增长趋势对比，n² 与 n·log₂n 先后越出图外">
+          <line class="grid" x1="46" y1="168.5" x2="456" y2="168.5"></line>
+          <line class="grid" x1="46" y1="121.1" x2="456" y2="121.1"></line>
+          <line class="grid" x1="46" y1="73.6" x2="456" y2="73.6"></line>
+          <line class="grid" x1="46" y1="26" x2="456" y2="26"></line>
+          <line class="axis" x1="46" y1="20" x2="46" y2="216"></line>
+          <line class="axis" x1="46" y1="216" x2="456" y2="216"></line>
+          <path class="c-n2" d="M46 213 L59.2 204.1 L85.7 168.5 L112.1 109.1 L138.6 26 L142 20"></path>
+          <path class="c-nlogn" d="M46 216 L59.2 210.1 L85.7 192.1 L138.6 144.7 L191.5 88.4 L244.4 26 L252 20"></path>
+          <path class="c-n" d="M46 213 L456 121.1"></path>
+          <path class="c-log" d="M46 216 L59.2 213 L85.7 210.1 L138.6 204.3 L244.4 192.1 L456 171.2"></path>
+          <circle class="exit-bad" cx="138.6" cy="26" r="4"></circle>
+          <circle class="exit-acc" cx="244.4" cy="26" r="4"></circle>
+          <text class="lb lb-good" x="452" y="163" text-anchor="end">log₂n</text>
+          <text class="lb" x="452" y="112" text-anchor="end">n</text>
+          <text class="lb lb-acc" x="262" y="42">n·log₂n</text>
+          <text class="lb lb-bad" x="152" y="40">n²</text>
+          <text class="tick" x="40" y="30" text-anchor="end">64</text>
+          <text class="tick" x="40" y="220" text-anchor="end">0</text>
+          <text class="tick" x="138.6" y="230" text-anchor="middle">8</text>
+          <text class="tick" x="244.4" y="230" text-anchor="middle">16</text>
+          <text class="tick" x="456" y="230" text-anchor="middle">32</text>
+          <text class="tick" x="251" y="250" text-anchor="middle">输入规模 n</text>
+          <text class="tick" x="46" y="12">操作数</text>
+        </svg>
+        <figcaption>纵轴为函数值（顶缘网格线 = 64）：n² 于 n=8、n·log₂n 于 n=16 越过顶缘并冲出图外；log₂n 几乎贴地。坐标为示意，用于比较增长快慢。</figcaption>
+      </figure>
+      <p>选择算法时<span class="kw">优先选增长慢的</span>：基本操作数直接对应耗时。对照排序：许多基础排序算法落在 n² 带；归并排序与快速排序（平均）落在 n·log₂n 带。</p>
+    </article>
+
+    <article class="mod">
+      <h3>主导项与常数因子</h3>
+      <h4>主导项：大 n 时谁说了算</h4>
+      <p>n 足够大后，<span class="kw">增长最快的项主导整个函数值</span>，低阶项与常数可以忽略——循环下标、临时变量等实现细节也都折进常数里。</p>
+      <figure class="fig" data-visual-id="leading-term-share" data-visual-title="主导项占比随 n 增大" data-visual-type="示意表格" data-visual-relation="n 足够大后增长最快的项占据几乎全部函数值，低阶项可忽略" data-visual-source="for sufficiently large n the leading term… can be used to approximate the value of function">
+        <div class="tblwrap">
+        <table class="tbl">
+          <thead><tr><th>n</th><th>3n³（主导项）</th><th>30n²（次项）</th><th>主导项占比</th></tr></thead>
+          <tbody>
+            <tr><td class="fm">10</td><td class="fm">3,000</td><td class="fm">3,000</td><td><span class="shr"><i style="width:50%"></i></span>50%</td></tr>
+            <tr><td class="fm">100</td><td class="fm">300 万</td><td class="fm">30 万</td><td><span class="shr"><i style="width:91%"></i></span>91%</td></tr>
+            <tr><td class="fm">1000</td><td class="fm">30 亿</td><td class="fm">3,000 万</td><td><span class="shr"><i style="width:99%"></i></span>99%</td></tr>
+          </tbody>
+        </table>
+        </div>
+        <figcaption>示例函数 3n³ + 30n²，数值为示意——展示“主导项占比随 n 增大”的趋势，n 大时函数值可由主导项很好近似。</figcaption>
+      </figure>
+      <h4>常数因子：不改变等级</h4>
+      <p>每个基本操作平均对应 <span class="fm">c</span> 条机器指令：2n 次基本操作 ≈ <span class="fm">2cn</span> 条指令，4n 次 ≈ <span class="fm">4c′n</span> 条。</p>
+      <div class="cmp2" data-grid="">
+        <div class="cc same"><span class="tag">同等级</span><br><span class="fm">2n</span> 对 <span class="fm">4n</span>：复杂度<span class="g">相同</span>，性能只差常数倍——常数相同时，前者快一倍。</div>
+        <div class="cc diff"><span class="tag">不同等级</span><br><span class="fm">n³</span> 对 <span class="fm">50n²</span>：n 很小时 n³ 方可能更快（后者常数更大）；n 大后 50n² <span class="g">永远更快</span>——n³ 的增长等级更高。</div>
+      </div>
+      <p class="note"><b>要点</b>：先比增长等级、再比常数——等级不同，大 n 下胜负已定；等级相同，才轮到常数说话。</p>
+    </article>
+
+    <article class="mod">
+      <h3>O、Ω、Θ：三级记号</h3>
+      <p>这些记号刻画“随 n 增长的等级”，与具体实现、编程语言、机器资源<span class="kw">无关</span>。</p>
+      <ul>
+        <li><span class="kw">O(f)</span>（上界）：存在 c &gt; 0 与 n₀，使 n ≥ n₀ 时 <span class="fm">T(n) ≤ c·f(n)</span> —— 与 f 同速或更慢的函数全体。</li>
+        <li><span class="kw">Ω(f)</span>（下界）：同样条件下 <span class="fm">T(n) ≥ c·f(n)</span> —— 与 f 同速或更快的函数全体。</li>
+        <li><span class="kw">Θ(f)</span>：<span class="kw">既是 O 又是 Ω</span> —— 与 f 恰好同速。</li>
+      </ul>
+      <figure class="fig" data-visual-id="notation-bounds" data-visual-title="O、Ω、Θ 的包围关系" data-visual-type="区间示意" data-visual-relation="O 为上界（同速或更慢），Ω 为下界（同速或更快），Θ 上下同夹即同速" data-visual-source="theta was both an upper… and a lower… O only [upper] and theta [both]">
+        <svg class="nsvg" viewBox="0 0 480 250" role="img" aria-label="f(n) 被上下常数倍夹住即为 Θ(f)">
+          <polygon class="band" points="140,150 440,20 440,120 140,190"></polygon>
+          <line class="axis" x1="40" y1="24" x2="40" y2="214"></line>
+          <line class="axis" x1="40" y1="214" x2="460" y2="214"></line>
+          <line class="dsh" x1="140" y1="214" x2="140" y2="40"></line>
+          <line class="bnd" x1="140" y1="150" x2="440" y2="20"></line>
+          <line class="bnd" x1="140" y1="190" x2="440" y2="120"></line>
+          <line class="fn" x1="140" y1="170" x2="440" y2="70"></line>
+          <text class="lb2" x="436" y="14" text-anchor="end">c₂·f(n)</text>
+          <text class="lb" x="436" y="60" text-anchor="end">f(n)</text>
+          <text class="lb2" x="436" y="113" text-anchor="end">c₁·f(n)</text>
+          <text class="lb3" x="320" y="46" text-anchor="middle">更快 ⇒ 只在 Ω(f)</text>
+          <text class="lb3" x="320" y="182" text-anchor="middle">更慢 ⇒ 只在 O(f)</text>
+          <text class="lb3 acc" x="268" y="100" text-anchor="middle">Θ(f)：与 f 同速</text>
+          <text class="tick" x="140" y="230" text-anchor="middle">n₀</text>
+          <text class="lb4" x="46" y="16">T(n)</text>
+        </svg>
+        <figcaption>自 n₀ 起：Θ(f) 是被上下常数倍同夹的“同速带”；比 f 快的只落在 Ω，比 f 慢的只落在 O。</figcaption>
+      </figure>
+      <p><span class="kw">提醒</span>：O 可以放宽——<span class="fm">T(n) = O(n)</span> 时同样有 <span class="fm">T(n) = O(n²)</span>，只有上界说明不了“同速”；<span class="kw">分析算法时说 Θ</span>。</p>
+    </article>
+
+    <article class="mod">
+      <h3>复杂度速查与“问题的复杂度”</h3>
+      <div class="tblwrap">
+      <table class="tbl">
+        <thead><tr><th>算法 / 问题</th><th>平均情形</th><th>最坏情形</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td>二分查找（有序列表）</td><td class="fm">—</td><td class="fm kw">Θ(log n)</td><td class="sec">上下界同速夹住</td></tr>
+          <tr><td>归并排序</td><td class="fm kw">Θ(n log n)</td><td class="fm kw">Θ(n log n)</td><td class="sec">最坏同样优</td></tr>
+          <tr><td>快速排序</td><td class="fm kw">Θ(n log n)</td><td class="fm b">Θ(n²)</td><td class="sec">最坏由已排序输入触发</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p style="margin-top:14px"><span class="kw">问题的复杂度</span> = 解决它的<span class="kw">最优算法</span>的最坏情形复杂度。</p>
+      <ol class="two">
+        <li><span class="kw">上界</span>：找到高效算法 A，证明它最坏不超过 <span class="fm">W_A(n)</span> 次基本操作——它绝不会更慢。</li>
+        <li><span class="kw">下界</span>：证明定理——任何算法都存在某个输入，至少需要相应的操作次数。</li>
+      </ol>
+      <p>不必逐一检验所有可能的算法：靠<span class="kw">证明</span>即可确立。两界吻合，问题复杂度即确立。</p>
+      <p>排序问题：归并排序的最坏 <span class="fm">Θ(n log n)</span> 是参照点；讲者带保留地提到存在 <span class="fm">Θ(n log log n)</span> 的排序算法、但需要附加条件（此点他自述不完全确定）。快速排序不在“最坏最优”之列——平均与归并相当，最坏很差。</p>
+    </article>
+  </section>
+
+</div>
+
+<script>
+(function(){
+  var ARR=[5,9,13,17,18,20,21,22,24,26,30,33,34,37,38,39],T=38;
+  var steps=[],ranges=[[0,15]],lo=0,hi=15,l=0,h=15,found=-1;
+  for(var g=0;g<10;g++){
+    if(lo>hi)break;
+    var len=hi-lo+1,mid=lo+Math.floor(len/2)-1,v=ARR[mid];
+    var c=T>v?1:(T<v?-1:0);
+    steps.push({lo:lo,hi:hi,mid:mid,v:v,c:c});
+    if(c===0){l=mid;h=mid;found=mid;}
+    else if(c>0)l=mid+1;else h=mid-1;
+    ranges.push([l,h]);
+    if(c===0)break;
+  }
+  var grid=document.getElementById('bsGrid'),statusEl=document.getElementById('bsStatus'),logEl=document.getElementById('bsLog'),
+      bN=document.getElementById('bsNext'),bP=document.getElementById('bsPrev'),bR=document.getElementById('bsReset');
+  ARR.forEach(function(v){
+    var d=document.createElement('div');d.className='bs-cell';
+    d.innerHTML='<span class="pos"></span><span class="val">'+v+'</span>';
+    grid.appendChild(d);
+  });
+  var cells=[].slice.call(grid.children);
+  cells.forEach(function(el,i){el.firstChild.textContent=(i+1);});
+  var k=0;
+  function pct(x){var p=x*100/16;return (p%1?p.toFixed(1):p.toFixed(0))+'%';}
+  function render(){
+    var cur=ranges[k];
+    cells.forEach(function(el,i){
+      var cls='bs-cell';
+      if(k===0)cls+=' range';
+      else if(k===steps.length&&i===found)cls+=' found';
+      else if(i===steps[k-1].mid)cls+=' mid';
+      else if(i<cur[0]||i>cur[1])cls+=' dim';
+      else cls+=' range';
+      el.className=cls;
+    });
+    if(k===0)statusEl.innerHTML='候选 <b>16</b> 个 · 点击「下一步」开始逐次比较';
+    else if(k<steps.length){var X=cur[1]-cur[0]+1;statusEl.innerHTML='已比较 <b>'+k+'</b> 次 · 剩余 <b>'+X+'</b> 个（'+pct(X)+'）';}
+    else statusEl.innerHTML='<span class="hitline">第 4 次比较命中：位置 15 的值是 38</span>';
+    var html='';
+    for(var j=1;j<=k;j++){
+      var s=steps[j-1],r=ranges[j],X=r[1]-r[0]+1;
+      if(s.c===0)html+='<div class="ln hit"><b>第 '+j+' 次</b>：38 = 38（位置 '+(s.mid+1)+'）→ <b>命中！</b></div>';
+      else html+='<div class="ln"><b>第 '+j+' 次</b>：38 '+(s.c>0?'&gt;':'&lt;')+' '+s.v+'（位置 '+(s.mid+1)+'）→ 丢弃'+(s.c>0?'左':'右')+'半，剩 '+X+' 个（'+pct(X)+'）</div>';
+    }
+    logEl.innerHTML=html;
+    bN.disabled=(k>=steps.length);
+    bP.disabled=(k===0);
+  }
+  bN.addEventListener('click',function(){if(k<steps.length){k++;render();}});
+  bP.addEventListener('click',function(){if(k>0){k--;render();}});
+  bR.addEventListener('click',function(){k=0;render();});
+  render();
+})();
+</script>
+
+<template id="share-cover"><svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<rect width="512" height="512" fill="#f6f7fb"></rect>
+<rect x="56" y="56" width="400" height="400" rx="52" fill="#e9edfe"></rect>
+<path d="M256 166 L168 236 M256 166 L344 236" stroke="#3d5af1" stroke-width="9" stroke-linecap="round" fill="none"></path>
+<path d="M168 306 L128 366 M168 306 L212 366 M344 306 L300 366 M344 306 L384 366" stroke="#3d5af1" stroke-width="9" stroke-linecap="round" fill="none" opacity=".55"></path>
+<rect x="210" y="80" width="92" height="86" rx="22" fill="#3d5af1"></rect>
+<rect x="132" y="236" width="72" height="70" rx="18" fill="#7d92ff"></rect>
+<rect x="308" y="236" width="72" height="70" rx="18" fill="#7d92ff"></rect>
+<rect x="100" y="366" width="56" height="54" rx="14" fill="#aeb9fb"></rect>
+<rect x="184" y="366" width="56" height="54" rx="14" fill="#aeb9fb"></rect>
+<rect x="272" y="366" width="56" height="54" rx="14" fill="#aeb9fb"></rect>
+<rect x="356" y="366" width="56" height="54" rx="14" fill="#aeb9fb"></rect>
+</svg></template>
+
+</body></html>
