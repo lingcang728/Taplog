@@ -1,3 +1,4 @@
+.DS_Store
 node_modules/
 dist/
 coverage/
@@ -20,3 +21,6 @@ specification.md
 
 # 本地 demo 版本（内嵌字幕和本机视频路径），不进仓库
 *.local.html
+
+# 讲座 ASR 逐字稿：本地中间产物，笔记页本身已包含内容，不进仓库
+wetype-notes/transcripts/
