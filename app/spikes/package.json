@@ -1,0 +1,12 @@
+{
+  "name": "group17-spikes",
+  "private": true,
+  "type": "module",
+  "description": "Technical verification spikes V1-V7 for Group 17 Traceable Visual Notes",
+  "scripts": {
+    "v6": "node run-v6.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.23.2"
+  }
+}

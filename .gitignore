@@ -24,3 +24,10 @@ specification.md
 
 # 讲座 ASR 逐字稿：本地中间产物，笔记页本身已包含内容，不进仓库
 wetype-notes/transcripts/
+
+# 新原型 app/ 本地密钥与讲座数据，严禁进公开仓库
+app/.env
+app/.env.*
+!app/.env.example
+app/data/
+app/spikes/output/

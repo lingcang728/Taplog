@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Spike V6 — Chrome Screen &amp; Audio Capture Test</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 32px;
+    background: #ffffff;
+    color: #1a1f24;
+    font-family: 'Inter', 'Helvetica Neue', Arial, sans-serif;
+    font-variant-numeric: tabular-nums;
+    font-size: 13.5px;
+    line-height: 1.55;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; }
+  h1 { margin: 0 0 6px; font-size: 18px; font-weight: 500; letter-spacing: -0.2px; }
+  .sub { margin: 0 0 20px; color: #5c6670; font-size: 12.5px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 18px; }
+  .card {
+    border: 1px solid #d1d5db;
+    border-radius: 3px;
+    padding: 14px 16px;
+    background: #ffffff;
+  }
+  .card h2 { margin: 0 0 6px; font-size: 13.5px; font-weight: 500; }
+  .card p { margin: 0 0 12px; color: #5c6670; font-size: 12px; min-height: 36px; }
+  button {
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 7px 12px;
+    border: 1px solid #2d3748;
+    border-radius: 3px;
+    background: #ffffff;
+    color: #1a1f24;
+    cursor: pointer;
+  }
+  button.primary { background: #34658e; border-color: #34658e; color: #ffffff; }
+  button.danger { border-color: #a63d2f; color: #a63d2f; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .panel {
+    border: 1px solid #d1d5db;
+    border-radius: 3px;
+    padding: 16px;
+    margin-bottom: 18px;
+  }
+  .status-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #9ca3af;
+    margin-right: 6px;
+  }
+  .dot.live { background: #a63d2f; }
+  .meter-wrap {
+    flex: 1;
+    min-width: 180px;
+    height: 10px;
+    background: #edf0f3;
+    border: 1px solid #d1d5db;
+    overflow: hidden;
+  }
+  .meter-fill {
+    height: 100%;
+    width: 0%;
+    background: #34658e;
+    transition: width 60ms linear;
+  }
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  video {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #11161b;
+    border: 1px solid #d1d5db;
+  }
+  .meta { font-size: 12px; color: #374151; margin-top: 8px; }
+  pre {
+    margin: 10px 0 0;
+    padding: 10px 12px;
+    background: #f8fafc;
+    border: 1px solid #e5e7eb;
+    font-family: 'Inter', 'Helvetica Neue', Arial, sans-serif;
+    font-size: 12px;
+    white-space: pre-wrap;
+    color: #374151;
+    max-height: 220px;
+    overflow-y: auto;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td {
+    text-align: left;
+    padding: 7px 10px;
+    border-bottom: 1px solid #e5e7eb;
+    font-weight: 400;
+  }
+  th { color: #5c6670; font-weight: 500; border-bottom-color: #cbd5e1; }
+  .ok { color: #1f6b47; font-weight: 500; }
+  .fail { color: #a63d2f; font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Spike V6: Chrome Screen &amp; Audio Capture Verification</h1>
+  <p class="sub">Test all three capture modes (2 min each, or stop early after 15–30 s for quick verification). Check live meter, track metadata, and post-ffmpeg seekability.</p>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Mode A: Mic + Screen</h2>
+      <p>Captures laptop microphone plus chosen screen/window. Must pass for prototype baseline.</p>
+      <button class="primary" id="btnMicScreen">Start Mode A</button>
+    </div>
+    <div class="card">
+      <h2>Mode B: Browser Tab + Tab Audio</h2>
+      <p>Pick a Chrome tab playing a talk and check "Also share tab audio" in the picker.</p>
+      <button id="btnTabAudio">Start Mode B</button>
+    </div>
+    <div class="card">
+      <h2>Mode C: Entire Screen + System Audio</h2>
+      <p>Pick Entire Screen and enable system audio (macOS 14.2+ / Chrome 141+ check).</p>
+      <button id="btnSystemAudio">Start Mode C</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="status-row">
+      <div><span class="dot" id="recDot"></span><span id="statusText">Idle</span></div>
+      <div>Elapsed: <span id="timer">00:00</span> / 02:00</div>
+      <div class="meter-wrap" title="Live audio input level"><div class="meter-fill" id="meterFill"></div></div>
+      <div id="meterDb">Level: 0%</div>
+      <button class="danger" id="btnStop" disabled>Stop &amp; Remux</button>
+    </div>
+
+    <div class="two-col">
+      <div>
+        <div style="font-size:12px;color:#5c6670;margin-bottom:4px;">Live capture preview (muted)</div>
+        <video id="previewVideo" autoplay muted playsinline></video>
+        <div class="meta" id="trackInfo">No active tracks.</div>
+      </div>
+      <div>
+        <div style="font-size:12px;color:#5c6670;margin-bottom:4px;">Recorded playback (after ffmpeg remux)</div>
+        <video id="playbackVideo" controls playsinline></video>
+        <div class="meta">
+          <button id="btnSeekTest" disabled style="padding:4px 9px;font-size:12px;">Test seek to 50%</button>
+          <span id="seekResult" style="margin-left:8px;"></span>
+        </div>
+      </div>
+    </div>
+
+    <pre id="logBox">Environment: awaiting test...</pre>
+  </div>
+
+  <div class="panel">
+    <div style="font-size:13px;font-weight:500;margin-bottom:8px;">Session Results Summary</div>
+    <table>
+      <thead>
+        <tr>
+          <th>Mode</th>
+          <th>Video Track</th>
+          <th>Audio Track</th>
+          <th>Peak Meter</th>
+          <th>Remuxed Duration</th>
+          <th>Seek Test</th>
+        </tr>
+      </thead>
+      <tbody id="resultsBody">
+        <tr><td colspan="6" style="color:#6b7280;">Run a mode above to record verification metrics.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+const el = (id) => document.getElementById(id);
+const log = (msg) => {
+  const ts = new Date().toLocaleTimeString();
+  el("logBox").textContent += `\n[${ts}] ${msg}`;
+  el("logBox").scrollTop = el("logBox").scrollHeight;
+};
+
+el("logBox").textContent = `UserAgent: ${navigator.userAgent}\nPlatform: ${navigator.platform}`;
+
+let activeStreams = [];
+let recorder = null;
+let recordedChunks = [];
+let timerId = null;
+let meterRaf = null;
+let audioCtx = null;
+let startMs = 0;
+let peakLevel = 0;
+let currentMode = "";
+let currentMeta = {};
+let results = [];
+
+function fmt(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function setButtons(recording) {
+  el("btnMicScreen").disabled = recording;
+  el("btnTabAudio").disabled = recording;
+  el("btnSystemAudio").disabled = recording;
+  el("btnStop").disabled = !recording;
+  el("recDot").classList.toggle("live", recording);
+}
+
+function startMeter(audioStream) {
+  if (!audioStream || audioStream.getAudioTracks().length === 0) {
+    el("meterDb").textContent = "Level: no audio track";
+    return;
+  }
+  audioCtx = new AudioContext();
+  const src = audioCtx.createMediaStreamSource(audioStream);
+  const analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 512;
+  src.connect(analyser);
+  const buf = new Uint8Array(analyser.fftSize);
+  const tick = () => {
+    analyser.getByteTimeDomainData(buf);
+    let maxDev = 0;
+    for (let i = 0; i < buf.length; i++) {
+      const dev = Math.abs(buf[i] - 128) / 128;
+      if (dev > maxDev) maxDev = dev;
+    }
+    const pct = Math.min(100, Math.round(maxDev * 260));
+    if (pct > peakLevel) peakLevel = pct;
+    el("meterFill").style.width = pct + "%";
+    el("meterDb").textContent = `Level: ${pct}% (peak ${peakLevel}%)`;
+    meterRaf = requestAnimationFrame(tick);
+  };
+  tick();
+}
+
+function cleanupStreams() {
+  if (timerId) clearInterval(timerId);
+  if (meterRaf) cancelAnimationFrame(meterRaf);
+  if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
+  for (const s of activeStreams) {
+    for (const t of s.getTracks()) t.stop();
+  }
+  activeStreams = [];
+  el("meterFill").style.width = "0%";
+}
+
+async function startCapture(mode) {
+  currentMode = mode;
+  peakLevel = 0;
+  recordedChunks = [];
+  el("seekResult").textContent = "";
+  el("btnSeekTest").disabled = true;
+
+  try {
+    let videoStream = null;
+    let audioStream = null;
+
+    if (mode === "mic-screen") {
+      log("Requesting microphone...");
+      audioStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      log("Requesting screen/window video...");
+      videoStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      activeStreams = [audioStream, videoStream];
+    } else if (mode === "tab-audio") {
+      log("Requesting browser tab + tab audio...");
+      const s = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: true,
+        preferCurrentTab: false,
+      });
+      videoStream = s;
+      audioStream = s;
+      activeStreams = [s];
+    } else if (mode === "system-audio") {
+      log("Requesting entire screen + system audio...");
+      const s = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: true,
+        systemAudio: "include",
+      });
+      videoStream = s;
+      audioStream = s;
+      activeStreams = [s];
+    }
+
+    const vTracks = videoStream.getVideoTracks();
+    const aTracks = audioStream.getAudioTracks();
+    const combined = new MediaStream([...vTracks, ...aTracks]);
+
+    const vLabel = vTracks[0] ? `${vTracks[0].label} (${vTracks[0].getSettings().width || "?"}x${vTracks[0].getSettings().height || "?"})` : "None";
+    const aLabel = aTracks[0] ? `${aTracks[0].label} (${aTracks[0].getSettings().sampleRate || "?"} Hz)` : "None";
+    currentMeta = { mode, vLabel, aLabel, hasAudio: aTracks.length > 0, hasVideo: vTracks.length > 0 };
+
+    el("trackInfo").textContent = `Video: ${vLabel} | Audio: ${aLabel}`;
+    log(`Acquired tracks -> Video: ${vLabel} | Audio: ${aLabel}`);
+
+    el("previewVideo").srcObject = combined;
+    startMeter(aTracks.length > 0 ? new MediaStream(aTracks) : null);
+
+    const mimeCandidates = [
+      "video/webm;codecs=vp8,opus",
+      "video/webm;codecs=vp9,opus",
+      "video/webm",
+    ];
+    const mimeType = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || "";
+    recorder = new MediaRecorder(combined, mimeType ? { mimeType } : undefined);
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+    };
+    recorder.onstop = handleStop;
+
+    // Stop cleanly if user clicks Chrome's native "Stop sharing" button
+    if (vTracks[0]) {
+      vTracks[0].addEventListener("ended", () => {
+        if (recorder && recorder.state === "recording") recorder.stop();
+      });
+    }
+
+    recorder.start(2000);
+    startMs = Date.now();
+    setButtons(true);
+    el("statusText").textContent = `Recording (${mode})`;
+
+    timerId = setInterval(() => {
+      const elapsed = (Date.now() - startMs) / 1000;
+      el("timer").textContent = fmt(elapsed);
+      if (elapsed >= 120 && recorder && recorder.state === "recording") {
+        log("Reached 2:00 target, stopping automatically.");
+        recorder.stop();
+      }
+    }, 250);
+  } catch (err) {
+    log(`Capture failed (${mode}): ${err.name} — ${err.message}`);
+    cleanupStreams();
+    setButtons(false);
+    el("statusText").textContent = "Error";
+  }
+}
+
+async function handleStop() {
+  cleanupStreams();
+  setButtons(false);
+  el("statusText").textContent = "Remuxing via local ffmpeg...";
+
+  const blob = new Blob(recordedChunks, { type: "video/webm" });
+  log(`Recorded ${recordedChunks.length} chunks, ${(blob.size / 1024).toFixed(1)} KB. Sending to local /api/remux...`);
+
+  try {
+    const resp = await fetch(`/api/remux?mode=${encodeURIComponent(currentMode)}`, {
+      method: "POST",
+      body: blob,
+    });
+    const data = await resp.json();
+    if (!data.ok) throw new Error(data.error || "Remux failed");
+
+    const rawDur = data.rawProbe?.format?.duration || "N/A";
+    const fixedDur = data.fixedProbe?.format?.duration ? `${Number(data.fixedProbe.format.duration).toFixed(2)} s` : "N/A";
+    log(`Saved ${data.fixedFile} | raw duration=${rawDur} -> remuxed duration=${fixedDur}`);
+
+    const pb = el("playbackVideo");
+    pb.src = data.fixedUrl;
+    pb.load();
+    pb.onloadedmetadata = () => {
+      el("btnSeekTest").disabled = false;
+      el("statusText").textContent = `Ready (${data.fixedFile})`;
+      const entry = {
+        mode: currentMeta.mode,
+        video: currentMeta.vLabel,
+        audio: currentMeta.aLabel,
+        peak: `${peakLevel}%`,
+        duration: isFinite(pb.duration) ? `${pb.duration.toFixed(2)} s` : `Infinity (probe: ${fixedDur})`,
+        seek: "Pending",
+      };
+      results.push(entry);
+      renderResults();
+    };
+  } catch (err) {
+    log(`Remux error: ${err.message}`);
+    el("statusText").textContent = "Remux failed";
+  }
+}
+
+function renderResults() {
+  const tbody = el("resultsBody");
+  tbody.innerHTML = results
+    .map(
+      (r) => `<tr>
+        <td>${r.mode}</td>
+        <td>${r.video}</td>
+        <td>${r.audio}</td>
+        <td>${r.peak}</td>
+        <td>${r.duration}</td>
+        <td class="${r.seek.startsWith("PASS") ? "ok" : r.seek.startsWith("FAIL") ? "fail" : ""}">${r.seek}</td>
+      </tr>`
+    )
+    .join("");
+}
+
+el("btnMicScreen").onclick = () => startCapture("mic-screen");
+el("btnTabAudio").onclick = () => startCapture("tab-audio");
+el("btnSystemAudio").onclick = () => startCapture("system-audio");
+el("btnStop").onclick = () => {
+  if (recorder && recorder.state === "recording") recorder.stop();
+};
+
+el("btnSeekTest").onclick = () => {
+  const pb = el("playbackVideo");
+  if (!isFinite(pb.duration) || pb.duration <= 0) {
+    el("seekResult").textContent = "FAIL: duration not finite";
+    if (results.length) { results[results.length - 1].seek = "FAIL (duration Infinity)"; renderResults(); }
+    return;
+  }
+  const target = Number((pb.duration * 0.5).toFixed(2));
+  const onSeeked = () => {
+    pb.removeEventListener("seeked", onSeeked);
+    const delta = Math.abs(pb.currentTime - target);
+    const ok = delta < 0.6;
+    const msg = ok ? `PASS (landed at ${pb.currentTime.toFixed(2)}s / target ${target}s)` : `FAIL (landed at ${pb.currentTime.toFixed(2)}s)`;
+    el("seekResult").textContent = msg;
+    log(`Seek test -> ${msg}`);
+    if (results.length) { results[results.length - 1].seek = msg; renderResults(); }
+  };
+  pb.addEventListener("seeked", onSeeked);
+  pb.currentTime = target;
+};
+</script>
+</body>
+</html>

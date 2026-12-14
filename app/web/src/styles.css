@@ -1,0 +1,439 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg: #F5F6F8;
+  --paper: #FFFFFF;
+  --ink: #181C22;
+  --ink2: #3E4652;
+  --muted: #5E6775;
+  --line: #E0E4EA;
+  --line-strong: #C5CDD8;
+  --soft: #ECEFF3;
+
+  --theme: #17808E;
+  --theme-soft: #DCEFF1;
+  --c1: #6D4EC4;
+  --c1-soft: #ECE6F9;
+  --c2: #C25419;
+  --c2-soft: #FBE8DC;
+  --c3: #4E7D24;
+  --c3-soft: #E8F1DC;
+
+  --again: #6D4EC4;
+  --again-soft: #ECE6F9;
+  --caveat: #C25419;
+  --caveat-soft: #FBE8DC;
+  --example: #4E7D24;
+  --example-soft: #E8F1DC;
+  --qa: #C88A14;
+  --qa-soft: #FEF5DF;
+  --qa-line: #E8C97A;
+
+  --radius: 16px;
+  --font-ui: -apple-system, BlinkMacSystemFont, "Inter", "Google Sans", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  --font: "Google Sans", -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+.dark,
+[data-theme="dark"] {
+  --bg: #111418;
+  --paper: #181C22;
+  --ink: #EAECEF;
+  --ink2: #BDC5D0;
+  --muted: #8E97A4;
+  --line: #282F38;
+  --line-strong: #3C4654;
+  --soft: #20262E;
+
+  --theme: #4FC1CF;
+  --theme-soft: #163338;
+  --c1: #B39CF5;
+  --c1-soft: #2A2441;
+  --c2: #F08A4B;
+  --c2-soft: #3A2417;
+  --c3: #9CCB64;
+  --c3-soft: #22301A;
+
+  --again: #B39CF5;
+  --again-soft: #2A2441;
+  --caveat: #F08A4B;
+  --caveat-soft: #3A2417;
+  --example: #9CCB64;
+  --example-soft: #22301A;
+  --qa: #F2B94B;
+  --qa-soft: #332914;
+  --qa-line: #5C471E;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 15px;
+    line-height: 1.6;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+    text-autospace: normal;
+    text-spacing-trim: trim-start;
+  }
+
+  button {
+    white-space: nowrap;
+  }
+
+  :focus-visible {
+    outline: 2px solid #3291ff;
+    outline-offset: 2px;
+  }
+}
+
+/* Whisper-quiet architectural grid backdrop so clear Liquid Glass refracts real geometry */
+.app-backdrop-grid {
+  background-image:
+    linear-gradient(to right, rgb(15 23 42 / 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(15 23 42 / 0.045) 1px, transparent 1px);
+  background-size: 40px 40px;
+  mask-image: radial-gradient(ellipse 85% 65% at 50% 18%, black 30%, transparent 100%);
+}
+
+.dark .app-backdrop-grid {
+  background-image:
+    linear-gradient(to right, rgb(255 255 255 / 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.04) 1px, transparent 1px);
+}
+
+/* ---------- Visual Note Canvas (wetype-visual-note / tidb-notes-demo.html preservation) ---------- */
+.note-scope {
+  font-family: var(--font);
+}
+
+.note-main {
+  min-width: 0;
+  padding: 24px 0 120px;
+  font-family: var(--font);
+  font-size: 15.5px;
+  line-height: 1.72;
+}
+
+.note-main .kicker {
+  font-size: 12px;
+  color: var(--theme);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+
+.note-main h1 {
+  font-size: 28px;
+  line-height: 1.25;
+  margin: 6px 0 10px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.note-main .note-lead {
+  color: var(--ink2);
+  margin: 12px 0 0;
+  font-size: 15.5px;
+  max-width: 42em;
+}
+
+.note-main .part {
+  padding-top: 44px;
+}
+
+.note-main .ph {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.note-main .ph .num {
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 7px;
+  background: var(--theme-soft);
+  color: var(--theme);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.note-main .ph h2 {
+  font-size: 20px;
+  margin: 0;
+  line-height: 1.35;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+.note-main .ph::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.note-block {
+  position: relative;
+  border-radius: var(--radius);
+  padding: 18px 20px;
+  margin: 14px 0;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.note-block.has-caveat {
+  border-style: dashed;
+  border-color: var(--caveat);
+  background: color-mix(in srgb, var(--caveat-soft) 55%, var(--paper));
+}
+
+.note-block.conflict-flash {
+  border: 2px solid var(--caveat);
+}
+
+.note-block:hover {
+  outline: 1.5px solid color-mix(in srgb, var(--theme) 50%, transparent);
+  outline-offset: 2px;
+}
+
+.note-block.playing {
+  outline: 2px solid var(--theme);
+  outline-offset: 2px;
+  background: color-mix(in srgb, var(--theme-soft) 32%, var(--paper));
+}
+
+.blk-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.blk-title {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.src-pills {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.src-pill {
+  border: 0;
+  font-size: 11.5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: filter 120ms ease;
+}
+
+.src-pill:hover {
+  filter: brightness(0.95);
+}
+
+.src-pill.k-main {
+  background: var(--theme-soft);
+  color: var(--theme);
+}
+
+.src-pill.k-again {
+  background: var(--again-soft);
+  color: var(--again);
+}
+
+.src-pill.k-caveat {
+  background: var(--caveat-soft);
+  color: var(--caveat);
+}
+
+.src-pill.k-example {
+  background: var(--example-soft);
+  color: var(--example);
+}
+
+.update-tag {
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--caveat-soft);
+  color: var(--caveat);
+  font-weight: 500;
+}
+
+/* Lock Lucide icons embedded inside note HTML */
+.blk-body .lucide,
+.note-block .lucide {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2;
+  flex: none;
+  display: inline-block;
+  vertical-align: -2px;
+}
+
+.blk-body p {
+  margin: 0 0 10px;
+  color: var(--ink2);
+}
+
+.blk-body p:last-child {
+  margin-bottom: 0;
+}
+
+.blk-body figure.fig {
+  margin: 12px 0 4px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px 16px;
+  overflow-x: auto;
+}
+
+.blk-body figure.fig > svg,
+.blk-body svg.diag-svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 4px auto;
+}
+
+.blk-body mark.hl-y {
+  background: #FEF3C7;
+  color: #1C2329;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.blk-body mark.hl-g {
+  background: #DCFCE7;
+  color: #14532D;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.blk-body mark.hl-r {
+  background: #FEE2E2;
+  color: #7F1D1D;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.dark .blk-body mark.hl-y {
+  background: rgb(250 204 21 / 0.22);
+  color: #FEF08A;
+}
+
+.dark .blk-body mark.hl-g {
+  background: rgb(74 222 128 / 0.2);
+  color: #BBF7D0;
+}
+
+.dark .blk-body mark.hl-r {
+  background: rgb(248 113 113 / 0.22);
+  color: #FECACA;
+}
+
+.blk-body table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  margin: 8px 0;
+}
+
+.blk-body table th {
+  text-align: left;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+  padding: 6px 10px 8px;
+}
+
+.blk-body table td {
+  padding: 9px 10px;
+  vertical-align: top;
+  border-top: 1px solid var(--line);
+  color: var(--ink2);
+}
+
+.blk-body details {
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: var(--bg);
+  font-size: 13.5px;
+}
+
+.blk-body details summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.blk-body .small {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.blk-body .hl {
+  color: var(--theme);
+  font-weight: 600;
+}
+
+.plain-list {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  color: var(--ink2);
+}
+
+.plain-list li {
+  margin-bottom: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
