@@ -1,14 +1,17 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, noServer } from "../api";
 import { type Mode, RecError, Recorder } from "../lib/recorder";
-import { spring } from "../lib/motion";
+import { animate } from "motion";
+import { POP, spring } from "../lib/motion";
+import { listScroll, preload, remember } from "../lib/zoom";
 import { stepShare, stepText } from "../lib/progress";
 import { saved, T } from "../lib/text";
 import type { TalkMeta } from "../types";
 import { dialog } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
 import { type MenuItem, openMenu } from "../ui/Menu";
+import { PageFade } from "../ui/Fade";
 import { Popover } from "../ui/Popover";
 import { ServerDown } from "../ui/ServerDown";
 
@@ -63,8 +66,17 @@ const dayOf = (iso: string) => {
 };
 const length = (ms: number) => (ms < 60_000 ? T.seconds(Math.round(ms / 1000)) : T.minutes(Math.round(ms / 60_000)));
 
-export function Home({ onOpen, onRecording }: { onOpen: (id: string) => void; onRecording: (r: Recorder) => void }) {
-  const [talks, setTalks] = useState<TalkMeta[] | null>(null);
+/** The list as last seen, so it is there at once when someone comes back from a note. */
+let lastList: TalkMeta[] | null = null;
+
+/**
+ * `ghost` is the talk being opened: the list then only fades out behind it.
+ * `back` is the talk being closed: the list is already there under it, fading in, while the note shrinks
+ * back into its thumbnail; the thumbnail shows once the note has arrived.
+ */
+export function Home({ onOpen, onRecording, ghost, back }: { onOpen: (id: string) => void; onRecording: (r: Recorder) => void; ghost?: string | null; back?: string | null }) {
+  const [talks, setTalksState] = useState<TalkMeta[] | null>(lastList);
+  const setTalks: typeof setTalksState = (v) => setTalksState((old) => (lastList = typeof v === "function" ? v(old) : v));
   const [mode, setModeState] = useState<Mode>(() => saved.get("mode", { mic: true, sys: false, scr: false }));
   const [busy, setBusy] = useState<"" | "rec" | "import">("");
   const [down, setDown] = useState(false);
@@ -76,6 +88,60 @@ export function Home({ onOpen, onRecording }: { onOpen: (id: string) => void; on
     saved.set("mode", m);
     setModeState(m);
   };
+
+  // Opening a talk: its thumbnail starts growing into the note at once (see lib/zoom), the talk loads on
+  // the way, and the list stays behind it for a moment, fading out. Coming back, the list is where it was.
+  const page = useRef<HTMLElement>(null);
+  function go(id: string, row?: Element | null) {
+    const thumb = row?.querySelector<HTMLElement>(".thumb") ?? null;
+    remember(id, thumb);
+    preload(id, 5_000);
+    onOpen(id);
+  }
+  const pinned = useRef(false);
+  useLayoutEffect(() => {
+    const el = page.current;
+    if (!el) return;
+    const thumbOf = (id: string) => el.querySelectorAll<HTMLElement>(`[data-talk="${id}"] .thumb`);
+    // While a note page is on screen, the list sits behind it, pinned where it was on screen.
+    const pin = () => {
+      Object.assign(el.style, { position: "fixed", inset: "0", top: `${-listScroll()}px`, zIndex: "-1", pointerEvents: "none" });
+      pinned.current = true;
+    };
+    if (ghost) {
+      pin();
+      thumbOf(ghost).forEach((x) => (x.style.visibility = "hidden"));
+      animate(el, { opacity: 0 }, spring("contentReplacement"));
+      return;
+    }
+    if (back) {
+      pin();
+      thumbOf(back).forEach((x) => (x.style.visibility = "hidden"));
+      animate(el, { opacity: [0, 1] }, spring("contentReplacement", 0.05));
+      return;
+    }
+    if (pinned.current) {
+      ["position", "inset", "top", "z-index", "pointer-events"].forEach((k) => el.style.removeProperty(k));
+      el.querySelectorAll<HTMLElement>(".thumb").forEach((x) => x.style.removeProperty("visibility"));
+      pinned.current = false;
+      scrollTo({ top: listScroll(), behavior: "instant" });
+      return;
+    }
+    const y = listScroll();
+    if (y) scrollTo({ top: y, behavior: "instant" });
+    animate(el, { opacity: [0, 1] }, spring("contentReplacement"));
+  }, [ghost, back]);
+
+  // Warm up the talks on the list while nothing else is going on, so opening one is instant.
+  useEffect(() => {
+    if (ghost || back || !talks) return;
+    const ready = talks.filter((t) => t.status === "ready").slice(0, 8);
+    let i = 0;
+    let stop = false;
+    const next = (): void => void (!stop && i < ready.length && preload(ready[i++].id, 60_000).then(next));
+    const t = setTimeout(next, 600);
+    return () => ((stop = true), clearTimeout(t));
+  }, [!talks, ghost, back]);
 
   const load = () => api.talks().then((t) => (setTalks(t), setDown(false))).catch((e) => setDown(noServer(e)));
   useEffect(() => {
@@ -141,7 +207,7 @@ export function Home({ onOpen, onRecording }: { onOpen: (id: string) => void; on
   const busyTalk = (t: TalkMeta) => ["recording", "transcribing", "generating"].includes(t.status);
   function items(t: TalkMeta): MenuItem[] {
     const list: MenuItem[] = [
-      { icon: "arrow-up-right", label: T.open, run: () => onOpen(t.id) },
+      { icon: "arrow-up-right", label: T.open, run: () => go(t.id, document.querySelector(`[data-talk="${t.id}"]`)) },
       { icon: "pencil-line", label: T.rename, run: () => setRenaming(t.id) },
     ];
     if (!busyTalk(t) && t.hasFinalNote && !t.hasFrozenNote)
@@ -180,9 +246,11 @@ export function Home({ onOpen, onRecording }: { onOpen: (id: string) => void; on
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, height: 0, paddingTop: 0, paddingBottom: 0 }}
-        transition={spring("layout")}
-        onClick={() => renaming !== t.id && onOpen(t.id)}
-        onKeyDown={(e) => e.key === "Enter" && renaming !== t.id && e.target === e.currentTarget && onOpen(t.id)}
+        transition={spring(POP)}
+        data-talk={t.id}
+        onPointerEnter={() => t.status === "ready" && preload(t.id, 15_000)}
+        onClick={(e) => renaming !== t.id && go(t.id, e.currentTarget)}
+        onKeyDown={(e) => e.key === "Enter" && renaming !== t.id && e.target === e.currentTarget && go(t.id, e.currentTarget)}
         onContextMenu={(e) => (e.preventDefault(), openMenu(e.clientX, e.clientY, items(t)))}
       >
         <span className="thumb">
@@ -248,7 +316,8 @@ export function Home({ onOpen, onRecording }: { onOpen: (id: string) => void; on
   }
 
   return (
-    <main id="home">
+    <main id="home" ref={page}>
+      <PageFade />
       <header className="top">
         <h1>{T.talks}</h1>
         <button className="pill" title={T.importWhat} disabled={!!busy} onClick={() => file.current!.click()}>

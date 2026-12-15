@@ -2,7 +2,7 @@ import { animate } from "motion";
 import type { LiveQuestion, SourceKind } from "../types";
 import { Spring, spring } from "./motion";
 import { type Spot, spotAt } from "./note";
-import { capsulePath, smoothPath } from "./shape";
+import { capsulePath, sideCapsulePath, smoothPath } from "./shape";
 import { fmt, saved, T } from "./text";
 
 /** What the overview needs to know. Read again on every draw, so it never goes stale. */
@@ -25,7 +25,7 @@ export interface RailActions {
 
 const PAD = 4;
 const BAR = 24;
-const HANDLE = 22;
+const HANDLE = 18;
 
 /** A line from a part of the note to the time it was spoken, with its own springs. */
 interface Line {
@@ -275,6 +275,11 @@ export class Rail {
     const g = this.geo();
     if (!Number.isFinite(g.s) || !Number.isFinite(g.lift)) return;
     this.mini.style.transform = `translateY(${-g.lift}px)`;
+    // The miniature fades at an edge only where more of it is hidden past that edge.
+    const box = this.mini.parentElement!;
+    box.classList.add("fade");
+    box.style.setProperty("--ft", g.lift > 1 ? "22px" : "0px");
+    box.style.setProperty("--fb", g.full - g.lift - g.H > 1 ? "22px" : "0px");
     this.aim(d, (ms) => PAD + Math.min(1, ms / Math.max(1, d.duration)) * g.H);
     // Draw now as well, so the lines never trail the miniature by a frame while scrolling.
     this.render();
@@ -329,12 +334,13 @@ export class Rail {
     if (d.live) {
       out += `<rect x="${X - 5}" y="${at(d.now) - 2}" width="${BAR + 10}" height="4" rx="2" fill="${C.rec}"/>`;
     } else {
-      // A capsule handle with three grip lines, so it reads as something to drag.
+      // A grey capsule lying across the bar, with three grip lines, so it reads as something to drag.
       const hy = Math.max(PAD + HANDLE / 2, Math.min(PAD + g.H - HANDLE / 2, this.handle.value));
-      const hx = X - 5;
-      const hw = BAR + 10;
-      out += `<g class="hit grab" data-bar data-handle><path d="${capsulePath(hx, hy - HANDLE / 2, hw, HANDLE)}" fill="${C.ink}" stroke="#fff" stroke-width="2"/>`;
-      for (const k of [-4, 0, 4]) out += `<rect x="${hx + hw / 2 - 6}" y="${hy + k - 0.75}" width="12" height="1.5" rx=".75" fill="#fff"/>`;
+      const hw = BAR + 12;
+      const hx = X - 6;
+      const grey = this.dragging === null ? "#8B979E" : "#69767E";
+      out += `<g class="hit grab" data-bar data-handle><path d="${sideCapsulePath(hx, hy - HANDLE / 2, hw, HANDLE)}" fill="${grey}" stroke="#fff" stroke-width="2"/>`;
+      for (const k of [-3.5, 0, 3.5]) out += `<rect x="${hx + hw / 2 - 6}" y="${hy + k - 0.6}" width="12" height="1.2" rx=".6" fill="#fff"/>`;
       out += `</g>`;
     }
     this.map.innerHTML = out;
@@ -358,11 +364,25 @@ export class Rail {
     on(this.map as unknown as HTMLElement, "mousemove", (e) => {
       if (this.dragging !== null) return;
       const { spot, q, bar } = pick(e);
-      if (spot) this.act.tip(e, `${T.kinds[spot.kind as SourceKind]} ${fmt(spot.start)}`, this.colors[spot.kind]);
+      if (spot) this.act.tip(e, T.about[spot.kind as SourceKind](spot.topic), this.colors[spot.kind]);
       else if (q) this.act.tip(e, q.question);
       else this.act.tip(bar ? e : null, fmt(timeAt(e)));
     });
-    on(this.map as unknown as HTMLElement, "mouseleave", () => this.dragging === null && this.act.tip(null));
+    // The svg is redrawn every frame, so it cannot tell when the pointer leaves. Watch the whole page
+    // instead: once the pointer is off the bar, the label waits a moment, then goes.
+    let away = 0;
+    const off = () => {
+      clearTimeout(away);
+      away = window.setTimeout(() => this.dragging === null && this.act.tip(null), 350);
+    };
+    const watch = (e: PointerEvent) => {
+      const over = (e.target as Element).closest?.("#stage .hit");
+      if (over) clearTimeout(away);
+      else off();
+    };
+    addEventListener("pointermove", watch, { passive: true });
+    addEventListener("scroll", off, { passive: true });
+    this.off.push(() => (removeEventListener("pointermove", watch), removeEventListener("scroll", off), clearTimeout(away)));
 
     // The talk bar: click to play a part, or hold and drag the handle (or anywhere on the bar) to scrub.
     // The svg is redrawn every frame, so the drag is held by the column, which stays.

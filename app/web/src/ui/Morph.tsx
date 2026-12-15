@@ -1,0 +1,127 @@
+import { animate } from "motion";
+import { usePresence } from "motion/react";
+import { type CSSProperties, type ReactNode, type Ref, useImperativeHandle, useLayoutEffect, useRef } from "react";
+import { POP, POP_BACK, reduced, spring, STAGGER } from "../lib/motion";
+
+/** "under": full width from the start, rising out from behind the bar below it and growing taller. */
+export type From = "top" | "bottom" | "center" | "under";
+
+/**
+ * How panels arrive: a small capsule fades in and rises from where the panel belongs, then grows into the
+ * panel, overshooting a little as a spring does, and the lines inside come in one after another. Leaving runs
+ * back into the capsule. Springs are the team player's pop-out springs (see POP in lib/motion).
+ *
+ * `box` is the panel, `inner` holds its content at the final width so nothing reflows while the box grows.
+ */
+export function morphIn(box: HTMLElement, inner: HTMLElement, from: From = "top", center = false) {
+  if (reduced()) return void animate(box, { opacity: [0, 1] }, spring("microInteraction"));
+  const W = box.offsetWidth;
+  const H = box.offsetHeight;
+  const cs = getComputedStyle(box);
+  const R = parseFloat(cs.borderTopLeftRadius) || 0;
+  const h0 = Math.min(H, 44);
+  const w0 = from === "under" ? W : Math.min(W, Math.max(h0 * 2.6, W * 0.42));
+  const items = lines(inner);
+
+  inner.style.width = `${inner.offsetWidth}px`;
+  Object.assign(box.style, { overflow: "hidden", opacity: "0" });
+  if (center) Object.assign(box.style, { marginLeft: "auto", marginRight: "auto" });
+  items.forEach((x) => Object.assign(x.style, { opacity: "0", transform: "translateY(8px)" }));
+
+  const shape = (p: number) => {
+    const q = Math.max(0, Math.min(1, p));
+    box.style.width = `${w0 + (W - w0) * p}px`;
+    box.style.height = `${h0 + (H - h0) * p}px`;
+    box.style.borderRadius = `${h0 / 2 + (R - h0 / 2) * q}px`;
+    // From a true capsule (round ends) to the page's continuous corners.
+    box.style.setProperty("corner-shape", `superellipse(${1 + q})`);
+  };
+  shape(0);
+  const rise = from === "under" ? h0 + 8 : from === "bottom" ? 10 : from === "top" ? -8 : 10;
+  animate(box, { opacity: [0, 1], y: [rise, 0] }, from === "under" ? spring(POP) : spring("control"));
+  animate(0, 1, { ...spring(POP, 0.05), onUpdate: shape }).finished.then(() => {
+    if (!box.isConnected) return;
+    for (const k of ["width", "height", "overflow", "borderRadius", "corner-shape", "marginLeft", "marginRight"]) box.style.removeProperty(k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`));
+    inner.style.removeProperty("width");
+  });
+  items.forEach((x, i) =>
+    animate(x, { opacity: 1, y: [8, 0] }, spring(POP, 0.12 + Math.min(i, 10) * STAGGER)).finished.then(() => x.style.removeProperty("transform")),
+  );
+}
+
+/** The reverse of morphIn. Resolves once the panel is gone from view. */
+export async function morphOut(box: HTMLElement, inner: HTMLElement, center = false, from: From = "top") {
+  if (reduced()) return void (await animate(box, { opacity: 0 }, spring("microInteraction")).finished);
+  const W = box.offsetWidth;
+  const H = box.offsetHeight;
+  const R = parseFloat(getComputedStyle(box).borderTopLeftRadius) || 0;
+  const h0 = Math.min(H, 44);
+  const w0 = from === "under" ? W : Math.min(W, Math.max(h0 * 2.6, W * 0.42));
+  inner.style.width = `${inner.offsetWidth}px`;
+  if (from === "under") animate(box, { y: h0 + 8 }, spring(POP_BACK, 0.06));
+  box.style.overflow = "hidden";
+  if (center) Object.assign(box.style, { marginLeft: "auto", marginRight: "auto" });
+  animate(inner, { opacity: 0 }, spring("microInteraction"));
+  animate(box, { opacity: 0 }, spring("microInteraction", 0.1));
+  await new Promise<void>((done) => {
+   animate(1, 0, {
+    ...spring(POP_BACK),
+    onUpdate: (p) => {
+      if (p < 0.04) done();
+      const q = Math.max(0, Math.min(1, p));
+      box.style.width = `${w0 + (W - w0) * p}px`;
+      box.style.height = `${h0 + (H - h0) * p}px`;
+      box.style.borderRadius = `${h0 / 2 + (R - h0 / 2) * q}px`;
+      box.style.setProperty("corner-shape", `superellipse(${1 + q})`);
+    },
+   }).finished.then(() => done());
+  });
+}
+
+/** The lines that come in one by one. A long list comes in as one piece. */
+function lines(inner: HTMLElement): HTMLElement[] {
+  const kids = [...inner.children] as HTMLElement[];
+  return kids.length > 14 ? [inner] : kids;
+}
+
+/** A panel that arrives and leaves with morphIn / morphOut. Put it straight inside an AnimatePresence. */
+export function Morph({
+  className,
+  id,
+  style,
+  from = "top",
+  center = false,
+  boxRef,
+  innerRef,
+  role,
+  onContextMenu,
+  children,
+}: {
+  className?: string;
+  id?: string;
+  style?: CSSProperties;
+  from?: From;
+  center?: boolean;
+  boxRef?: Ref<HTMLDivElement | null>;
+  innerRef?: Ref<HTMLDivElement | null>;
+  role?: string;
+  onContextMenu?: (e: React.MouseEvent) => void;
+  children: ReactNode;
+}) {
+  const [present, done] = usePresence();
+  const box = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  useImperativeHandle(boxRef, () => box.current!);
+  useImperativeHandle(innerRef, () => inner.current!);
+  useLayoutEffect(() => {
+    if (present) morphIn(box.current!, inner.current!, from, center);
+    else morphOut(box.current!, inner.current!, center, from).then(() => done?.());
+  }, [present]);
+  return (
+    <div ref={box} id={id} className={className} style={style} role={role} onContextMenu={onContextMenu}>
+      <div ref={inner} className="morph-in">
+        {children}
+      </div>
+    </div>
+  );
+}

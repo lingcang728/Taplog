@@ -1,4 +1,5 @@
 import { Agent } from "@mariozechner/pi-agent-core";
+import type { ImageContent } from "@mariozechner/pi-ai";
 import { CONFIG, createPiModel, loadPrompt } from "../config.js";
 import { appendLog, fmtMs } from "../store.js";
 import type { NoteDocument, ResolvedCitation, TranscriptSentence } from "../types.js";
@@ -11,10 +12,26 @@ export interface QaCallbacks {
 
 export interface QaResult {
   answer: string;
+  /** Note blocks the answer points to with [@block-id]. */
+  blocks: string[];
   thinkingSummary: string;
   citations: ResolvedCitation[];
   model: string;
   durationMs: number;
+}
+
+/** The model sometimes writes b-03 for b3. */
+export const blockId = (raw: string) => raw.replace(/^b-?0*(\d+)$/, "b$1");
+
+export interface QaContext {
+  /** Earlier questions and answers in this conversation, oldest first, so follow-ups make sense. */
+  history?: { question: string; answer: string; blocks?: string[] }[];
+  /** Ids of note blocks the listener pointed at. */
+  blocks?: string[];
+  /** Pictures that came with the question, such as a photo of a slide. */
+  images?: ImageContent[];
+  /** Asked while the talk is still going: the answer has to be very short. */
+  live?: boolean;
 }
 
 export async function runQaAgent(
@@ -22,6 +39,7 @@ export async function runQaAgent(
   question: string,
   sentences: TranscriptSentence[],
   note: NoteDocument | null,
+  context: QaContext = {},
   callbacks: QaCallbacks = {}
 ): Promise<QaResult> {
   const t0 = Date.now();
@@ -68,8 +86,30 @@ export async function runQaAgent(
     }
   });
 
+  const pointed = (context.blocks ?? [])
+    .map((id) => note?.blocks.find((b) => b.id === id))
+    .filter((b): b is NonNullable<typeof b> => !!b);
+  const pointedBlock = pointed.length
+    ? `\n\nTHE LISTENER POINTS AT THESE PARTS OF THE NOTE (the question is about them):\n${pointed
+        .map((b) => {
+          const ids = b.sources.map((s) => (s.sentences[0] === s.sentences[1] ? `#${s.sentences[0]}` : `#${s.sentences[0]}-#${s.sentences[1]}`));
+          return `- ${b.id} "${b.title}" (transcript ${ids.join(", ") || "unknown"}): ${b.plain.map(plainText).join(" / ")}`;
+        })
+        .join("\n")}`
+    : "";
+  const earlier = (context.history ?? []).slice(-4);
+  const earlierBlock = earlier.length
+    ? `\n\nEARLIER IN THIS CONVERSATION (for follow-up questions):\n${earlier
+        .map((t) => `Q: ${t.question}${t.blocks?.length ? ` [pointing at note blocks ${t.blocks.join(", ")}]` : ""}\nA: ${t.answer.replace(/\s+/g, " ").slice(0, 600)}`)
+        .join("\n")}`
+    : "";
+  const pictures = context.images?.length ? `\n\n(${context.images.length} picture(s) attached to the question.)` : "";
+  const length = context.live
+    ? "\n\nThe talk is still going: answer in 1-3 short sentences."
+    : "\n\nThe talk is over: answer in up to about 6 sentences; use a short list only when the question asks for several things.";
   await agent.prompt(
-    `Transcript so far (${sentences.length} sentences):\n${transcriptBlock}${noteSummary}\n\nQuestion: ${question}`
+    `Transcript so far (${sentences.length} sentences):\n${transcriptBlock}${noteSummary}${pointedBlock}${earlierBlock}${length}${pictures}\n\nQuestion: ${question}`,
+    context.images?.length ? context.images : undefined
   );
   await agent.waitForIdle();
 
@@ -92,16 +132,20 @@ export async function runQaAgent(
     };
   });
 
+  const known = new Set(note?.blocks.map((b) => b.id) ?? []);
+  const blocks = [...new Set([...answer.matchAll(/@([\w-]+)/g)].map((m) => blockId(m[1])).filter((id) => known.has(id)))];
+
   const durationMs = Date.now() - t0;
   appendLog(talkId, {
     kind: "qa",
     model: modelId,
     durationMs,
-    detail: { question, citations: citedIds, thinkingChars: thinking.length },
+    detail: { question, citations: citedIds, blocks: context.blocks ?? [], images: context.images?.length ?? 0, followUp: earlier.length, thinkingChars: thinking.length },
   });
 
   return {
     answer: answer.trim(),
+    blocks,
     thinkingSummary: thinking.trim(),
     citations,
     model: modelId,

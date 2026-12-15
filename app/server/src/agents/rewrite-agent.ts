@@ -94,6 +94,12 @@ const SaveSectionParams = Type.Object({
     Type.Object({
       id: Type.String(),
       title: Type.String(),
+      topic: Type.Optional(
+        Type.String({
+          description:
+            "The idea in 1-4 words (Chinese: at most 8 characters), in the talk's language, e.g. 'all-reduce' or 'data parallelism'. A label, not a sentence.",
+        })
+      ),
       html: Type.String({
         description:
           "Diagram-first HTML/CSS/SVG following visual-note-rules.md. Wrap visuals in <figure class='fig' data-visual-type='...' data-visual-relation='...' data-visual-source='...'>.",
@@ -368,6 +374,7 @@ export async function runFullRewriteAgent(
               id: b.id,
               section: sec.id,
               title: b.title,
+              topic: b.topic?.trim() || undefined,
               html: b.html,
               plain: b.plain as PlainItem[],
               sources: b.sources as NoteSource[],

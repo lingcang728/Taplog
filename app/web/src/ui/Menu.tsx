@@ -1,7 +1,7 @@
-import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { spring } from "../lib/motion";
+import { AnimatePresence } from "motion/react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
+import { Morph } from "./Morph";
 
 export interface MenuItem {
   icon: string;
@@ -18,7 +18,6 @@ export const openMenu = (x: number, y: number, items: MenuItem[]) => show({ x, y
 /** One floating menu for the whole app, above every layer. Closes on a choice, a click outside, Escape or scrolling. */
 export function MenuHost() {
   const [m, setM] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
-  const [at, setAt] = useState<{ left: number; top: number; origin: string } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   show = setM;
 
@@ -39,28 +38,27 @@ export function MenuHost() {
     };
   }, [m]);
 
-  // Keep the menu inside the window, and let it grow out of the corner nearest the pointer.
-  useLayoutEffect(() => {
-    if (!m || !box.current) return setAt(null);
-    const { width, height } = box.current.getBoundingClientRect();
-    const right = m.x + width > innerWidth - 8;
-    const below = m.y + height > innerHeight - 8;
-    setAt({ left: right ? m.x - width : m.x, top: below ? m.y - height : m.y, origin: `${below ? "bottom" : "top"} ${right ? "right" : "left"}` });
-  }, [m]);
+  // Keep the menu inside the window. It grows from the corner at the pointer, so a menu that would run
+  // off the bottom or the right is held by that edge instead.
+  const W = 184;
+  const H = (m?.items.length ?? 0) * 36 + 14;
+  const right = !!m && m.x + W > innerWidth - 8;
+  const below = !!m && m.y + H > innerHeight - 8;
+  const place = m && {
+    ...(right ? { right: innerWidth - m.x } : { left: m.x }),
+    ...(below ? { bottom: innerHeight - m.y } : { top: m.y }),
+  };
 
   return (
     <AnimatePresence>
       {m && (
-        <motion.div
-          ref={box}
+        <Morph
           key={`${m.x},${m.y}`}
+          boxRef={box}
           className="menu floating"
           role="menu"
-          style={{ left: at?.left ?? m.x, top: at?.top ?? m.y, transformOrigin: at?.origin, visibility: at ? "visible" : "hidden" }}
-          initial={{ opacity: 0, scale: 0.92 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.92 }}
-          transition={spring("control")}
+          from={below ? "bottom" : "top"}
+          style={place!}
           onContextMenu={(e) => e.preventDefault()}
         >
           {m.items.map((it) => (
@@ -69,7 +67,7 @@ export function MenuHost() {
               {it.label}
             </button>
           ))}
-        </motion.div>
+        </Morph>
       )}
     </AnimatePresence>
   );

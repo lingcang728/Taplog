@@ -39,6 +39,7 @@ Provide these exact arguments to `save_section_blocks`:
 - `blocks`: non-empty array of blocks for this section, each with:
   - `id`: matching block ID from the section outline (e.g. `"b1"`)
   - `title`: `"Clear concept title"`
+  - `topic`: the idea in 1–4 words (Chinese: at most 8 characters), e.g. `"all-reduce"`. The talk bar shows it on hover, so blocks about the same idea share one topic.
   - `html`: `"<p data-s=\"18-24\">...</p><figure class=\"fig\" data-visual-type=\"...\" data-visual-relation=\"...\" data-visual-source=\"...\">...</figure>"` (non-empty)
     Every paragraph, card, step and table row inside carries its own narrow `data-s="start-end"`, plus `data-k="again|caveat|example"` when it is not the first explanation. Do not repeat the block title inside `html`.
   - `plain`: `[{ "text": "Same fact as in the visual", "s": [18, 24] }]` (2–4 items, together exactly as much information as the visual)

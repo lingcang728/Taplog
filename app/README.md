@@ -21,7 +21,8 @@ The interface is in Chinese for now. Open http://127.0.0.1:5173/?lang=en for Eng
 | `web/src/lib/rail.ts` | Thumbnail, time bar and the lines between them |
 | `web/src/lib/shape.ts` | Corners and capsules with continuous curvature |
 | `server/src/live.ts` | One recording: saves sound, transcribes, adds notes, survives a restart |
-| `server/src/agents/` | Live notes, the final rewrite, and questions |
+| `web/src/ui/Ask.tsx` | The question panel, built on [assistant-ui](https://www.assistant-ui.com) (MIT) with our own styles |
+| `server/src/agents/` | Live notes, the final rewrite, questions, suggested questions and block labels |
 | `server/src/validate.ts` | Rules every generated block must pass |
 | `prompts/` | Instructions for the models |
 
@@ -31,7 +32,6 @@ The interface is in Chinese for now. Open http://127.0.0.1:5173/?lang=en for Eng
 |---|---|
 | Live transcription | Qianwen `qwen-audio-3.1-asr-flash-streaming` |
 | Transcription of files | Qianwen `qwen-audio-3.1-asr-flash-filetrans` |
-| Live notes and questions | DeepSeek `deepseek-flash` |
-| Final notes | `MiniMax/MiniMax-M4` through Qianwen |
+| Live notes, final notes and questions | DeepSeek `deepseek-v4.1-flash` through OpenCode Go (`DEEPSEEK_*` in `.env`) |
 
-Sound is sent to Qianwen, and text is sent to Qianwen and DeepSeek.
+Sound is sent to Qianwen. Text, and pictures attached to a question, are sent to DeepSeek through OpenCode Go.

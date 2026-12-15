@@ -19,17 +19,38 @@ export type Token = keyof typeof TOKENS;
 
 export const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-function constants(token: Token) {
-  const [d, bounce] = TOKENS[token];
+/** A token tuned for one place, as MotionKit's phaseSpec(for:duration:bounce:) does. */
+export interface Tune {
+  duration?: number;
+  bounce?: number;
+}
+
+/**
+ * Tunings for this app, after the team player's (pop-outs on the control spring, items 45 ms apart,
+ * folding back without bounce at 0.7 of the time; panes on emphasis / navigation).
+ * The bounce is kept just under what the eye reads as a bounce: enough that the motion carries its speed
+ * and settles like a real object, not enough to see it swing back.
+ */
+export const POP: [Token, Tune] = ["control", { bounce: 0.1 }];
+export const POP_BACK: [Token, Tune] = ["control", { duration: 0.21, bounce: 0 }];
+export const STAGGER = 0.045;
+export const PANE_OPEN: [Token, Tune] = ["emphasis", { duration: 0.46, bounce: 0.08 }];
+export const PANE_CLOSE: [Token, Tune] = ["navigation", { duration: 0.34, bounce: 0 }];
+export const ARRIVE: [Token, Tune] = ["navigation", { duration: 0.5, bounce: 0.06 }];
+
+function constants(token: Token, tune: Tune = {}) {
+  const d = tune.duration ?? TOKENS[token][0];
+  const bounce = tune.bounce ?? TOKENS[token][1];
   const stiffness = (2 * Math.PI / d) ** 2;
   const damping = bounce >= 0 ? (4 * Math.PI * (1 - bounce)) / d : (4 * Math.PI) / (d * (1 + bounce));
   return { stiffness, damping, mass: 1 };
 }
 
 /** A Motion transition for one token. With reduced motion, a short fade-like tween, as MotionKit does. */
-export function spring(token: Token, delay = 0) {
+export function spring(token: Token | [Token, Tune], delay = 0) {
   if (reduced()) return { duration: 0.15, ease: "linear" as const, delay };
-  return { type: "spring" as const, ...constants(token), delay };
+  const [t, tune] = Array.isArray(token) ? token : [token, {}];
+  return { type: "spring" as const, ...constants(t, tune), delay };
 }
 
 /**
@@ -40,8 +61,9 @@ export class Spring {
   velocity = 0;
   private k: number;
   private c: number;
-  constructor(public value: number, public target = value, token: Token = "layout") {
-    ({ stiffness: this.k, damping: this.c } = constants(token));
+  constructor(public value: number, public target = value, token: Token | [Token, Tune] = "layout") {
+    const [t, tune] = Array.isArray(token) ? token : [token, {}];
+    ({ stiffness: this.k, damping: this.c } = constants(t, tune));
   }
   set(target: number, jump = false) {
     this.target = target;
@@ -60,4 +82,30 @@ export class Spring {
     if (!moving) (this.value = this.target), (this.velocity = 0);
     return moving;
   }
+}
+
+/**
+ * A spring as a CSS easing (linear() through the spring's own curve) and its duration, for animations
+ * the browser runs by itself with element.animate. Such animations keep going while the page is busy.
+ */
+export function springCss(token: Token | [Token, Tune]): { easing: string; duration: number } {
+  if (reduced()) return { easing: "linear", duration: 150 };
+  const [t, tune] = Array.isArray(token) ? token : [token, {}];
+  const { stiffness: k, damping: c } = constants(t, tune);
+  let x = 0;
+  let v = 0;
+  const points = [0];
+  let time = 0;
+  while (time < 3) {
+    for (let i = 0; i < 4; i++) {
+      const a = -k * (x - 1) - c * v;
+      v += a / 240;
+      x += v / 240;
+    }
+    time += 1 / 60;
+    points.push(x);
+    if (Math.abs(1 - x) < 0.001 && Math.abs(v) < 0.02) break;
+  }
+  points[points.length - 1] = 1;
+  return { easing: `linear(${points.map((n) => +n.toFixed(4)).join(", ")})`, duration: Math.round(time * 1000) };
 }

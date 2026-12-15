@@ -45,12 +45,25 @@ export function watch(id: string, onMessage: (m: any) => void): { close: () => v
   return { close: () => ((closed = true), ws.close()) };
 }
 
+export interface AskBody {
+  question: string;
+  saveLive: boolean;
+  askedAtMs: number;
+  /** Earlier questions and answers, so a follow-up makes sense. */
+  history?: { question: string; answer: string; blocks?: string[] }[];
+  /** Note blocks the question is about. */
+  blocks?: string[];
+  /** Pictures as data: URLs. */
+  images?: string[];
+}
+
 export async function ask(
   id: string,
-  body: { question: string; saveLive: boolean; askedAtMs: number },
-  onText: (delta: string) => void
-): Promise<{ answer: string; citations: ResolvedCitation[]; savedQuestion: LiveQuestion | null }> {
-  const r = await fetch(`/api/talks/${id}/qa`, json("POST", body));
+  body: AskBody,
+  onText: (delta: string) => void,
+  signal?: AbortSignal
+): Promise<{ answer: string; blocks?: string[]; citations: ResolvedCitation[]; savedQuestion: LiveQuestion | null }> {
+  const r = await fetch(`/api/talks/${id}/qa`, { ...json("POST", body), signal });
   if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
   const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
   let buf = "";
@@ -69,3 +82,10 @@ export async function ask(
     }
   }
 }
+
+/** Three example questions for the empty question panel. */
+export const suggest = (id: string): Promise<string[]> =>
+  fetch(`/api/talks/${id}/suggest`)
+    .then((r) => (r.ok ? r.json() : { questions: [] }))
+    .then((d) => d.questions ?? [])
+    .catch(() => []);

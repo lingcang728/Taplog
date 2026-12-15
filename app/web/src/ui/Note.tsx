@@ -1,12 +1,16 @@
 import { motion } from "motion/react";
 import { memo, useLayoutEffect, useMemo, useRef } from "react";
-import { spring } from "../lib/motion";
+import { ARRIVE, spring } from "../lib/motion";
 import { isLate, plain, prepare, roundCorners, scopeCss, takeStyles } from "../lib/note";
 import { fmt, T } from "../lib/text";
 import type { NoteBlock, NoteDocument, TranscriptSentence } from "../types";
 import { Icon } from "./Icon";
 
-const enter = { opacity: 0, y: 16 };
+/** A new piece of the note unrolls downward from a short strip as it rises into place. */
+// The clip reaches a little past the block, so highlights that hang over its edges are never cut,
+// and is dropped once the block is in place.
+const enter = { opacity: 0, y: 24, clipPath: "inset(-20px -20px 88% -20px round 30px)" };
+const shown = { opacity: 1, y: 0, clipPath: "inset(-20px -20px -6% -20px round 0px)", transitionEnd: { clipPath: "none" } };
 
 const Block = memo(function Block({ b, text, fresh }: { b: NoteBlock; text: boolean; fresh: boolean }) {
   const { html, css } = useMemo(() => {
@@ -22,8 +26,8 @@ const Block = memo(function Block({ b, text, fresh }: { b: NoteBlock; text: bool
       className={`blk ${isLate(b) ? "late" : ""}`}
       data-b={b.id}
       initial={fresh ? enter : false}
-      animate={{ opacity: 1, y: 0 }}
-      transition={spring("emphasis")}
+      animate={shown}
+      transition={spring(ARRIVE)}
     >
       {!text && css && <style>{css}</style>}
       <h3>{b.title}</h3>
@@ -70,8 +74,8 @@ export function Script({ sentences }: { sentences: TranscriptSentence[] }) {
           key={p[0].startMs}
           data-ms={p[0].startMs}
           initial={first.current!.has(p[0].startMs) ? false : enter}
-          animate={{ opacity: 1, y: 0 }}
-          transition={spring("emphasis")}
+          animate={shown}
+          transition={spring(ARRIVE)}
         >
           <time>{fmt(p[0].startMs)}</time>
           {p.map((s) => s.text).join(" ")}

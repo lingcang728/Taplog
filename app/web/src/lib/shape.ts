@@ -2,7 +2,7 @@
  * Corners whose curvature grows smoothly from the straight edge (superellipse), instead of a quarter
  * circle. CSS uses `corner-shape` for this; here is the same curve for SVG and canvas.
  */
-const N = 2 ** 1.3; // the same curve as superellipse(1.3) in styles.css
+const N = 2 ** 2; // the same curve as corner-shape: squircle in styles.css
 const STEPS = 7;
 const CURVE = Array.from({ length: STEPS + 1 }, (_, i) => {
   const a = ((i / STEPS) * Math.PI) / 2;
@@ -32,4 +32,12 @@ export function capsulePath(x: number, y: number, w: number, h: number): string 
     `C${p(c, 0, false, true)} ${p(b, 0, false, true)} ${p(a, 0, false, true)}L${p(a, 0, true, true)}C${p(b, 0, true, true)} ${p(c, 0, true, true)} ${p(d, e, true, true)}` +
     `A${r} ${r} 0 0 1 ${p(d, e, true, false)}C${p(c, 0, true, false)} ${p(b, 0, true, false)} ${p(a, 0, true, false)}Z`
   );
+}
+
+/** A lying capsule, ends on the left and right: the upright one turned over its diagonal. */
+export function sideCapsulePath(x: number, y: number, w: number, h: number): string {
+  // Swapping x and y mirrors the shape, so each arc now turns the other way.
+  return capsulePath(y, x, h, w)
+    .replace(/(-?[\d.]+),(-?[\d.]+)/g, "$2,$1")
+    .replace(/ 0 0 1 /g, " 0 0 0 ");
 }

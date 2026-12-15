@@ -6,7 +6,18 @@ import { smoothPath } from "./shape";
 const SVG = "http://www.w3.org/2000/svg";
 
 /** Cleans the model's HTML, puts real icons in, and gives SVG boxes the same corners as the page. */
+const prepared = new Map<string, string>();
+/** prepare, remembered: a note opened before, or warmed up from the list, is ready at once. */
 export function prepare(html: string): string {
+  const hit = prepared.get(html);
+  if (hit !== undefined) return hit;
+  const out = prepareNow(html);
+  prepared.set(html, out);
+  if (prepared.size > 600) prepared.delete(prepared.keys().next().value!);
+  return out;
+}
+
+function prepareNow(html: string): string {
   const frag = DOMPurify.sanitize(html, {
     USE_PROFILES: { html: true, svg: true, svgFilters: true },
     FORBID_TAGS: ["style", "img", "a", "form", "input", "button"],
@@ -69,6 +80,8 @@ export interface Spot {
   start: number;
   end: number;
   kind: SourceKind;
+  /** The idea this part is about, in a few words. */
+  topic: string;
   /** True for the block's own sources, which the talk bar shows. */
   whole: boolean;
 }
@@ -79,7 +92,7 @@ export function collectSpots(root: HTMLElement, note: NoteDocument, sentences: T
   for (const b of note.blocks) {
     const el = root.querySelector<HTMLElement>(`[data-b="${b.id}"]`);
     if (!el) continue;
-    const base = { block: b.id, section: b.section };
+    const base = { block: b.id, section: b.section, topic: b.topic || b.title };
     for (const s of b.sources) spots.push({ ...base, el, start: s.startMs ?? 0, end: s.endMs ?? 0, kind: s.kind, whole: true });
     el.querySelectorAll<HTMLElement>("[data-s]").forEach((part) => {
       const [a, z] = part.dataset.s!.split("-").map(Number);

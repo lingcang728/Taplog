@@ -51,6 +51,8 @@ export interface NoteBlock {
   id: string;
   section: string;
   title: string;
+  /** The idea in a few words, for labels on the talk bar. Older notes may not have it. */
+  topic?: string;
   html: string;
   plain: PlainItem[];
   sources: NoteSource[];
@@ -98,6 +100,8 @@ export interface LiveQuestion {
   thinkingSummary?: string;
   citations: ResolvedCitation[];
   model: string;
+  blocks?: string[];
+  images?: number;
 }
 
 export interface TalkDetailResponse {

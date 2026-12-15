@@ -3,7 +3,9 @@ import http from "node:http";
 import path from "node:path";
 import { WebSocketServer } from "ws";
 import { runQaAgent } from "./agents/qa-agent.js";
+import { suggestQuestions } from "./agents/suggest-agent.js";
 import { draftNote } from "./agents/rewrite-agent.js";
+import { labelTopics, needsTopics } from "./agents/topic-agent.js";
 import { parseSrtOrVtt, probeMedia } from "./asr.js";
 import { CONFIG } from "./config.js";
 import { broadcast, join } from "./hub.js";
@@ -225,6 +227,9 @@ const server = http.createServer(async (req, res) => {
         const frozenNote = readNote(talkId, "frozen");
         const draft = !finalNote && !frozenNote ? draftNote(talkId, sentences) : null;
         const questions = readQuestions(talkId);
+        // Notes from before topics existed get them in the background; the page reloads when they arrive.
+        if (meta.status === "ready" && needsTopics(talkId))
+          void labelTopics(talkId).then((saved) => saved && broadcast(talkId, { type: "sync" }));
         return sendJson(res, 200, {
           talk: meta,
           sentences,
@@ -360,12 +365,21 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, frozenNote: frozen });
       }
 
+      // Three example questions for the empty question panel.
+      if (req.method === "GET" && sub === "suggest") {
+        return sendJson(res, 200, { questions: await suggestQuestions(talkId) });
+      }
+
       // Streaming SSE Q&A (Review mode — ephemeral, not attached to timeline; Live mode saves if saveLive=true)
       if (req.method === "POST" && sub === "qa") {
         const body = await readJsonBody<{
           question: string;
           saveLive?: boolean;
           askedAtMs?: number;
+          history?: { question: string; answer: string; blocks?: string[] }[];
+          blocks?: string[];
+          /** data: URLs of pictures, at most 4. */
+          images?: string[];
         }>(req);
         if (!body.question?.trim()) return sendJson(res, 400, { error: "Empty question" });
 
@@ -390,7 +404,18 @@ const server = http.createServer(async (req, res) => {
         };
 
         try {
+          const images = (body.images ?? [])
+            .slice(0, 4)
+            .map((u) => /^data:(image\/(?:png|jpeg|webp|gif));base64,(.+)$/.exec(u))
+            .filter((m): m is RegExpExecArray => !!m)
+            .map((m) => ({ type: "image" as const, mimeType: m[1], data: m[2] }));
+          const blocks = (body.blocks ?? []).slice(0, 12);
           const qaRes = await runQaAgent(talkId, body.question.trim(), sentences, activeNote, {
+            history: (body.history ?? []).slice(-4),
+            blocks,
+            images,
+            live: !!LiveSession.find(talkId),
+          }, {
             onThinkingDelta: (delta) => sendEv("thinking", { delta }),
             onTextDelta: (delta) => sendEv("delta", { delta }),
           });
@@ -407,6 +432,8 @@ const server = http.createServer(async (req, res) => {
               thinkingSummary: qaRes.thinkingSummary,
               citations: qaRes.citations,
               model: qaRes.model,
+              ...(blocks.length ? { blocks } : {}),
+              ...(images.length ? { images: images.length } : {}),
             };
             appendQuestion(talkId, savedQuestion);
             broadcast(talkId, { type: "question_saved", question: savedQuestion });

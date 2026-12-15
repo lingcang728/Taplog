@@ -32,16 +32,16 @@ export function loadEnv() {
     nativeBaseUrl: (env.QIANWEN_NATIVE_BASE_URL || "https://maas.qianwenaiapi.com/api/v1").replace(/\/$/, ""),
     asrWsUrl: env.QIANWEN_ASR_WS_URL || "wss://maas.qianwenaiapi.com/api-ws/v1/inference",
     deepseekApiKey: env.DEEPSEEK_API_KEY || "",
-    deepseekBaseUrl: (env.DEEPSEEK_BASE_URL || "https://api.deepseek.com/v1").replace(/\/$/, ""),
+    deepseekBaseUrl: (env.DEEPSEEK_BASE_URL || "https://opencode.ai/zen/go/v1").replace(/\/$/, ""),
     models: {
       asrStreaming: env.MODEL_ASR_STREAMING || "qwen-audio-3.1-asr-flash-streaming",
       asrFiletrans: env.MODEL_ASR_FILETRANS || "qwen-audio-3.1-asr-flash-filetrans",
-      qa: env.MODEL_QA || "qwen3.8-flash",
-      liveBlock: env.MODEL_LIVE_BLOCK || "qwen3.7-plus",
-      rewriteA: env.MODEL_REWRITE_A || "qwen4-max",
-      rewriteB: env.MODEL_REWRITE_B || "qwen3.7-plus",
-      rewriteC: env.MODEL_REWRITE_C || "deepseek-v4.1-flash-1017",
-      deepseekFlash: env.DEEPSEEK_MODEL_FLASH || "deepseek-flash",
+      qa: env.MODEL_QA || "deepseek-v4.1-flash",
+      liveBlock: env.MODEL_LIVE_BLOCK || "deepseek-v4.1-flash",
+      rewriteA: env.MODEL_REWRITE_A || "deepseek-v4.1-flash",
+      rewriteB: env.MODEL_REWRITE_B || "deepseek-v4.1-flash",
+      rewriteC: env.MODEL_REWRITE_C || "deepseek-v4.1-flash",
+      deepseekFlash: env.DEEPSEEK_MODEL_FLASH || "deepseek-v4.1-flash",
       deepseekPro: env.DEEPSEEK_MODEL_PRO || "deepseek-v4-pro",
     },
   };
@@ -61,9 +61,7 @@ export async function chatComplete(cfg, {
   const t0 = Date.now();
   const useDirectDeepSeek =
     Boolean(cfg.deepseekApiKey) &&
-    (model === "deepseek-flash" ||
-      model === "deepseek-v4-pro" ||
-      model.startsWith("deepseek:"));
+    (model.startsWith("deepseek") || model.startsWith("deepseek:"));
   const actualModel = model.startsWith("deepseek:") ? model.slice("deepseek:".length) : model;
   const endpointBase = useDirectDeepSeek ? cfg.deepseekBaseUrl : cfg.baseUrl;
   const authKey = useDirectDeepSeek ? cfg.deepseekApiKey : cfg.apiKey;

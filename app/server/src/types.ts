@@ -64,6 +64,8 @@ export interface NoteBlock {
   id: string;
   section: string;
   title: string;
+  /** The idea in a few words, for labels on the talk bar. */
+  topic?: string;
   html: string;
   plain: PlainItem[];
   sources: NoteSource[];
@@ -114,6 +116,10 @@ export interface LiveQuestion {
   thinkingSummary?: string;
   citations: ResolvedCitation[];
   model: string;
+  /** Note blocks the listener pointed at when asking. */
+  blocks?: string[];
+  /** How many pictures came with the question. The pictures themselves are not kept. */
+  images?: number;
 }
 
 export interface LogEntry {

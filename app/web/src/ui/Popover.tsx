@@ -1,7 +1,7 @@
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence } from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { spring } from "../lib/motion";
 import { Icon } from "./Icon";
+import { Morph } from "./Morph";
 
 /** A round button that opens a small panel. Closes on Escape, on a click outside, and after a choice. */
 export function Popover({ icon, label, cls, children }: { icon: string; label: string; cls: string; children: (close: () => void) => ReactNode }) {
@@ -23,18 +23,12 @@ export function Popover({ icon, label, cls, children }: { icon: string; label: s
       <button className="round" aria-label={label} title={label} aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon n={icon} />
       </button>
-      {/* Panels grow out of the button that opened them and shrink back into it. */}
+      {/* Panels grow out of a capsule under the button and fold back into it. */}
       <AnimatePresence>
         {open && (
-          <motion.div
-            className={cls}
-            initial={{ opacity: 0, scale: 0.92, y: -6 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.92, y: -6 }}
-            transition={spring("control")}
-          >
+          <Morph className={cls} from="top">
             {children(() => setOpen(false))}
-          </motion.div>
+          </Morph>
         )}
       </AnimatePresence>
     </div>

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,29 +47,31 @@ export const CONFIG = {
     "wss://maas.qianwenaiapi.com/api-ws/v1/inference"
   ),
   deepseekApiKey: getEnv("DEEPSEEK_API_KEY"),
-  deepseekBaseUrl: getEnv("DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1").replace(
+  deepseekBaseUrl: getEnv("DEEPSEEK_BASE_URL", "https://opencode.ai/zen/go/v1").replace(
     /\/$/,
     ""
   ),
   models: {
     asrStreaming: getEnv("MODEL_ASR_STREAMING", "qwen-audio-3.1-asr-flash-streaming"),
     asrFiletrans: getEnv("MODEL_ASR_FILETRANS", "qwen-audio-3.1-asr-flash-filetrans"),
-    qa: getEnv("MODEL_QA", "deepseek-flash"),
-    liveBlock: getEnv("MODEL_LIVE_BLOCK", "deepseek-flash"),
-    rewriteFinal: getEnv("MODEL_REWRITE_A", "MiniMax/MiniMax-M4"),
+    qa: getEnv("MODEL_QA", "deepseek-v4.1-flash"),
+    liveBlock: getEnv("MODEL_LIVE_BLOCK", "deepseek-v4.1-flash"),
+    rewriteFinal: getEnv("MODEL_REWRITE_A", "deepseek-v4.1-flash"),
   },
 };
 
-export function createPiModel(modelId: string): {
+/**
+ * OpenCode Go routes each request by conversation: it wants a stable id per conversation in
+ * `x-opencode-session`, and a user agent that names the app. One model object is one conversation.
+ */
+export function createPiModel(modelId: string, session: string = randomUUID()): {
   model: Model<"openai-completions">;
   apiKey: string;
   isMiniMax: boolean;
 } {
   const useDirectDeepSeek =
     Boolean(CONFIG.deepseekApiKey) &&
-    (modelId === "deepseek-flash" ||
-      modelId === "deepseek-v4-pro" ||
-      modelId.startsWith("deepseek:"));
+    (modelId.startsWith("deepseek") || modelId.startsWith("deepseek:"));
 
   const actualId = modelId.startsWith("deepseek:")
     ? modelId.slice("deepseek:".length)
@@ -84,8 +87,10 @@ export function createPiModel(modelId: string): {
         api: "openai-completions",
         provider: "deepseek",
         baseUrl: CONFIG.deepseekBaseUrl,
+        headers: { "x-opencode-session": session, "user-agent": "traceable-visual-notes/0.2" },
         reasoning: true,
-        input: ["text"],
+        // DeepSeek V4.1 Flash reads images too (checked 12/15 with a test picture).
+        input: ["text", "image"],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         contextWindow: 128000,
         maxTokens: 16384,

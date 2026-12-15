@@ -43,6 +43,12 @@ const AddBlockParams = Type.Object({
     Type.String({ description: "Existing section ID (e.g. s1) to append into" })
   ),
   title: Type.String({ description: "Concise concept title matching talk language" }),
+  topic: Type.Optional(
+    Type.String({
+      description:
+        "The idea in 1-4 words (Chinese: at most 8 characters), in the talk's language, e.g. 'all-reduce' or 'data parallelism'. A label, not a sentence.",
+    })
+  ),
   html: Type.String({
     description:
       "Clean HTML/CSS visual block (tables, side-by-side comparison, bars, code diff, or concise SVG with viewBox). Follow visual-note-rules strictly.",
@@ -62,6 +68,12 @@ const ReplaceBlockParams = Type.Object({
     description: "2-element array [startSentenceId, endSentenceId] of the speaker's correction",
   }),
   title: Type.String(),
+  topic: Type.Optional(
+    Type.String({
+      description:
+        "The idea in 1-4 words (Chinese: at most 8 characters), in the talk's language, e.g. 'all-reduce' or 'data parallelism'. A label, not a sentence.",
+    })
+  ),
   html: Type.String(),
   plain: PlainSchema,
   sources: Type.Array(SourceSchema, { minItems: 1 }),
@@ -169,6 +181,7 @@ export class LiveNotesController {
           id: nextId,
           section: secId,
           title: params.title,
+          topic: params.topic?.trim() || undefined,
           html: params.html,
           plain: params.plain as PlainItem[],
           sources: params.sources as NoteSource[],
@@ -240,6 +253,7 @@ export class LiveNotesController {
           id: oldBlock.id,
           section: oldBlock.section,
           title: params.title,
+          topic: params.topic?.trim() || undefined,
           html: params.html,
           plain: params.plain as PlainItem[],
           sources: params.sources as NoteSource[],
@@ -315,6 +329,7 @@ You are updating live visual notes about every 75 seconds during a talk.
 - Earlier blocks are immutable unless the speaker explicitly corrects an earlier factual error. If the speaker adds conditions, trade-offs, or caveats later, use \`add_block\` with \`kind: "caveat"\` instead of replacing!
 - Only write numbers the speaker said. Never fill a chart with a guessed value such as 100%.
 - Keep one block small enough to see at a glance: one figure, and a title of at most about 8 words without a colon.
+- Give every block a \`topic\`: the idea in 1-4 words (Chinese: at most 8 characters), such as "all-reduce". The talk bar shows it, so a later mention of the same idea should use the same topic.
 - Put the block's own CSS in one <style> at the start of html, with class names of its own. Do not redefine the colour variables.
 - Put data-s="start-end" on every paragraph, card, step and table row, as section 7 of the rules says.`;
 
