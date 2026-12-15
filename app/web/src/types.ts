@@ -15,6 +15,11 @@ export interface TalkMeta {
   hasLiveNote: boolean;
   hasFinalNote: boolean;
   hasFrozenNote: boolean;
+  titleByUser?: boolean;
+  tags?: string[];
+  progress?: { step: "asr" | "plan" | "sections"; done?: number; total?: number };
+  /** When the list picture was last saved; only in the talk list. */
+  thumbAt?: number;
 }
 
 export interface TranscriptSentence {
@@ -35,14 +40,19 @@ export interface NoteSection {
   id: string;
   title: string;
   sectionCss?: string;
+  /** In a draft: still being written; it covers these sentences. */
+  pending?: [number, number];
 }
+
+/** One line of the text version, with the sentences it comes from. */
+export type PlainItem = string | { text: string; s?: [number, number] };
 
 export interface NoteBlock {
   id: string;
   section: string;
   title: string;
   html: string;
-  plain: string[];
+  plain: PlainItem[];
   sources: NoteSource[];
   rev: number;
   updatedReason?: string;
@@ -58,15 +68,12 @@ export interface TalkPalette {
   c2Soft: string;
   c3: string;
   c3Soft: string;
-  themeDark?: string;
-  themeSoftDark?: string;
 }
 
 export interface NoteDocument {
-  version: "live" | "final" | "frozen";
+  version: "live" | "final" | "frozen" | "draft";
   model?: string;
   generatedAt: string;
-  kicker?: string;
   title?: string;
   lead?: string;
   colorCues?: string;
@@ -99,5 +106,7 @@ export interface TalkDetailResponse {
   liveNote: NoteDocument | null;
   finalNote: NoteDocument | null;
   frozenNote: NoteDocument | null;
+  /** While an import is being written up: section titles, and the sections that are done. */
+  draftNote?: NoteDocument | null;
   questions: LiveQuestion[];
 }

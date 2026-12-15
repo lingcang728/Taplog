@@ -2,6 +2,7 @@ import { Agent } from "@mariozechner/pi-agent-core";
 import { CONFIG, createPiModel, loadPrompt } from "../config.js";
 import { appendLog, fmtMs } from "../store.js";
 import type { NoteDocument, ResolvedCitation, TranscriptSentence } from "../types.js";
+import { plainText } from "../types.js";
 
 export interface QaCallbacks {
   onThinkingDelta?: (delta: string) => void;
@@ -36,7 +37,7 @@ export async function runQaAgent(
   const noteSummary =
     note && note.blocks.length > 0
       ? `\n\nEXISTING NOTE OUTLINE (for context only; cite transcript [#id] numbers):\n${note.blocks
-          .map((b) => `- ${b.id} (${b.title}): ${b.plain.join(" / ")}`)
+          .map((b) => `- ${b.id} (${b.title}): ${b.plain.map(plainText).join(" / ")}`)
           .join("\n")}`
       : "";
 
@@ -80,10 +81,6 @@ export async function runQaAgent(
   for (const m of answer.matchAll(/#(\d+)(?:\s*[-–—]\s*#?(\d+))?/g)) {
     const startId = Number(m[1]);
     if (!citedIds.includes(startId) && byId.has(startId)) citedIds.push(startId);
-    if (m[2]) {
-      const endId = Number(m[2]);
-      if (!citedIds.includes(endId) && byId.has(endId)) citedIds.push(endId);
-    }
   }
   const citations: ResolvedCitation[] = citedIds.map((id) => {
     const s = byId.get(id)!;

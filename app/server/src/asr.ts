@@ -100,27 +100,38 @@ export function parseSrtOrVtt(rawText: string): TranscriptSentence[] {
   return out;
 }
 
-export async function transcribeMediaFile(
-  mediaPath: string,
-  workDir: string,
-  onProgress?: (stage: string) => void
-): Promise<TranscriptSentence[]> {
-  if (!CONFIG.qianwenApiKey) {
-    throw new Error("Missing QIANWEN_API_KEY in app/.env for audio transcription");
-  }
+interface HeardSentence {
+  begin_time?: number;
+  end_time?: number;
+  text: string;
+  words?: { begin_time: number; end_time: number; text: string; punctuation?: string }[];
+}
 
-  // 1. Extract audio stream (lossless copy for mp4/m4a, else compact aac m4a)
-  onProgress?.("Extracting audio...");
-  const audioOut = path.join(workDir, `_extract-${crypto.randomBytes(3).toString("hex")}.m4a`);
-  try {
-    try {
-      await runFfmpeg(["-y", "-i", mediaPath, "-vn", "-c:a", "copy", audioOut]);
-    } catch {
-      await runFfmpeg(["-y", "-i", mediaPath, "-vn", "-c:a", "aac", "-b:a", "96k", audioOut]);
-    }
+/**
+ * The service often returns 20 seconds as one sentence. Cut it at full stops, and at commas once a part
+ * is long, so that a right-click lands close to the words.
+ */
+export function splitSentence(s: HeardSentence, offsetMs = 0): Omit<TranscriptSentence, "id">[] {
+  const whole = { startMs: offsetMs + (s.begin_time ?? 0), endMs: offsetMs + (s.end_time ?? 0), text: s.text.trim() };
+  if (!s.words?.length || whole.endMs - whole.startMs < 8000) return [whole];
+  const parts: Omit<TranscriptSentence, "id">[] = [];
+  let from = 0;
+  s.words.forEach((w, i) => {
+    const first = s.words![from];
+    const long = w.end_time - first.begin_time;
+    const mark = (w.punctuation || w.text).trim().slice(-1);
+    const cut = (/[.?!。？！；;]/.test(mark) && long > 1500) || (/[,，、]/.test(mark) && long > 7000);
+    if (!cut && i < s.words!.length - 1) return;
+    const text = s.words!.slice(from, i + 1).map((x) => x.text + (x.punctuation ?? "")).join("").trim();
+    if (text) parts.push({ startMs: offsetMs + first.begin_time, endMs: offsetMs + w.end_time, text });
+    from = i + 1;
+  });
+  return parts.length ? parts : [whole];
+}
 
-    // 2. Get temporary OSS upload policy on Qianwen native endpoint (fallback to dashscope if needed)
-    onProgress?.("Uploading audio to Qianwen temporary storage...");
+/** Send one audio file to the file transcription service and wait for its sentences. */
+async function transcribeOne(audioOut: string): Promise<HeardSentence[]> {
+    // Upload to the service's temporary storage (Qianwen endpoint, Dashscope as fallback).
     const fetchPolicy = async (baseUrl: string) => {
       const policyUrl = `${baseUrl}/uploads?action=getPolicy&model=${encodeURIComponent(
         CONFIG.models.asrFiletrans
@@ -168,8 +179,7 @@ export async function transcribeMediaFile(
     }
     const ossUrl = `oss://${ossKey}`;
 
-    // 3. Submit async Filetrans job
-    onProgress?.("Transcribing via Qwen-Audio 3.1 Filetrans...");
+    // Submit the job, then poll until it is done.
     const subResp = await fetch(
       `${CONFIG.qianwenNativeBaseUrl}/services/audio/asr/transcription`,
       {
@@ -193,7 +203,7 @@ export async function transcribeMediaFile(
       throw new Error(`Filetrans submit failed: ${JSON.stringify(subJson).slice(0, 400)}`);
     }
 
-    // 4. Poll until SUCCEEDED (max 20 min, tolerating transient network blips)
+    // Poll often at first: the first piece decides how soon the page shows words.
     let taskResult: any;
     const pollStart = Date.now();
     let transientErrors = 0;
@@ -201,7 +211,7 @@ export async function transcribeMediaFile(
       if (Date.now() - pollStart > 20 * 60 * 1000) {
         throw new Error(`Filetrans task ${taskId} timed out after 20 minutes`);
       }
-      await new Promise((r) => setTimeout(r, 2500));
+      await new Promise((r) => setTimeout(r, Date.now() - pollStart < 15_000 ? 800 : 2000));
       try {
         const poll = await fetch(`${CONFIG.qianwenNativeBaseUrl}/tasks/${taskId}`, {
           headers: { Authorization: `Bearer ${CONFIG.qianwenApiKey}` },
@@ -217,10 +227,10 @@ export async function transcribeMediaFile(
         continue;
       }
       const status = taskResult.output?.task_status;
-      onProgress?.(`Transcribing (${status})...`);
       if (status === "SUCCEEDED") break;
       if (status === "FAILED" || status === "CANCELED") {
-        throw new Error(`Filetrans ${status}: ${JSON.stringify(taskResult)}`);
+        if (/NO_VALID_FRAGMENT/.test(taskResult.output?.code)) return [];
+        throw new Error(`Filetrans ${status}: ${taskResult.output?.code}`);
       }
     }
 
@@ -234,229 +244,309 @@ export async function transcribeMediaFile(
     }
     const json = (await dlResp.json()) as any;
 
-    const rawSentences: Array<{ begin_time: number; end_time: number; text: string }> =
-      json.transcripts?.[0]?.sentences || [];
-    return rawSentences
-      .filter((s) => s.text && s.text.trim())
-      .map((s, idx) => ({
-        id: idx + 1,
-        startMs: s.begin_time ?? 0,
-        endMs: s.end_time ?? 0,
-        text: s.text.trim(),
-      }));
+    return ((json.transcripts?.[0]?.sentences || []) as HeardSentence[]).filter((s) => s.text && s.text.trim());
+}
+
+const FIRST_MS = 30_000;
+const PIECE_MS = 120_000;
+const OVERLAP_MS = 4_000;
+const AT_ONCE = 4;
+
+/**
+ * Transcribe a recording or an imported file in pieces, several at a time, and hand over what is heard
+ * as each piece comes back, so the page can show words within seconds instead of after the whole file.
+ * The first piece is short, because it decides how soon the first words appear. Pieces overlap by a
+ * few seconds; a sentence belongs to the piece that holds its middle, so nothing is cut or doubled.
+ */
+export async function transcribeMediaFile(
+  mediaPath: string,
+  workDir: string,
+  onPart?: (sentences: TranscriptSentence[], heardMs: number, totalMs: number) => void
+): Promise<TranscriptSentence[]> {
+  if (!CONFIG.qianwenApiKey) {
+    throw new Error("Missing QIANWEN_API_KEY in app/.env for audio transcription");
+  }
+  const tag = crypto.randomBytes(3).toString("hex");
+  const audio = path.join(workDir, `_extract-${tag}.m4a`);
+  const made: string[] = [audio];
+  try {
+    await runFfmpeg(["-y", "-i", mediaPath, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "aac", "-b:a", "48k", audio]);
+    const totalMs = (await probeMedia(audio)).durationMs;
+    const pieces: { from: number; to: number }[] = [];
+    for (let at = 0; at < totalMs; ) {
+      const len = at === 0 ? FIRST_MS : PIECE_MS;
+      const to = totalMs - (at + len) < 20_000 ? totalMs : at + len;
+      pieces.push({ from: at, to });
+      at = to;
+    }
+    const got: Omit<TranscriptSentence, "id">[][] = pieces.map(() => []);
+    let heardMs = 0;
+    const done = new Set<number>();
+    const report = () => {
+      const all = got.flat().sort((a, b) => a.startMs - b.startMs).map((s, i) => ({ id: i + 1, ...s }));
+      // How much of the talk has been heard so far, counting every finished piece.
+      heardMs = [...done].reduce((n, k) => n + pieces[k].to - pieces[k].from, 0);
+      onPart?.(all, heardMs, totalMs);
+      return all;
+    };
+
+    let next = 0;
+    const worker = async () => {
+      while (next < pieces.length) {
+        const n = next++;
+        const { from, to } = pieces[n];
+        const a = Math.max(0, from - OVERLAP_MS);
+        const b = Math.min(totalMs, to + OVERLAP_MS);
+        const file = path.join(workDir, `_piece-${tag}-${n}.m4a`);
+        made.push(file);
+        await runFfmpeg(["-y", "-ss", String(a / 1000), "-t", String((b - a) / 1000), "-i", audio, "-c", "copy", file]);
+        let heard: HeardSentence[] = [];
+        for (let attempt = 1; ; attempt++) {
+          try {
+            heard = await transcribeOne(file);
+            break;
+          } catch (err) {
+            if (attempt >= 3) throw err;
+            await new Promise((r) => setTimeout(r, 1500 * attempt));
+          }
+        }
+        got[n] = heard
+          .flatMap((s) => splitSentence(s, a))
+          .filter((s) => {
+            const mid = (s.startMs + s.endMs) / 2;
+            return mid >= from && (mid < to || n === pieces.length - 1);
+          });
+        done.add(n);
+        report();
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(AT_ONCE, pieces.length) }, worker));
+    return report();
   } finally {
-    try {
-      if (fs.existsSync(audioOut)) fs.unlinkSync(audioOut);
-    } catch {}
+    for (const f of made) {
+      try {
+        fs.rmSync(f, { force: true });
+      } catch {}
+    }
   }
 }
+
+/** Why transcription is not running. The recording itself goes on in every case. */
+export type AsrProblem = "nokey" | "auth" | "offline" | "failed";
 
 export interface RealtimeAsrCallbacks {
   onInterim: (text: string, beginMs: number) => void;
   onFinal: (sentence: TranscriptSentence) => void;
-  onStatus: (status: "connecting" | "connected" | "reconnecting" | "closed", detail?: string) => void;
+  onStatus: (status: "connecting" | "connected" | "reconnecting" | "closed", problem?: AsrProblem, detail?: string) => void;
 }
 
+const BYTES_PER_MS = 32; // 16 kHz, 16-bit, mono
+const KEEP_SENT_MS = 60_000;
+
+interface Chunk {
+  pcm: Buffer;
+  startMs: number;
+  sent: boolean;
+}
+
+/**
+ * Streaming recognition that survives dropped connections.
+ *
+ * Every chunk stays in `queue` until a finished sentence covers it. After a reconnect the queue is
+ * sent again from its first chunk, and that chunk's position in the recording becomes the new time
+ * offset. So no speech is lost and later sentences keep their real time.
+ */
 export class RealtimeAsrSession {
   private ws: WebSocket | null = null;
   private taskId = "";
   private ready = false;
   private stopped = false;
-  private nextSentenceId = 1;
-  private baseOffsetMs = 0;
-  private totalSentBytes = 0;
-  private lastConfirmedEndMs = 0;
-  private pendingChunks: Buffer[] = [];
-  private callbacks: RealtimeAsrCallbacks;
-  private consecutiveFailures = 0;
-  private finishResolver: (() => void) | null = null;
+  private finishing = false;
+  private failures = 0;
+  private baseMs = 0;
+  private receivedMs: number;
+  private confirmedMs: number;
+  private queue: Chunk[] = [];
+  private nextId: number;
+  private problem: AsrProblem | undefined;
+  private pump: NodeJS.Timeout | null = null;
+  private gotPong = false;
+  private quiet = false;
+  private waitingPongSince = 0;
 
-  constructor(callbacks: RealtimeAsrCallbacks, initialSentenceCount = 0) {
-    this.callbacks = callbacks;
-    this.nextSentenceId = initialSentenceCount + 1;
+  constructor(private cb: RealtimeAsrCallbacks, resume: { sentences: number; offsetMs: number }) {
+    this.nextId = resume.sentences + 1;
+    this.receivedMs = resume.offsetMs;
+    this.confirmedMs = resume.offsetMs;
   }
 
   start(): void {
     if (!CONFIG.qianwenApiKey) {
-      this.stopped = true;
-      this.callbacks.onStatus("closed", "Missing QIANWEN_API_KEY in app/.env");
+      this.problem = "nokey";
+      this.cb.onStatus("closed", "nokey");
       return;
     }
-    this.stopped = false;
-    this.consecutiveFailures = 0;
+    this.pump = setInterval(() => this.flush(), 50);
     this.connect();
   }
 
   private connect(): void {
     if (this.stopped) return;
     this.ready = false;
+    this.gotPong = false;
+    this.waitingPongSince = 0;
     this.taskId = crypto.randomUUID();
-    this.callbacks.onStatus(this.baseOffsetMs > 0 ? "reconnecting" : "connecting");
-
     const ws = new WebSocket(CONFIG.qianwenAsrWsUrl, {
       headers: { Authorization: `Bearer ${CONFIG.qianwenApiKey}` },
+      handshakeTimeout: 8000,
     });
     this.ws = ws;
+    const fail = (problem: AsrProblem, detail: string) => {
+      this.problem = problem;
+      if (!this.stopped) this.cb.onStatus("reconnecting", problem, detail);
+    };
 
     ws.on("open", () => {
-      try {
-        ws.send(
-          JSON.stringify({
-            header: { action: "run-task", task_id: this.taskId, streaming: "duplex" },
-            payload: {
-              input: {},
-              task_group: "audio",
-              task: "asr",
-              function: "recognition",
-              model: CONFIG.models.asrStreaming,
-              parameters: {
-                format: "pcm",
-                sample_rate: 16000,
-                heartbeat: true,
-              },
-            },
-          })
-        );
-      } catch {}
+      ws.send(
+        JSON.stringify({
+          header: { action: "run-task", task_id: this.taskId, streaming: "duplex" },
+          payload: {
+            input: {},
+            task_group: "audio",
+            task: "asr",
+            function: "recognition",
+            model: CONFIG.models.asrStreaming,
+            parameters: { format: "pcm", sample_rate: 16000, heartbeat: true },
+          },
+        })
+      );
+    });
+
+    // A dropped network does not close the socket by itself, so ask for a sign of life.
+    const ping = setInterval(() => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      const silent = this.gotPong && this.waitingPongSince && Date.now() - this.waitingPongSince > 9000;
+      if (silent || ws.bufferedAmount > 256_000) {
+        fail("offline", "No answer from the speech service");
+        ws.terminate();
+        return;
+      }
+      if (!this.waitingPongSince) this.waitingPongSince = Date.now();
+      ws.ping();
+    }, 3000);
+    ws.on("pong", () => {
+      this.gotPong = true;
+      this.waitingPongSince = 0;
     });
 
     ws.on("message", (raw) => {
+      let msg: any;
       try {
-        const msg = JSON.parse(raw.toString("utf8"));
-        const ev = msg.header?.event;
-        if (ev === "task-started") {
-          this.ready = true;
-          this.consecutiveFailures = 0;
-          this.callbacks.onStatus("connected");
-          // Flush any audio buffered while connecting/reconnecting
-          while (this.pendingChunks.length > 0 && ws.readyState === WebSocket.OPEN) {
-            const c = this.pendingChunks.shift()!;
-            try {
-              ws.send(c);
-            } catch {
-              break;
-            }
-          }
-        } else if (ev === "result-generated") {
-          const s = msg.payload?.output?.sentence;
-          if (!s || s.heartbeat || !s.text) return;
-          const absBegin = this.baseOffsetMs + (s.begin_time ?? 0);
-          const absEnd = this.baseOffsetMs + (s.end_time ?? 0);
-          if (s.sentence_end) {
-            this.lastConfirmedEndMs = Math.max(this.lastConfirmedEndMs, absEnd);
-            this.callbacks.onFinal({
-              id: this.nextSentenceId++,
-              startMs: absBegin,
-              endMs: absEnd,
-              text: s.text.trim(),
-            });
-          } else {
-            this.callbacks.onInterim(s.text.trim(), absBegin);
-          }
-        } else if (ev === "task-finished") {
-          if (this.finishResolver) {
-            const done = this.finishResolver;
-            this.finishResolver = null;
-            done();
-          }
-          try {
-            ws.close();
-          } catch {}
-        } else if (ev === "task-failed") {
-          const reason = msg.header?.error_message || "ASR task failed";
-          this.consecutiveFailures++;
-          if (this.finishResolver) {
-            const done = this.finishResolver;
-            this.finishResolver = null;
-            done();
-          }
-          this.callbacks.onStatus("reconnecting", reason);
-          try {
-            ws.close();
-          } catch {}
+        msg = JSON.parse(raw.toString("utf8"));
+      } catch {
+        return;
+      }
+      const ev = msg.header?.event;
+      if (ev === "task-started") {
+        this.queue.forEach((c) => (c.sent = false));
+        this.baseMs = this.queue[0]?.startMs ?? this.receivedMs;
+        this.ready = true;
+        this.failures = 0;
+        this.problem = undefined;
+        this.cb.onStatus("connected");
+      } else if (ev === "result-generated") {
+        const s = msg.payload?.output?.sentence;
+        if (!s || s.heartbeat || !s.text?.trim()) return;
+        const startMs = this.baseMs + (s.begin_time ?? 0);
+        const endMs = this.baseMs + (s.end_time ?? 0);
+        if (!s.sentence_end) {
+          this.cb.onInterim(s.text.trim(), startMs);
+          return;
         }
-      } catch {}
+        this.confirmedMs = Math.max(this.confirmedMs, endMs);
+        while (this.queue.length && this.queue[0].sent && this.endOf(this.queue[0]) <= this.confirmedMs) this.queue.shift();
+        for (const part of splitSentence(s, this.baseMs)) this.cb.onFinal({ id: this.nextId++, ...part });
+      } else if (ev === "task-finished") {
+        ws.close();
+      } else if (ev === "task-failed") {
+        const why = msg.header?.error_message || "Recognition task failed";
+        // The service gives up after about 20 seconds of silence. Start again without alarming anyone.
+        if (/timeout/i.test(why)) this.quiet = true;
+        else fail("failed", why);
+        ws.close();
+      }
     });
 
-    ws.on("error", (err) => {
-      if (!this.stopped) {
-        this.callbacks.onStatus("reconnecting", err.message);
-      }
+    ws.on("error", (err: any) => {
+      const text = `${err.code || ""} ${err.message || ""}`;
+      fail(
+        /\b40[13]\b/.test(text) ? "auth" : /ENOTFOUND|ECONN|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|EAI_AGAIN|timed out/i.test(text) ? "offline" : "failed",
+        text.trim()
+      );
     });
 
     ws.on("close", () => {
+      clearInterval(ping);
       this.ready = false;
-      if (this.finishResolver) {
-        const done = this.finishResolver;
-        this.finishResolver = null;
-        done();
-      }
-      if (this.stopped) {
-        this.callbacks.onStatus("closed");
-        return;
-      }
-      this.consecutiveFailures++;
-      if (this.consecutiveFailures > 8) {
-        this.stopped = true;
-        this.callbacks.onStatus("closed", "ASR stopped after repeated connection failures");
-        return;
-      }
-      // Advance baseOffsetMs so resumed timestamps stay monotonic
-      const sentDurationMs = Math.round((this.totalSentBytes / 32000) * 1000);
-      this.baseOffsetMs = Math.max(this.lastConfirmedEndMs, sentDurationMs);
-      this.callbacks.onStatus("reconnecting", "Connection dropped; reconnecting...");
-      const delay = Math.min(5000, 1000 * this.consecutiveFailures);
-      setTimeout(() => this.connect(), delay);
+      if (this.stopped || this.finishing) return;
+      this.failures++;
+      if (this.quiet) this.failures = 0;
+      else if (!this.problem) fail("offline", "Connection closed");
+      this.quiet = false;
+      setTimeout(() => this.connect(), Math.min(8000, 800 * this.failures + 100));
     });
   }
 
-  sendPcmChunk(pcm: Buffer): void {
-    if (this.stopped) return;
-    this.totalSentBytes += pcm.length;
-    if (this.ready && this.ws && this.ws.readyState === WebSocket.OPEN) {
-      try {
-        this.ws.send(pcm);
-      } catch {}
-    } else {
-      // Keep last ~30 seconds buffered during reconnect
-      this.pendingChunks.push(pcm);
-      if (this.pendingChunks.length > 300) this.pendingChunks.shift();
-    }
+  private endOf(c: Chunk): number {
+    return c.startMs + c.pcm.length / BYTES_PER_MS;
   }
 
-  async stop(): Promise<void> {
-    if (this.stopped && !this.finishResolver) return;
+  /** Sends waiting audio. A backlog goes out at about four times real speed. */
+  private flush(): void {
+    if (!this.ready || this.ws?.readyState !== WebSocket.OPEN) return;
+    let budget = 2;
+    for (const c of this.queue) {
+      if (c.sent) continue;
+      if (budget-- === 0) break;
+      this.ws.send(c.pcm);
+      c.sent = true;
+    }
+    // Long silence never becomes a sentence, so do not keep it for ever.
+    while (this.queue.length && this.queue[0].sent && this.receivedMs - this.queue[0].startMs > KEEP_SENT_MS) this.queue.shift();
+  }
+
+  push(pcm: Buffer): void {
+    if (this.stopped || this.problem === "nokey") return;
+    this.queue.push({ pcm, startMs: this.receivedMs, sent: false });
+    this.receivedMs += pcm.length / BYTES_PER_MS;
+  }
+
+  /** Finishes recognition. Returns where untranscribed speech starts, or null when all of it was heard. */
+  async stop(): Promise<number | null> {
+    const until = async (ok: () => boolean, ms: number) => {
+      const end = Date.now() + ms;
+      while (!ok() && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
+      return ok();
+    };
+    const waiting = () => this.queue.some((c) => !c.sent);
+    const backlogMs = this.queue.filter((c) => !c.sent).length * 100;
+    const drained = !this.problem && (await until(() => this.ready && !waiting(), 6000 + backlogMs / 3));
+    let finished = false;
+    if (drained && this.ws) {
+      this.finishing = true;
+      const ws = this.ws;
+      ws.send(
+        JSON.stringify({
+          header: { action: "finish-task", task_id: this.taskId, streaming: "duplex" },
+          payload: { input: {} },
+        })
+      );
+      finished = await until(() => ws.readyState === WebSocket.CLOSED, 8000);
+    }
     this.stopped = true;
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      this.callbacks.onStatus("closed");
-      return;
-    }
-    await new Promise<void>((resolve) => {
-      const ws = this.ws!;
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        this.finishResolver = null;
-        try {
-          if (ws.readyState === WebSocket.OPEN) ws.close();
-        } catch {}
-        resolve();
-      };
-      this.finishResolver = done;
-      const timer = setTimeout(done, 4000);
-      ws.once("close", done);
-      try {
-        ws.send(
-          JSON.stringify({
-            header: { action: "finish-task", task_id: this.taskId, streaming: "duplex" },
-            payload: { input: {} },
-          })
-        );
-      } catch {
-        done();
-      }
-    });
+    if (this.pump) clearInterval(this.pump);
+    this.ws?.terminate();
+    this.cb.onStatus("closed");
+    return finished && !this.problem ? null : this.confirmedMs;
   }
 }

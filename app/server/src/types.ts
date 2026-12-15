@@ -22,6 +22,15 @@ export interface TalkMeta {
   hasLiveNote: boolean;
   hasFinalNote: boolean;
   hasFrozenNote: boolean;
+  /** The user typed the title, so the model must not replace it. */
+  titleByUser?: boolean;
+  /** Speech after this point was recorded but never transcribed (the network was down). */
+  /** Parts of the sound that live transcription missed; [from, null] means until the end. */
+  gaps?: [number, number | null][];
+  /** Topic tags the final rewrite gives the talk. */
+  tags?: string[];
+  /** How far the work after recording or import has got, for the talk list and the bar. */
+  progress?: { step: "asr" | "plan" | "sections"; done?: number; total?: number };
 }
 
 export interface TranscriptSentence {
@@ -42,14 +51,21 @@ export interface NoteSection {
   id: string;
   title: string;
   sectionCss?: string;
+  /** In a draft: the section is still being written; it covers these sentences. */
+  pending?: [number, number];
 }
+
+/** One line of the text version. `s` is the sentence range it comes from. */
+export type PlainItem = string | { text: string; s?: [number, number] };
+
+export const plainText = (p: PlainItem): string => (typeof p === "string" ? p : p.text);
 
 export interface NoteBlock {
   id: string;
   section: string;
   title: string;
   html: string;
-  plain: string[];
+  plain: PlainItem[];
   sources: NoteSource[];
   rev: number;
   updatedReason?: string;
@@ -70,7 +86,7 @@ export interface TalkPalette {
 }
 
 export interface NoteDocument {
-  version: "live" | "final" | "frozen";
+  version: "live" | "final" | "frozen" | "draft";
   model?: string;
   generatedAt: string;
   kicker?: string;

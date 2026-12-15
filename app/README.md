@@ -1,23 +1,37 @@
-# Traceable Visual Notes — Local Prototype (`app/`)
+# Talk notes prototype (Group 17)
 
-Desktop web app (`app/web`, React + Vite + TypeScript) + local backend (`app/server`, Node + TypeScript + Pi Agent `@mariozechner/pi-agent-core` / `@mariozechner/pi-ai`), listening strictly on `127.0.0.1`.
+A web app for one computer. It records or imports a talk, writes illustrated notes while the talk goes on, and plays the original sound when you right-click any part of the notes. Everything is stored in `app/data/` on this computer. The server only listens on `127.0.0.1`.
 
-## Quick Start
+## Start
 
-1. Ensure `app/.env` exists locally (copied from `app/.env.example`, git-ignored) with `QIANWEN_API_KEY` and `DEEPSEEK_API_KEY`.
-2. Start backend (`127.0.0.1:8787`):
-   ```bash
-   cd app/server && npm run start
-   ```
-3. Start frontend (`127.0.0.1:5173`):
-   ```bash
-   cd app/web && npm run dev
-   ```
-4. Open `http://127.0.0.1:5173` in Google Chrome.
+You need Node 22 or later, ffmpeg, and Google Chrome.
 
-## Model Routing (`app/.env`)
-- **Real-time ASR (recording)**: Qianwen `qwen-audio-3.1-asr-flash-streaming`
-- **Imported file ASR**: Qianwen `qwen-audio-3.1-asr-flash-filetrans`
-- **Live & Review Q&A (thinking enabled)**: Direct DeepSeek `deepseek-flash` (DeepSeek-V4.1-Flash-1017)
-- **Live Incremental Notes ("边录边长")**: Direct DeepSeek `deepseek-flash` via Pi Agent tool calling (`add_block` / `replace_block` / `skip_round`)
-- **Post-Talk Full Rewrite**: Qianwen `MiniMax/MiniMax-M4` via Pi Agent multi-step tool calling (`save_talk_plan` / `save_section_blocks`) with per-section checkpointing and full `app/prompts/visual-note-rules.md` (`wetype-visual-note` + `classroom-visual-note`).
+1. Copy `app/.env.example` to `app/.env` and fill in `QIANWEN_API_KEY` and `DEEPSEEK_API_KEY`. Never commit `.env`.
+2. In the `app` folder, run `npm run setup` once, then `npm run dev`.
+3. Open http://127.0.0.1:5173 in Chrome.
+
+The interface is in Chinese for now. Open http://127.0.0.1:5173/?lang=en for English; `?lang=zh` switches back. All words are in `web/src/lib/text.ts`.
+
+## Where things are
+
+| Folder | What it does |
+|---|---|
+| `web/src/pages/` | Home (list, record, import) and Talk (recording and reading share this page) |
+| `web/src/lib/recorder.ts` | Microphone, computer sound and screen; keeps unsent sound until the server has saved it |
+| `web/src/lib/rail.ts` | Thumbnail, time bar and the lines between them |
+| `web/src/lib/shape.ts` | Corners and capsules with continuous curvature |
+| `server/src/live.ts` | One recording: saves sound, transcribes, adds notes, survives a restart |
+| `server/src/agents/` | Live notes, the final rewrite, and questions |
+| `server/src/validate.ts` | Rules every generated block must pass |
+| `prompts/` | Instructions for the models |
+
+## Models
+
+| Job | Model |
+|---|---|
+| Live transcription | Qianwen `qwen-audio-3.1-asr-flash-streaming` |
+| Transcription of files | Qianwen `qwen-audio-3.1-asr-flash-filetrans` |
+| Live notes and questions | DeepSeek `deepseek-flash` |
+| Final notes | `MiniMax/MiniMax-M4` through Qianwen |
+
+Sound is sent to Qianwen, and text is sent to Qianwen and DeepSeek.

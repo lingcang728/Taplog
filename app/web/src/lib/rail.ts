@@ -1,0 +1,449 @@
+import { animate } from "motion";
+import type { LiveQuestion, SourceKind } from "../types";
+import { Spring, spring } from "./motion";
+import { type Spot, spotAt } from "./note";
+import { capsulePath, smoothPath } from "./shape";
+import { fmt, saved, T } from "./text";
+
+/** What the overview needs to know. Read again on every draw, so it never goes stale. */
+export interface RailData {
+  spots: Spot[];
+  section: string;
+  hover: HTMLElement | null;
+  now: number;
+  duration: number;
+  live: boolean;
+  questions: LiveQuestion[];
+}
+export interface RailActions {
+  play: (ms: number, spot?: Spot) => void;
+  /** Move the sound while the handle is dragged, without starting it or moving the page. */
+  seek: (ms: number) => void;
+  ask: () => void;
+  tip: (e: MouseEvent | null, text?: string, color?: string) => void;
+}
+
+const PAD = 4;
+const BAR = 24;
+const HANDLE = 22;
+
+/** A line from a part of the note to the time it was spoken, with its own springs. */
+interface Line {
+  spot: Spot;
+  alpha: Spring;
+  draw: Spring;
+  /** When this line may start drawing; lines from one block start one after another. */
+  from: number;
+  wanted: boolean;
+}
+
+/**
+ * The overview on the right: a true miniature of the note, the talk as a vertical bar, and a line from
+ * each part of the current section to the time it was spoken. Drawing method from tidb-notes-demo.html.
+ *
+ * The miniature keeps one scale. A note taller than the column scrolls inside it, the way the code
+ * overview in VS Code does, so a long note never gets squashed.
+ */
+export class Rail {
+  private width = saved.get("railWidth", 124);
+  private pending = 0;
+  private ticking = 0;
+  private last = 0;
+  private colors: Record<string, string> = {};
+  private off: (() => void)[] = [];
+  private lines = new Map<string, Line>();
+  private handle = new Spring(PAD, PAD, "control");
+  private outline = new Spring(0, 0, "microInteraction");
+  private outlined: HTMLElement | null = null;
+  private dragging: number | null = null;
+  private stageW = 0;
+
+  constructor(
+    private note: HTMLElement,
+    private stage: HTMLElement,
+    private mini: HTMLCanvasElement,
+    private map: SVGSVGElement,
+    private grip: HTMLElement,
+    private data: () => RailData,
+    private act: RailActions
+  ) {
+    const css = getComputedStyle(document.documentElement);
+    for (const k of ["main", "again", "caveat", "example", "q", "ink", "rec", "track"]) this.colors[k] = css.getPropertyValue(`--${k}`).trim();
+    // The note changing size means a new miniature; the column changing height (the video opening)
+    // only moves it, which is cheap enough to do on every frame of the animation.
+    const noteSeen = new ResizeObserver(() => this.refresh());
+    noteSeen.observe(note);
+    const stageSeen = new ResizeObserver(() => (stage.clientWidth !== this.stageW ? this.refresh() : this.drawMap()));
+    stageSeen.observe(stage);
+    this.off.push(() => (noteSeen.disconnect(), stageSeen.disconnect()));
+    this.listen();
+  }
+
+  destroy() {
+    cancelAnimationFrame(this.pending);
+    cancelAnimationFrame(this.ticking);
+    this.off.forEach((f) => f());
+  }
+
+  refresh() {
+    if (!this.pending)
+      this.pending = requestAnimationFrame(() => {
+        this.pending = 0;
+        this.drawMini();
+        this.drawMap();
+      });
+  }
+
+  /** The top of the miniature, for the talk list. */
+  thumb(): Promise<Blob | null> {
+    const g = this.geo();
+    const d = devicePixelRatio || 1;
+    const out = document.createElement("canvas");
+    out.width = 168;
+    out.height = 192;
+    const c = out.getContext("2d")!;
+    c.fillStyle = "#fff";
+    c.fillRect(0, 0, 168, 192);
+    const side = g.w * d;
+    c.drawImage(this.mini, 0, 0, side, (side * 192) / 168, 0, 0, 168, 192);
+    return new Promise((ok) => out.toBlob(ok, "image/png"));
+  }
+
+  private geo() {
+    const r = this.note.getBoundingClientRect();
+    const top = r.top + scrollY;
+    const w = Math.max(84, Math.min(this.stage.clientWidth - 84, this.width));
+    const H = this.stage.clientHeight - PAD * 2;
+    const blocks = this.note.querySelectorAll(".blk, .script p, .part");
+    const end = blocks.length ? Math.max(...[...blocks].slice(-3).map((b) => b.getBoundingClientRect().bottom)) + scrollY + 30 : top + 200;
+    const s = (w - 16) / r.width;
+    const full = (end - top) * s;
+    const most = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+    const lift = Math.max(0, full - H) * Math.min(1, Math.max(0, scrollY / most));
+    return {
+      top, w, H, s, full, lift, most,
+      x: (px: number) => 8 + (px - r.left) * s,
+      /** Inside the miniature picture. */
+      my: (docY: number) => Math.max(0, Math.min(end - top, docY - top)) * s,
+      /** On screen, inside the column. */
+      y: (docY: number) => PAD + Math.max(0, Math.min(end - top, docY - top)) * s - lift,
+    };
+  }
+
+  private drawMini() {
+    const { note, mini, stage } = this;
+    const [W, H] = [stage.clientWidth, stage.clientHeight];
+    if (!W || !H) return;
+    this.stageW = W;
+    const g = this.geo();
+    if (!Number.isFinite(g.s) || g.s <= 0) return;
+    const d = devicePixelRatio || 1;
+    const c = mini.getContext("2d")!;
+    const tall = Math.ceil(g.full) + 2;
+    mini.width = g.w * d;
+    mini.height = tall * d;
+    mini.style.width = `${g.w}px`;
+    mini.style.height = `${tall}px`;
+    (mini.parentElement as HTMLElement).style.width = `${g.w}px`;
+    this.grip.style.left = `${g.w}px`;
+    c.setTransform(d, 0, 0, d, 0, 0);
+    const clear = (v: string) => !v || v === "none" || v === "transparent" || /[,/] ?0\)$/.test(v);
+    const box = (r: DOMRect, radius: number) =>
+      new Path2D(smoothPath(g.x(r.left), g.my(r.top + scrollY), Math.max(1.5, r.width * g.s), Math.max(1.5, r.height * g.s), radius));
+
+    for (const el of note.querySelectorAll<HTMLElement>(".blk, .body *, h1, .pending")) {
+      if (el.closest("svg")) continue;
+      const s = getComputedStyle(el);
+      if (clear(s.backgroundColor) || el.matches(".playing")) continue;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      c.fillStyle = s.backgroundColor;
+      c.fill(box(r, 3));
+    }
+    for (const svg of note.querySelectorAll<SVGSVGElement>(".body svg")) {
+      const r = svg.getBoundingClientRect();
+      if (!r.width) continue;
+      if (svg.classList.contains("i")) {
+        c.fillStyle = getComputedStyle(svg).color;
+        c.beginPath();
+        c.arc(g.x(r.left + r.width / 2), g.my(r.top + r.height / 2 + scrollY), Math.max(1.4, (r.width * g.s) / 3), 0, 7);
+        c.fill();
+        continue;
+      }
+      for (const el of svg.querySelectorAll<SVGGeometryElement>("rect, path, circle, line, polyline, ellipse, polygon")) {
+        if (el.closest("defs")) continue;
+        const s = getComputedStyle(el);
+        if (!clear(s.fill) && el.tagName !== "line") {
+          c.fillStyle = s.fill;
+          c.fill(box(el.getBoundingClientRect(), el.tagName === "circle" ? 99 : 2));
+        } else if (!clear(s.stroke)) {
+          const m = el.getScreenCTM();
+          const len = el.getTotalLength();
+          if (!m || !len) continue;
+          c.beginPath();
+          for (let i = 0; i <= 12; i++) {
+            const p = el.getPointAtLength((len * i) / 12).matrixTransform(m);
+            c.lineTo(g.x(p.x), g.my(p.y + scrollY));
+          }
+          c.strokeStyle = s.stroke;
+          c.lineWidth = 1.2;
+          c.stroke();
+        }
+      }
+    }
+    // Words become short bars, one per line of text.
+    const walker = document.createTreeWalker(note, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    const done = new Set<string>();
+    while (walker.nextNode()) {
+      const el = walker.currentNode.parentElement!;
+      if (!walker.currentNode.nodeValue!.trim() || el.closest("style, svg, .tip, .listen")) continue;
+      const s = getComputedStyle(el);
+      const size = parseFloat(s.fontSize);
+      const thick = size >= 24 ? 3 : size >= 18.5 ? 2 : 1.4;
+      range.selectNodeContents(walker.currentNode);
+      c.fillStyle = s.color;
+      c.globalAlpha = size >= 24 ? 1 : size >= 18.5 ? 0.75 : 0.36;
+      for (const r of range.getClientRects()) {
+        const key = `${Math.round(r.left)},${Math.round(r.top)}`;
+        if (r.width < 3 || done.has(key)) continue;
+        done.add(key);
+        c.beginPath();
+        c.roundRect(g.x(r.left), g.my(r.top + r.height / 2 + scrollY) - thick / 2, r.width * g.s, thick, thick / 2);
+        c.fill();
+      }
+      c.globalAlpha = 1;
+    }
+  }
+
+  /** Which lines should show now: the hovered part's, or else every block of the section in view. */
+  private wanted(d: RailData) {
+    return d.spots.filter((s) => (d.hover ? s.el === d.hover : s.whole && s.section === d.section));
+  }
+
+  private keyOf = (s: Spot) => `${s.block}|${s.whole ? "" : s.el.dataset.s}|${s.start}`;
+
+  /** Bring the springs up to date with what should show, and keep animating while anything moves. */
+  private aim(d: RailData, at: (ms: number) => number) {
+    const now = performance.now() / 1000;
+    const want = new Set<string>();
+    const perEl = new Map<HTMLElement, number>();
+    for (const s of this.wanted(d)) {
+      const k = this.keyOf(s);
+      want.add(k);
+      const n = perEl.get(s.el) ?? 0;
+      perEl.set(s.el, n + 1);
+      const line = this.lines.get(k);
+      if (line) {
+        line.spot = s;
+        if (!line.wanted) (line.wanted = true), line.alpha.set(1), line.draw.set(1);
+      } else {
+        this.lines.set(k, { spot: s, alpha: new Spring(0, 1, "control"), draw: new Spring(0, 1, "layout"), from: now + n * 0.07, wanted: true });
+      }
+    }
+    for (const [k, line] of this.lines) {
+      if (want.has(k)) continue;
+      if (line.wanted) (line.wanted = false), line.alpha.set(0);
+    }
+    if (this.dragging === null) this.handle.set(at(d.now), d.live);
+    const el = d.hover && d.hover.closest(".blk") ? d.hover : null;
+    if (el) this.outlined = el;
+    this.outline.set(el ? 1 : 0);
+  }
+
+  private tick = (t: number) => {
+    this.ticking = 0;
+    const dt = this.last ? Math.min(0.05, (t - this.last) / 1000) : 1 / 60;
+    this.last = t;
+    const now = t / 1000;
+    let moving = false;
+    for (const [k, line] of this.lines) {
+      moving = line.alpha.step(dt) || moving;
+      if (now >= line.from) moving = line.draw.step(dt) || moving;
+      else moving = true;
+      if (!line.wanted && line.alpha.value < 0.01) this.lines.delete(k);
+    }
+    moving = this.handle.step(dt) || moving;
+    moving = this.outline.step(dt) || moving;
+    this.render();
+    if (moving) this.ticking = requestAnimationFrame(this.tick);
+    else this.last = 0;
+  };
+
+  drawMap() {
+    const d = this.data();
+    const g = this.geo();
+    if (!Number.isFinite(g.s) || !Number.isFinite(g.lift)) return;
+    this.mini.style.transform = `translateY(${-g.lift}px)`;
+    this.aim(d, (ms) => PAD + Math.min(1, ms / Math.max(1, d.duration)) * g.H);
+    // Draw now as well, so the lines never trail the miniature by a frame while scrolling.
+    this.render();
+    if (!this.ticking) this.ticking = requestAnimationFrame(this.tick);
+  }
+
+  private render() {
+    const W = this.map.clientWidth;
+    if (!W) return;
+    const d = this.data();
+    const g = this.geo();
+    // While the page is being resized the note can briefly have no width.
+    if (!Number.isFinite(g.s) || !Number.isFinite(g.lift)) return;
+    const X = W - BAR;
+    const C = this.colors;
+    const at = (ms: number) => PAD + Math.min(1, ms / Math.max(1, d.duration)) * g.H;
+    const part = (s: Spot, i: number, min: number, extra: string) =>
+      `<path class="hit" data-i="${i}" d="${smoothPath(X, at(s.start), BAR, Math.max(min, at(s.end) - at(s.start) - 1.5), 8)}" fill="${C[s.kind]}" ${extra}/>`;
+    const index = new Map(d.spots.map((s, i) => [s, i]));
+    const shown = new Set([...this.lines.values()].filter((l) => l.wanted).map((l) => l.spot));
+
+    // A wide, unseen strip makes the bar easy to grab; the visible bar stays slim.
+    let out = `<rect class="hit grab" data-bar x="${X - 10}" y="0" width="${BAR + 20}" height="${g.H + PAD * 2}" fill="transparent"/>`;
+    out += `<path class="hit grab" data-bar d="${capsulePath(X, PAD, BAR, g.H)}" fill="${C.track}"/>`;
+    d.spots.forEach((s, i) => (out += s.whole && !shown.has(s) ? part(s, i, 4, 'opacity=".3"') : ""));
+
+    if (this.outlined && this.outline.value > 0.01 && this.outlined.isConnected) {
+      const r = this.outlined.getBoundingClientRect();
+      const y = g.y(r.top + scrollY);
+      out += `<path d="${smoothPath(g.x(r.left) - 2, y - 2, r.width * g.s + 4, Math.max(6, r.height * g.s + 4), 5)}" fill="none" stroke="${C.ink}" stroke-width="1.6" opacity="${this.outline.value}"/>`;
+    }
+
+    for (const line of this.lines.values()) {
+      const s = line.spot;
+      if (!s.el.isConnected) continue;
+      const i = index.get(s) ?? -1;
+      const r = s.el.getBoundingClientRect();
+      const y0 = g.y(r.top + r.height / 2 + scrollY);
+      const y1 = (at(s.start) + at(s.end)) / 2;
+      const [a, b] = [g.w + 4, X - 4];
+      const m = (b - a) / 2;
+      const o = Math.max(0, Math.min(1, line.alpha.value));
+      const drawn = Math.max(0, Math.min(1, line.draw.value));
+      out += `<path d="M${a},${y0} C${a + m},${y0} ${b - m},${y1} ${b},${y1}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="${1 - drawn}" fill="none" stroke="${C[s.kind]}" stroke-width="${d.hover ? 3.5 : 2.5}" stroke-linecap="round" opacity="${o}"/>`;
+      out += `<circle cx="${a}" cy="${y0}" r="3.5" fill="${C[s.kind]}" opacity="${o}"/>`;
+      if (i >= 0) out += part(s, i, 7, `opacity="${0.3 + 0.7 * o * drawn}"`);
+    }
+    d.questions.forEach((q, i) => (out += `<circle class="hit" data-q="${i}" cx="${X - 12}" cy="${at(q.askedAtMs)}" r="8" fill="${C.q}" stroke="#fff" stroke-width="2.5"/>`));
+    const [f0, f1] = [g.y(scrollY), g.y(scrollY + innerHeight)];
+    out += `<path d="${smoothPath(1.5, f0, g.w - 3, Math.max(12, f1 - f0), 11)}" fill="${C.ink}" fill-opacity=".07" stroke="${C.ink}" stroke-width="2"/>`;
+
+    if (d.live) {
+      out += `<rect x="${X - 5}" y="${at(d.now) - 2}" width="${BAR + 10}" height="4" rx="2" fill="${C.rec}"/>`;
+    } else {
+      // A capsule handle with three grip lines, so it reads as something to drag.
+      const hy = Math.max(PAD + HANDLE / 2, Math.min(PAD + g.H - HANDLE / 2, this.handle.value));
+      const hx = X - 5;
+      const hw = BAR + 10;
+      out += `<g class="hit grab" data-bar data-handle><path d="${capsulePath(hx, hy - HANDLE / 2, hw, HANDLE)}" fill="${C.ink}" stroke="#fff" stroke-width="2"/>`;
+      for (const k of [-4, 0, 4]) out += `<rect x="${hx + hw / 2 - 6}" y="${hy + k - 0.75}" width="12" height="1.5" rx=".75" fill="#fff"/>`;
+      out += `</g>`;
+    }
+    this.map.innerHTML = out;
+  }
+
+  private listen() {
+    const on = <K extends keyof HTMLElementEventMap>(el: Element, type: K, fn: (e: HTMLElementEventMap[K]) => void) => {
+      el.addEventListener(type, fn as EventListener);
+      this.off.push(() => el.removeEventListener(type, fn as EventListener));
+    };
+    const pick = (e: Event) => {
+      const t = e.target as Element;
+      const spot = t.closest<SVGElement>("[data-i]")?.dataset.i;
+      const q = t.closest<SVGElement>("[data-q]")?.dataset.q;
+      const d = this.data();
+      return { spot: spot ? d.spots[+spot] : undefined, q: q ? d.questions[+q] : undefined, bar: t.closest("[data-bar]") };
+    };
+    const timeAt = (e: MouseEvent) =>
+      Math.max(0, Math.min(1, (e.clientY - this.map.getBoundingClientRect().top - PAD) / this.geo().H)) * this.data().duration;
+
+    on(this.map as unknown as HTMLElement, "mousemove", (e) => {
+      if (this.dragging !== null) return;
+      const { spot, q, bar } = pick(e);
+      if (spot) this.act.tip(e, `${T.kinds[spot.kind as SourceKind]} ${fmt(spot.start)}`, this.colors[spot.kind]);
+      else if (q) this.act.tip(e, q.question);
+      else this.act.tip(bar ? e : null, fmt(timeAt(e)));
+    });
+    on(this.map as unknown as HTMLElement, "mouseleave", () => this.dragging === null && this.act.tip(null));
+
+    // The talk bar: click to play a part, or hold and drag the handle (or anywhere on the bar) to scrub.
+    // The svg is redrawn every frame, so the drag is held by the column, which stays.
+    let press: { y: number; spot?: Spot; q?: LiveQuestion; moved: boolean } | null = null;
+    on(this.stage, "pointerdown", (e) => {
+      if (e.button !== 0 || this.data().live) return;
+      const { spot, q, bar } = pick(e);
+      if (!spot && !q && !bar) return;
+      press = { y: e.clientY, spot, q, moved: false };
+      this.stage.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    on(this.stage, "pointermove", (e) => {
+      if (!press) return;
+      if (!press.moved && Math.abs(e.clientY - press.y) < 3) return;
+      if (!press.moved) (press.moved = true), document.body.classList.add("scrubbing");
+      const ms = timeAt(e);
+      this.dragging = ms;
+      this.handle.set(PAD + (ms / Math.max(1, this.data().duration)) * this.geo().H, true);
+      this.act.seek(ms);
+      this.act.tip(e, fmt(ms));
+      this.drawMap();
+    });
+    const release = (e: PointerEvent) => {
+      if (!press) return;
+      const p = press;
+      press = null;
+      document.body.classList.remove("scrubbing");
+      if (p.moved) {
+        const ms = this.dragging ?? timeAt(e);
+        this.dragging = null;
+        this.act.tip(null);
+        this.act.play(ms, spotAt(this.data().spots, ms));
+      } else if (p.spot) this.act.play(p.spot.start, p.spot);
+      else if (p.q) this.act.ask();
+      else this.act.play(timeAt(e), spotAt(this.data().spots, timeAt(e)));
+      this.drawMap();
+    };
+    on(this.stage, "pointerup", release);
+    on(this.stage, "pointercancel", release);
+
+    // The miniature: drag the frame to scroll; click elsewhere to glide there.
+    let grab: { y: number; scroll: number; ratio: number } | null = null;
+    let glide: { stop: () => void } | null = null;
+    on(this.mini, "pointerdown", (e) => {
+      if (e.button !== 0) return;
+      glide?.stop();
+      const g = this.geo();
+      const box = this.mini.parentElement!.getBoundingClientRect();
+      const docY = g.top + (e.clientY - box.top + g.lift) / g.s;
+      const inFrame = docY >= scrollY && docY <= scrollY + innerHeight;
+      // How far the frame moves on screen per pixel of page scroll, including the miniature's own scroll.
+      const rate = Math.max(0.02, g.s - Math.max(0, g.full - g.H) / g.most);
+      grab = { y: e.clientY, scroll: scrollY, ratio: 1 / rate };
+      this.mini.setPointerCapture(e.pointerId);
+      if (!inFrame) {
+        const target = Math.max(0, Math.min(g.most, docY - innerHeight / 2));
+        glide = animate(scrollY, target, { ...spring("navigation"), onUpdate: (v) => scrollTo({ top: v, behavior: "instant" }) });
+        grab.scroll = target;
+      }
+    });
+    on(this.mini, "pointermove", (e) => {
+      if (!grab) return;
+      if (Math.abs(e.clientY - grab.y) > 2) glide?.stop();
+      scrollTo({ top: grab.scroll + (e.clientY - grab.y) * grab.ratio, behavior: "instant" });
+    });
+    on(this.mini, "pointerup", () => (grab = null));
+
+    let from: number | null = null;
+    on(this.grip, "pointerdown", (e) => {
+      from = e.clientX - this.geo().w;
+      this.grip.setPointerCapture(e.pointerId);
+    });
+    on(this.grip, "pointermove", (e) => {
+      if (from === null) return;
+      this.width = Math.max(84, Math.min(this.stage.clientWidth - 84, e.clientX - from));
+      this.refresh();
+    });
+    on(this.grip, "pointerup", () => {
+      from = null;
+      saved.set("railWidth", this.width);
+    });
+  }
+}

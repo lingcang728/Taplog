@@ -6,6 +6,7 @@ import { CONFIG, createPiModel, loadPrompt } from "../config.js";
 import {
   appendLog,
   fmtMs,
+  readMeta,
   resolveNoteTimestamps,
   talkDir,
   updateMeta,
@@ -17,9 +18,11 @@ import type {
   NoteDocument,
   NoteSection,
   NoteSource,
+  PlainItem,
   TalkPalette,
   TranscriptSentence,
 } from "../types.js";
+import { plainText } from "../types.js";
 
 const SourceSchema = Type.Object({
   sentences: Type.Array(Type.Number(), {
@@ -36,8 +39,14 @@ const SourceSchema = Type.Object({
 });
 
 const SavePlanParams = Type.Object({
-  kicker: Type.String({ description: "Short domain kicker tag, e.g. DISTRIBUTED ML · TENSORFLOW" }),
   title: Type.String(),
+  tags: Type.Optional(
+    Type.Array(Type.String(), {
+      minItems: 2,
+      maxItems: 5,
+      description: "2-5 short topic tags in the talk's language (1-3 words each), for finding the talk later",
+    })
+  ),
   lead: Type.String({ description: "1-2 natural framing sentences" }),
   colorCues: Type.String({ description: "Concrete color cues from this talk" }),
   palette: Type.Object({
@@ -49,8 +58,6 @@ const SavePlanParams = Type.Object({
     c2Soft: Type.String(),
     c3: Type.String(),
     c3Soft: Type.String(),
-    themeDark: Type.Optional(Type.String()),
-    themeSoftDark: Type.Optional(Type.String()),
   }),
   sections: Type.Array(
     Type.Object({
@@ -70,6 +77,14 @@ const SavePlanParams = Type.Object({
   ),
 });
 
+const PlainSchema = Type.Array(
+  Type.Object({
+    text: Type.String(),
+    s: Type.Array(Type.Number(), { minItems: 2, maxItems: 2, description: "[startSentenceId, endSentenceId]" }),
+  }),
+  { minItems: 1, description: "2-4 plain text lines carrying the same facts as html, each with its own sentence range" }
+);
+
 const SaveSectionParams = Type.Object({
   sectionId: Type.String(),
   sectionCss: Type.Optional(
@@ -83,7 +98,7 @@ const SaveSectionParams = Type.Object({
         description:
           "Diagram-first HTML/CSS/SVG following visual-note-rules.md. Wrap visuals in <figure class='fig' data-visual-type='...' data-visual-relation='...' data-visual-source='...'>.",
       }),
-      plain: Type.Array(Type.String(), { minItems: 1 }),
+      plain: PlainSchema,
       sources: Type.Array(SourceSchema, { minItems: 1 }),
     }),
     { minItems: 1 }
@@ -93,8 +108,8 @@ const SaveSectionParams = Type.Object({
 interface RewriteCheckpoint {
   model: string;
   plan?: {
-    kicker: string;
     title: string;
+    tags?: string[];
     lead: string;
     colorCues: string;
     palette: TalkPalette;
@@ -118,6 +133,46 @@ interface RewriteCheckpoint {
 
 export interface RewriteCallbacks {
   onProgress?: (stage: string, pct: number) => void;
+  /** The plan, then each finished section, so the page can fill in while the rest is written. */
+  onDraft?: (note: NoteDocument) => void;
+  onStep?: (done: number, total: number) => void;
+}
+
+/** What the rewrite has so far: every section's title, and the blocks of finished sections. */
+export function draftNote(talkId: string, sentences: TranscriptSentence[]): NoteDocument | null {
+  try {
+    const ckpt = JSON.parse(fs.readFileSync(path.join(talkDir(talkId), "rewrite-checkpoint.json"), "utf8")) as RewriteCheckpoint;
+    return ckpt.plan ? assemble(ckpt, sentences, "draft") : null;
+  } catch {
+    return null;
+  }
+}
+
+function assemble(ckpt: RewriteCheckpoint, sentences: TranscriptSentence[], version: NoteDocument["version"]): NoteDocument {
+  const plan = ckpt.plan!;
+  const range = (s: (typeof plan.sections)[0]) => {
+    const ids = s.blockOutline.flatMap((b) => b.sources.flatMap((x) => x.sentences));
+    return ids.length ? ([Math.min(...ids), Math.max(...ids)] as [number, number]) : undefined;
+  };
+  return resolveNoteTimestamps(
+    {
+      version,
+      model: ckpt.model,
+      generatedAt: new Date().toISOString(),
+      title: plan.title,
+      lead: plan.lead,
+      colorCues: plan.colorCues,
+      palette: plan.palette,
+      sections: plan.sections.map((s) => ({
+        id: s.id,
+        title: s.title,
+        sectionCss: ckpt.completedSections[s.id]?.sectionCss || "",
+        ...(version === "draft" && !ckpt.completedSections[s.id] ? { pending: range(s) } : {}),
+      })),
+      blocks: plan.sections.flatMap((s) => ckpt.completedSections[s.id]?.blocks || []),
+    },
+    sentences
+  );
 }
 
 export async function runFullRewriteAgent(
@@ -156,7 +211,7 @@ export async function runFullRewriteAgent(
     const liveRef =
       liveNote && liveNote.blocks.length > 0
         ? `\n\nLIVE-RECORDING NOTES FOR REFERENCE (reorganize freely):\n${liveNote.blocks
-            .map((b) => `- ${b.title}: ${b.plain.join(" / ")}`)
+            .map((b) => `- ${b.title}: ${b.plain.map(plainText).join(" / ")}`)
             .join("\n")}`
         : "";
 
@@ -200,8 +255,8 @@ export async function runFullRewriteAgent(
             };
           }
           ckpt.plan = {
-            kicker: params.kicker,
             title: params.title,
+            tags: params.tags?.map((t) => t.trim()).filter(Boolean).slice(0, 5),
             lead: params.lead,
             colorCues: params.colorCues,
             palette: params.palette,
@@ -272,6 +327,12 @@ export async function runFullRewriteAgent(
   // Stage 2: Per-section Pi Agent with immediate validation & checkpointing (resumable + retry!)
   const plan = ckpt.plan!;
   const totalSections = plan.sections.length;
+  // Give the talk its real name and tags as soon as the plan is known, not after every section.
+  updateMeta(talkId, {
+    ...(readMeta(talkId)?.titleByUser ? {} : { title: plan.title }),
+    ...(plan.tags?.length ? { tags: plan.tags } : {}),
+  });
+  callbacks.onDraft?.(assemble(ckpt, sentences, "draft"));
 
   async function buildOneSection(secIdx: number): Promise<void> {
     const sec = plan.sections[secIdx];
@@ -308,7 +369,7 @@ export async function runFullRewriteAgent(
               section: sec.id,
               title: b.title,
               html: b.html,
-              plain: b.plain,
+              plain: b.plain as PlainItem[],
               sources: b.sources as NoteSource[],
               rev: 1,
             };
@@ -317,6 +378,7 @@ export async function runFullRewriteAgent(
             built.push(blk);
           }
           if (errs.length > 0) {
+            appendLog(talkId, { kind: "rewrite", model: modelId, detail: { stage: `section:${sec.id}`, rejected: errs } });
             return {
               content: [
                 {
@@ -358,7 +420,6 @@ export async function runFullRewriteAgent(
         await secAgent.prompt(
           `TALK THEME & PALETTE:\n${JSON.stringify(
             {
-              kicker: plan.kicker,
               title: plan.title,
               colorCues: plan.colorCues,
               palette: plan.palette,
@@ -402,25 +463,23 @@ export async function runFullRewriteAgent(
     }
   }
 
-  // Run sections with bounded concurrency (2) so upstream gateway never drops sockets
+  // Two sections at a time so the upstream gateway never drops sockets. A free worker takes the next
+  // section at once, in reading order, so the top of the note is ready first.
   let doneCount = Object.keys(ckpt.completedSections).length;
-  for (let i = 0; i < totalSections; i += 2) {
-    const idxs = [i, i + 1].filter((x) => x < totalSections);
-    callbacks.onProgress?.(
-      `Generating visual sections (${doneCount + 1}/${totalSections})...`,
-      Math.round(20 + (doneCount / totalSections) * 70)
-    );
-    await Promise.all(
-      idxs.map(async (idx) => {
-        await buildOneSection(idx);
-        doneCount = Object.keys(ckpt.completedSections).length;
-        callbacks.onProgress?.(
-          `Generated section ${doneCount}/${totalSections}`,
-          Math.round(20 + (doneCount / totalSections) * 70)
-        );
-      })
-    );
-  }
+  callbacks.onStep?.(doneCount, totalSections);
+  callbacks.onProgress?.(`Generating visual sections (${doneCount + 1}/${totalSections})...`, Math.round(20 + (doneCount / totalSections) * 70));
+  let next = 0;
+  const worker = async () => {
+    while (next < totalSections) {
+      const idx = next++;
+      await buildOneSection(idx);
+      doneCount = Object.keys(ckpt.completedSections).length;
+      callbacks.onStep?.(doneCount, totalSections);
+      callbacks.onDraft?.(assemble(ckpt, sentences, "draft"));
+      callbacks.onProgress?.(`Generated section ${doneCount}/${totalSections}`, Math.round(20 + (doneCount / totalSections) * 70));
+    }
+  };
+  await Promise.all([worker(), worker()]);
 
   // Assemble final NoteDocument
   const sections: NoteSection[] = plan.sections.map((s) => ({
@@ -448,7 +507,6 @@ export async function runFullRewriteAgent(
       version: "final",
       model: modelId,
       generatedAt: new Date().toISOString(),
-      kicker: plan.kicker,
       title: plan.title,
       lead: plan.lead,
       colorCues: plan.colorCues,
@@ -461,6 +519,9 @@ export async function runFullRewriteAgent(
 
   writeNote(talkId, finalNote);
   updateMeta(talkId, {
+    ...(readMeta(talkId)?.titleByUser ? {} : { title: plan.title }),
+    ...(plan.tags?.length ? { tags: plan.tags } : {}),
+    progress: undefined,
     status: "ready",
     hasFinalNote: true,
     errorMessage: undefined,

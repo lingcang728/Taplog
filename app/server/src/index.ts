@@ -1,12 +1,16 @@
-import http from "node:http";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
-import { WebSocketServer, WebSocket } from "ws";
+import { WebSocketServer } from "ws";
+import { runQaAgent } from "./agents/qa-agent.js";
+import { draftNote } from "./agents/rewrite-agent.js";
+import { parseSrtOrVtt, probeMedia } from "./asr.js";
 import { CONFIG } from "./config.js";
+import { broadcast, join } from "./hub.js";
+import { finishTalk, isBusy } from "./jobs.js";
+import { LiveSession, recover } from "./live.js";
 import {
-  appendLog,
   appendQuestion,
-  appendSentence,
   createTalkId,
   deleteTalk,
   ensureTalkDir,
@@ -22,36 +26,20 @@ import {
   writeNote,
   writeTranscript,
 } from "./store.js";
-import {
-  parseSrtOrVtt,
-  probeMedia,
-  RealtimeAsrSession,
-  remuxMediaSeekable,
-  transcribeMediaFile,
-} from "./asr.js";
-import { runQaAgent } from "./agents/qa-agent.js";
-import { LiveNotesController } from "./agents/live-notes-agent.js";
-import { runFullRewriteAgent } from "./agents/rewrite-agent.js";
 import type { LiveQuestion, TalkMeta } from "./types.js";
-
-// Broadcast channel per talkId so Note Page receives live rewrite progress
-const talkSockets = new Map<string, Set<WebSocket>>();
-const activeRewrites = new Set<string>();
-function broadcast(talkId: string, msg: Record<string, unknown>): void {
-  const set = talkSockets.get(talkId);
-  if (!set) return;
-  const payload = JSON.stringify(msg);
-  for (const ws of set) {
-    if (ws.readyState === WebSocket.OPEN) ws.send(payload);
-  }
-}
 
 function sendJson(res: http.ServerResponse, status: number, data: unknown): void {
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
-    "Access-Control-Allow-Origin": "*",
   });
   res.end(JSON.stringify(data));
+}
+
+/** The server has no login, so only our own page may call it. */
+function sameOrigin(req: http.IncomingMessage): boolean {
+  const own = /^(127\.0\.0\.1|localhost)(:\d+)?$/;
+  const origin = req.headers.origin;
+  return own.test(req.headers.host || "") && (!origin || own.test(origin.replace(/^https?:\/\//, "")));
 }
 
 async function readBodyBuffer(req: http.IncomingMessage): Promise<Buffer> {
@@ -76,15 +64,7 @@ function contentTypeFor(fileName: string): string {
 }
 
 const server = http.createServer(async (req, res) => {
-  if (req.method === "OPTIONS") {
-    res.writeHead(204, {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET,POST,DELETE,OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type,X-File-Name,X-Talk-Title",
-    });
-    res.end();
-    return;
-  }
+  if (!sameOrigin(req)) return sendJson(res, 403, { error: "Other sites may not use this server" });
 
   const url = new URL(req.url || "/", `http://${CONFIG.host}:${CONFIG.port}`);
   const p = url.pathname;
@@ -106,7 +86,14 @@ const server = http.createServer(async (req, res) => {
 
     // List all talks
     if (req.method === "GET" && p === "/api/talks") {
-      return sendJson(res, 200, { talks: listTalks() });
+      const thumbAt = (id: string) => {
+        try {
+          return fs.statSync(path.join(talkDir(id), "thumb.png")).mtimeMs;
+        } catch {
+          return undefined;
+        }
+      };
+      return sendJson(res, 200, { talks: listTalks().map((t) => ({ ...t, thumbAt: thumbAt(t.id) })) });
     }
 
     // Create a new live recording talk
@@ -120,7 +107,7 @@ const server = http.createServer(async (req, res) => {
       ensureTalkDir(id);
       const meta: TalkMeta = {
         id,
-        title: (body.title || "").trim() || `Live Talk ${new Date().toLocaleString()}`,
+        title: (body.title || "").trim() || new Date().toLocaleString(),
         createdAt: new Date().toISOString(),
         durationMs: 0,
         language: "auto",
@@ -163,6 +150,7 @@ const server = http.createServer(async (req, res) => {
           (body.title || "").trim() ||
           path.basename(body.mediaPath, ext).replace(/^YT_[^_]+_/, ""),
         speaker: body.speaker,
+        titleByUser: Boolean(body.title?.trim()),
         createdAt: new Date().toISOString(),
         durationMs: probed.durationMs,
         language: "en",
@@ -176,39 +164,10 @@ const server = http.createServer(async (req, res) => {
       };
       writeMeta(meta);
 
-      // Run import pipeline asynchronously so UI immediately navigates & streams status
-      (async () => {
-        try {
-          let sentences;
-          if (body.srtPath && fs.existsSync(body.srtPath)) {
-            sentences = parseSrtOrVtt(fs.readFileSync(body.srtPath, "utf8"));
-            writeTranscript(id, sentences);
-            broadcast(id, { type: "status", status: "transcribed", sentencesCount: sentences.length });
-          } else {
-            sentences = await transcribeMediaFile(destMedia, dir, (stage) => {
-              broadcast(id, { type: "progress", stage, pct: 8 });
-            });
-            writeTranscript(id, sentences);
-          }
-          if (body.autoRewrite !== false) {
-            activeRewrites.add(id);
-            try {
-              const finalNote = await runFullRewriteAgent(id, sentences, null, undefined, {
-                onProgress: (stage, pct) => broadcast(id, { type: "progress", stage, pct }),
-              });
-              broadcast(id, { type: "rewrite_done", note: finalNote });
-            } finally {
-              activeRewrites.delete(id);
-            }
-          } else {
-            updateMeta(id, { status: "ready" });
-            broadcast(id, { type: "status", status: "ready" });
-          }
-        } catch (err: any) {
-          updateMeta(id, { status: "error", errorMessage: err?.message || String(err) });
-          broadcast(id, { type: "error", error: err?.message || String(err) });
-        }
-      })();
+      if (body.srtPath && fs.existsSync(body.srtPath)) {
+        writeTranscript(id, parseSrtOrVtt(fs.readFileSync(body.srtPath, "utf8")));
+      }
+      finishTalk(id, { rewrite: body.autoRewrite !== false });
 
       return sendJson(res, 201, { talk: meta });
     }
@@ -246,26 +205,7 @@ const server = http.createServer(async (req, res) => {
       };
       writeMeta(meta);
 
-      (async () => {
-        try {
-          const sentences = await transcribeMediaFile(destMedia, dir, (stage) => {
-            broadcast(id, { type: "progress", stage, pct: 8 });
-          });
-          writeTranscript(id, sentences);
-          activeRewrites.add(id);
-          try {
-            const finalNote = await runFullRewriteAgent(id, sentences, null, undefined, {
-              onProgress: (stage, pct) => broadcast(id, { type: "progress", stage, pct }),
-            });
-            broadcast(id, { type: "rewrite_done", note: finalNote });
-          } finally {
-            activeRewrites.delete(id);
-          }
-        } catch (err: any) {
-          updateMeta(id, { status: "error", errorMessage: err?.message || String(err) });
-          broadcast(id, { type: "error", error: err?.message || String(err) });
-        }
-      })();
+      finishTalk(id);
 
       return sendJson(res, 201, { talk: meta });
     }
@@ -283,6 +223,7 @@ const server = http.createServer(async (req, res) => {
         const liveNote = readNote(talkId, "live");
         const finalNote = readNote(talkId, "final");
         const frozenNote = readNote(talkId, "frozen");
+        const draft = !finalNote && !frozenNote ? draftNote(talkId, sentences) : null;
         const questions = readQuestions(talkId);
         return sendJson(res, 200, {
           talk: meta,
@@ -290,16 +231,46 @@ const server = http.createServer(async (req, res) => {
           liveNote: liveNote ? resolveNoteTimestamps(liveNote, sentences) : null,
           finalNote: finalNote ? resolveNoteTimestamps(finalNote, sentences) : null,
           frozenNote: frozenNote ? resolveNoteTimestamps(frozenNote, sentences) : null,
+          draftNote: draft,
           questions,
         });
       }
 
+      if (req.method === "PATCH" && sub === "") {
+        const { title } = await readJsonBody<{ title?: string }>(req);
+        if (!title?.trim()) return sendJson(res, 400, { error: "Empty title" });
+        return sendJson(res, 200, { talk: updateMeta(talkId, { title: title.trim(), titleByUser: true }) });
+      }
+
+      // The recording page was closed. Finish at once instead of waiting for it to come back.
+      if (req.method === "POST" && sub === "end") {
+        LiveSession.find(talkId)?.stop();
+        return sendJson(res, 202, { ok: true });
+      }
+
       if (req.method === "DELETE" && sub === "") {
+        if (LiveSession.find(talkId) || isBusy(talkId)) return sendJson(res, 409, { error: "Still working on this talk" });
         deleteTalk(talkId);
         return sendJson(res, 200, { ok: true });
       }
 
       // Range-capable media streaming for instant right-click seek (supports GET and HEAD)
+      // A small picture of the note for the talk list, drawn by the page from its overview.
+      if (sub === "thumb") {
+        const file = path.join(talkDir(talkId), "thumb.png");
+        if (req.method === "PUT") {
+          const buf = await readBodyBuffer(req);
+          if (buf.length > 2_000_000 || buf.subarray(1, 4).toString() !== "PNG") return sendJson(res, 400, { error: "Not a PNG" });
+          fs.writeFileSync(file, buf);
+          return sendJson(res, 200, { ok: true });
+        }
+        if (req.method === "GET") {
+          if (!fs.existsSync(file)) return sendJson(res, 404, { error: "No picture yet" });
+          res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "no-cache" });
+          return res.end(fs.readFileSync(file));
+        }
+      }
+
       if ((req.method === "GET" || req.method === "HEAD") && sub === "media") {
         const mediaPath = path.join(talkDir(talkId), meta.mediaFile);
         if (!fs.existsSync(mediaPath)) return sendJson(res, 404, { error: "Media missing" });
@@ -311,8 +282,7 @@ const server = http.createServer(async (req, res) => {
           if (!match) {
             res.writeHead(416, {
               "Content-Range": `bytes */${stat.size}`,
-              "Access-Control-Allow-Origin": "*",
-            });
+                      });
             res.end();
             return;
           }
@@ -330,8 +300,7 @@ const server = http.createServer(async (req, res) => {
           if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= stat.size || start > end) {
             res.writeHead(416, {
               "Content-Range": `bytes */${stat.size}`,
-              "Access-Control-Allow-Origin": "*",
-            });
+                      });
             res.end();
             return;
           }
@@ -340,8 +309,7 @@ const server = http.createServer(async (req, res) => {
             "Accept-Ranges": "bytes",
             "Content-Length": end - start + 1,
             "Content-Type": ct,
-            "Access-Control-Allow-Origin": "*",
-            "Access-Control-Expose-Headers": "Content-Range, Accept-Ranges, Content-Length",
+                    "Access-Control-Expose-Headers": "Content-Range, Accept-Ranges, Content-Length",
           });
           if (req.method === "HEAD") {
             res.end();
@@ -358,8 +326,7 @@ const server = http.createServer(async (req, res) => {
             "Content-Length": stat.size,
             "Accept-Ranges": "bytes",
             "Content-Type": ct,
-            "Access-Control-Allow-Origin": "*",
-            "Access-Control-Expose-Headers": "Content-Range, Accept-Ranges, Content-Length",
+                    "Access-Control-Expose-Headers": "Content-Range, Accept-Ranges, Content-Length",
           });
           if (req.method === "HEAD") {
             res.end();
@@ -377,35 +344,11 @@ const server = http.createServer(async (req, res) => {
 
       // Trigger or resume full-talk Pi Agent rewrite
       if (req.method === "POST" && sub === "rewrite") {
-        const body = await readJsonBody<{ model?: string }>(req).catch(() => ({} as { model?: string }));
-        const sentences = readTranscript(talkId);
-        if (sentences.length === 0) {
-          return sendJson(res, 400, { error: "No transcript sentences yet" });
-        }
-        if (activeRewrites.has(talkId)) {
-          return sendJson(res, 202, { ok: true, status: "generating", alreadyRunning: true });
-        }
-        const liveNote = readNote(talkId, "live");
-        updateMeta(talkId, { status: "generating", errorMessage: undefined });
-        activeRewrites.add(talkId);
-        (async () => {
-          try {
-            const finalNote = await runFullRewriteAgent(
-              talkId,
-              sentences,
-              liveNote,
-              body.model,
-              { onProgress: (stage, pct) => broadcast(talkId, { type: "progress", stage, pct }) }
-            );
-            broadcast(talkId, { type: "rewrite_done", note: finalNote });
-          } catch (err: any) {
-            updateMeta(talkId, { status: "error", errorMessage: err?.message || String(err) });
-            broadcast(talkId, { type: "error", error: err?.message || String(err) });
-          } finally {
-            activeRewrites.delete(talkId);
-          }
-        })();
-        return sendJson(res, 202, { ok: true, status: "generating" });
+        const body = await readJsonBody<{ model?: string; again?: boolean }>(req).catch(() => ({} as { model?: string; again?: boolean }));
+        // "again" throws away an unfinished attempt; a plain retry continues it.
+        if (body.again) fs.rmSync(path.join(talkDir(talkId), "rewrite-checkpoint.json"), { force: true });
+        finishTalk(talkId, { model: body.model });
+        return sendJson(res, 202, { ok: true });
       }
 
       // Freeze verified final note for Stage 5 formal testing
@@ -426,7 +369,7 @@ const server = http.createServer(async (req, res) => {
         }>(req);
         if (!body.question?.trim()) return sendJson(res, 400, { error: "Empty question" });
 
-        const sentences = readTranscript(talkId);
+        const sentences = LiveSession.find(talkId)?.heard() ?? readTranscript(talkId);
         const activeNote =
           readNote(talkId, "frozen") || readNote(talkId, "final") || readNote(talkId, "live");
 
@@ -435,8 +378,7 @@ const server = http.createServer(async (req, res) => {
           "Cache-Control": "no-cache, no-transform",
           Connection: "keep-alive",
           "X-Accel-Buffering": "no",
-          "Access-Control-Allow-Origin": "*",
-        });
+              });
         res.flushHeaders?.();
         let closed = false;
         req.on("close", () => {
@@ -491,185 +433,18 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-// WebSocket server for both live recording (/ws/live/:talkId) and note progress (/ws/talk/:talkId)
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({ server, verifyClient: ({ req }: { req: http.IncomingMessage }) => sameOrigin(req) });
 
 wss.on("connection", (ws, req) => {
-  const url = new URL(req.url || "/", `http://${CONFIG.host}:${CONFIG.port}`);
-
-  // Watch-only progress socket for Note Page
-  const mWatch = url.pathname.match(/^\/ws\/talk\/([a-zA-Z0-9_-]+)$/);
-  if (mWatch) {
-    const talkId = mWatch[1];
-    if (!talkSockets.has(talkId)) talkSockets.set(talkId, new Set());
-    talkSockets.get(talkId)!.add(ws);
-    ws.on("close", () => talkSockets.get(talkId)?.delete(ws));
-    return;
-  }
-
-  // Live recording + ASR + live-growing notes socket
-  const mLive = url.pathname.match(/^\/ws\/live\/([a-zA-Z0-9_-]+)$/);
-  if (!mLive) {
-    ws.close(1008, "Unknown WebSocket path");
-    return;
-  }
-
-  const talkId = mLive[1];
-  const meta = readMeta(talkId);
-  if (!meta) {
-    ws.close(1008, "Talk not found");
-    return;
-  }
-
-  if (!talkSockets.has(talkId)) talkSockets.set(talkId, new Set());
-  talkSockets.get(talkId)!.add(ws);
-
-  const dir = ensureTalkDir(talkId);
-  const rawMediaPath = path.join(dir, "_raw.webm");
-  const finalMediaPath = path.join(dir, meta.mediaFile || "media.webm");
-  const mediaStream = fs.createWriteStream(rawMediaPath, { flags: "a" });
-  let stopping = false;
-  let stoppedCleanly = false;
-
-  const sentences = readTranscript(talkId);
-  const liveCtrl = new LiveNotesController(talkId, readNote(talkId, "live"), {
-    onBlockAdded: (note, block) => {
-      broadcast(talkId, { type: "note_block_added", note, block });
-    },
-    onBlockReplaced: (note, block, reason) => {
-      broadcast(talkId, { type: "note_block_replaced", note, block, reason });
-    },
-    onStatus: (status, detail) => {
-      broadcast(talkId, { type: "notes_status", status, detail });
-    },
-  });
-
-  const asr = new RealtimeAsrSession(
-    {
-      onInterim: (text, beginMs) => {
-        broadcast(talkId, { type: "asr_interim", text, beginMs });
-      },
-      onFinal: (sentence) => {
-        sentences.push(sentence);
-        appendSentence(talkId, sentence);
-        broadcast(talkId, { type: "asr_final", sentence });
-        if (liveCtrl.shouldTrigger(sentences)) {
-          liveCtrl.runRound(sentences).catch(() => {});
-        }
-      },
-      onStatus: (status, detail) => {
-        broadcast(talkId, { type: "asr_status", status, detail });
-      },
-    },
-    sentences.length
-  );
-  asr.start();
-
-  // Binary framing protocol: 1st byte = 0x01 for 16kHz PCM audio, 0x02 for WebM media chunk
-  ws.on("message", async (data, isBinary) => {
-    if (isBinary) {
-      const buf = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer);
-      if (buf.length < 2) return;
-      const tag = buf[0];
-      const payload = buf.subarray(1);
-      if (tag === 0x01) {
-        if (!stopping) asr.sendPcmChunk(payload);
-      } else if (tag === 0x02) {
-        if (!stopping && !mediaStream.writableEnded) mediaStream.write(payload);
-      }
-      return;
-    }
-
-    try {
-      const msg = JSON.parse(data.toString("utf8"));
-      if (msg.type === "trigger_live_note") {
-        liveCtrl.runRound(sentences, true).catch(() => {});
-      } else if (msg.type === "stop") {
-        if (stopping) return;
-        stopping = true;
-        await asr.stop();
-        if (!mediaStream.writableEnded) {
-          await new Promise<void>((resolve) => mediaStream.end(() => resolve()));
-        }
-        // Remux WebM with ffmpeg so browser seeking works reliably
-        if (fs.existsSync(rawMediaPath) && fs.statSync(rawMediaPath).size > 0) {
-          try {
-            await remuxMediaSeekable(rawMediaPath, finalMediaPath);
-            fs.unlinkSync(rawMediaPath);
-          } catch {
-            fs.renameSync(rawMediaPath, finalMediaPath);
-          }
-        }
-        const probed = fs.existsSync(finalMediaPath)
-          ? await probeMedia(finalMediaPath)
-          : { durationMs: sentences.length ? sentences[sentences.length - 1].endMs : 0, hasVideo: false };
-        const durationMs =
-          probed.durationMs || (sentences.length ? sentences[sentences.length - 1].endMs : 0);
-
-        // Flush any remaining live transcript into live note before starting full rewrite
-        if (sentences.length > 0 && liveCtrl.getNote().blocks.length === 0) {
-          await liveCtrl.runRound(sentences, true);
-        }
-
-        const shouldRewrite = sentences.length > 0 && msg.autoRewrite !== false;
-        updateMeta(talkId, {
-          durationMs,
-          hasVideo: probed.hasVideo,
-          status: shouldRewrite ? "generating" : "ready",
-        });
-        stoppedCleanly = true;
-        broadcast(talkId, { type: "recording_stopped", talkId, durationMs });
-
-        // Kick off post-talk full rewrite in background (keeping live note intact!)
-        if (shouldRewrite && !activeRewrites.has(talkId)) {
-          activeRewrites.add(talkId);
-          runFullRewriteAgent(talkId, sentences, liveCtrl.getNote(), undefined, {
-            onProgress: (stage, pct) => broadcast(talkId, { type: "progress", stage, pct }),
-          })
-            .then((finalNote) => broadcast(talkId, { type: "rewrite_done", note: finalNote }))
-            .catch((err: any) => {
-              updateMeta(talkId, { status: "error", errorMessage: err?.message || String(err) });
-              broadcast(talkId, { type: "error", error: err?.message || String(err) });
-            })
-            .finally(() => activeRewrites.delete(talkId));
-        }
-      }
-    } catch (err: any) {
-      appendLog(talkId, { kind: "system", detail: { wsError: err?.message || String(err) } });
-    }
-  });
-
-  ws.on("close", () => {
-    talkSockets.get(talkId)?.delete(ws);
-    if (!stopping) {
-      stopping = true;
-      asr.stop().catch(() => {});
-      const finalizeMedia = async () => {
-        try {
-          if (!mediaStream.writableEnded) {
-            await new Promise<void>((resolve) => mediaStream.end(() => resolve()));
-          }
-          if (!stoppedCleanly && fs.existsSync(rawMediaPath) && fs.statSync(rawMediaPath).size > 0) {
-            try {
-              await remuxMediaSeekable(rawMediaPath, finalMediaPath);
-              fs.unlinkSync(rawMediaPath);
-            } catch {
-              fs.renameSync(rawMediaPath, finalMediaPath);
-            }
-          }
-          const cur = readMeta(talkId);
-          if (cur && cur.status === "recording") {
-            const durationMs = sentences.length ? sentences[sentences.length - 1].endMs : 0;
-            updateMeta(talkId, { durationMs, status: "ready" });
-          }
-        } catch {}
-      };
-      finalizeMedia().catch(() => {});
-    }
-  });
+  const m = (req.url || "").match(/^\/ws\/(talk|live)\/([a-zA-Z0-9_-]+)$/);
+  const meta = m && readMeta(m[2]);
+  if (!m || !meta) return ws.close(1008, "Talk not found");
+  if (m[1] === "talk") return join(meta.id, ws);
+  if (meta.status !== "recording") return ws.send(JSON.stringify({ type: "stopped" }));
+  LiveSession.open(meta.id).attach(ws);
 });
 
+recover();
 server.listen(CONFIG.port, CONFIG.host, () => {
-  console.log(`[Group17 Server] Listening strictly on http://${CONFIG.host}:${CONFIG.port}`);
-  console.log(`[Group17 Server] Models:`, JSON.stringify(CONFIG.models));
+  console.log(`Listening on http://${CONFIG.host}:${CONFIG.port}`);
 });

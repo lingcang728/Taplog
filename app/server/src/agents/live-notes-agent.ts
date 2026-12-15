@@ -8,8 +8,10 @@ import type {
   NoteDocument,
   NoteSection,
   NoteSource,
+  PlainItem,
   TranscriptSentence,
 } from "../types.js";
+import { plainText } from "../types.js";
 
 const SourceSchema = Type.Object({
   sentences: Type.Array(Type.Number(), {
@@ -25,6 +27,14 @@ const SourceSchema = Type.Object({
   ]),
 });
 
+const PlainSchema = Type.Array(
+  Type.Object({
+    text: Type.String(),
+    s: Type.Array(Type.Number(), { minItems: 2, maxItems: 2, description: "[startSentenceId, endSentenceId]" }),
+  }),
+  { minItems: 1, description: "2-4 plain text lines carrying the same facts as html, each with its own sentence range" }
+);
+
 const AddBlockParams = Type.Object({
   newSectionTitle: Type.Optional(
     Type.String({ description: "Provide ONLY if starting a new thematic section" })
@@ -37,10 +47,7 @@ const AddBlockParams = Type.Object({
     description:
       "Clean HTML/CSS visual block (tables, side-by-side comparison, bars, code diff, or concise SVG with viewBox). Follow visual-note-rules strictly.",
   }),
-  plain: Type.Array(Type.String(), {
-    minItems: 1,
-    description: "2-4 plain text bullets equivalent in content to html",
-  }),
+  plain: PlainSchema,
   sources: Type.Array(SourceSchema, { minItems: 1 }),
 });
 
@@ -56,7 +63,7 @@ const ReplaceBlockParams = Type.Object({
   }),
   title: Type.String(),
   html: Type.String(),
-  plain: Type.Array(Type.String(), { minItems: 1 }),
+  plain: PlainSchema,
   sources: Type.Array(SourceSchema, { minItems: 1 }),
 });
 
@@ -77,6 +84,8 @@ export class LiveNotesController {
   private running = false;
   private lastProcessedSentenceId = 0;
   private lastRoundTimeMs = 0;
+  private failures = 0;
+  private retryAt = 0;
 
   constructor(talkId: string, existingNote: NoteDocument | null, events: LiveNotesEvents) {
     this.talkId = talkId;
@@ -107,12 +116,13 @@ export class LiveNotesController {
   }
 
   shouldTrigger(sentences: TranscriptSentence[]): boolean {
-    if (this.running || sentences.length === 0) return false;
+    if (this.running || sentences.length === 0 || Date.now() < this.retryAt) return false;
     const latest = sentences[sentences.length - 1];
     const hasNew = latest.id > this.lastProcessedSentenceId;
     if (!hasNew) return false;
     const elapsedSinceLast = latest.endMs - this.lastRoundTimeMs;
-    return elapsedSinceLast >= 115_000; // ~2 min per 软件开发计划 §5.2
+    // The first block comes early so the page is not empty; later ones cover about 75 seconds each.
+    return elapsedSinceLast >= (this.note.blocks.length ? 75_000 : 45_000);
   }
 
   async runRound(
@@ -160,7 +170,7 @@ export class LiveNotesController {
           section: secId,
           title: params.title,
           html: params.html,
-          plain: params.plain,
+          plain: params.plain as PlainItem[],
           sources: params.sources as NoteSource[],
           rev: 1,
         };
@@ -231,7 +241,7 @@ export class LiveNotesController {
           section: oldBlock.section,
           title: params.title,
           html: params.html,
-          plain: params.plain,
+          plain: params.plain as PlainItem[],
           sources: params.sources as NoteSource[],
           rev: (oldBlock.rev || 1) + 1,
           updatedReason: params.reason,
@@ -299,11 +309,14 @@ export class LiveNotesController {
 
 ---
 # Live Incremental Note Agent Instructions
-You are updating live visual notes every ~2 minutes during a talk.
+You are updating live visual notes about every 75 seconds during a talk.
 - Match the EXACT language of the talk transcript (English talk -> English notes; Chinese talk -> Chinese notes).
 - You MUST call exactly ONE tool: \`add_block\`, \`replace_block\`, or \`skip_round\`.
 - Earlier blocks are immutable unless the speaker explicitly corrects an earlier factual error. If the speaker adds conditions, trade-offs, or caveats later, use \`add_block\` with \`kind: "caveat"\` instead of replacing!
-- Use clean HTML+CSS visuals (comparisons, tables, visual bars/cells, concise code snippets) or targeted inline SVG with \`viewBox\` (text >= 12px). Use CSS variables (\`--paper\`, \`--soft\`, \`--theme\`, \`--theme-soft\`, \`--caveat\`, \`--caveat-soft\`, \`--ink\`, \`--ink2\`, \`--muted\`, \`--line\`).`;
+- Only write numbers the speaker said. Never fill a chart with a guessed value such as 100%.
+- Keep one block small enough to see at a glance: one figure, and a title of at most about 8 words without a colon.
+- Put the block's own CSS in one <style> at the start of html, with class names of its own. Do not redefine the colour variables.
+- Put data-s="start-end" on every paragraph, card, step and table row, as section 7 of the rules says.`;
 
     try {
       const agent = new Agent({
@@ -323,7 +336,7 @@ You are updating live visual notes every ~2 minutes during a talk.
           id: b.id,
           section: b.section,
           title: b.title,
-          plain: b.plain,
+          plain: b.plain.map(plainText),
         })),
       };
 
@@ -346,9 +359,12 @@ You are updating live visual notes every ~2 minutes during a talk.
 
       this.lastProcessedSentenceId = chunk[chunk.length - 1].id;
       this.lastRoundTimeMs = chunk[chunk.length - 1].endMs;
+      this.failures = 0;
       this.events.onStatus?.("idle", mutated ? "Updated" : "No changes");
     } catch (err: any) {
-      this.events.onStatus?.("error", err?.message || String(err));
+      this.failures++;
+      this.retryAt = Date.now() + 15_000;
+      this.events.onStatus?.(this.failures >= 2 ? "error" : "idle", err?.message || String(err));
       appendLog(this.talkId, {
         kind: "live_note",
         model: modelId,

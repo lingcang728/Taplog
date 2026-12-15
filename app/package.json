@@ -1,0 +1,8 @@
+{
+  "name": "group17-talk-notes",
+  "private": true,
+  "scripts": {
+    "setup": "npm --prefix server install && npm --prefix web install",
+    "dev": "node dev.mjs"
+  }
+}

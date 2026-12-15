@@ -1,0 +1,597 @@
+import { AnimatePresence, animate, motion } from "motion/react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { api, noServer, watch } from "../api";
+import { collectSpots, type Spot, spotAt } from "../lib/note";
+import { spring } from "../lib/motion";
+import { stepShare, stepText } from "../lib/progress";
+import { Rail, type RailData } from "../lib/rail";
+import { RecError, type Recorder, type Stopped, type Trouble } from "../lib/recorder";
+import { fmt, saved, T } from "../lib/text";
+import type { NoteDocument, TalkDetailResponse } from "../types";
+import { Ask, type Turn } from "../ui/Ask";
+import { dialog } from "../ui/Dialog";
+import { Icon } from "../ui/Icon";
+import { Note, Script } from "../ui/Note";
+import { Popover } from "../ui/Popover";
+import { ServerDown } from "../ui/ServerDown";
+import { Waves } from "../ui/Waves";
+
+const ALERTS: Record<Trouble, [color: "red" | "yel", icon: string, text: string]> = {
+  silent: ["red", "mic-off", T.silent],
+  server: ["yel", "server-off", T.serverGone],
+  offline: ["yel", "wifi-off", T.offline],
+  auth: ["yel", "key-round", T.asrAuth],
+  nokey: ["yel", "key-round", T.asrNoKey],
+  failed: ["yel", "captions-off", T.asrFailed],
+  sysended: ["yel", "volume-x", T.sysOnlyEnded],
+  notes: ["yel", "file-clock", T.notesFailed],
+};
+
+function beep() {
+  const ctx = new AudioContext();
+  const tone = ctx.createOscillator();
+  const vol = ctx.createGain();
+  vol.gain.value = 0.15;
+  tone.frequency.setValueAtTime(660, 0);
+  tone.frequency.setValueAtTime(440, ctx.currentTime + 0.2);
+  tone.connect(vol).connect(ctx.destination);
+  tone.start();
+  tone.stop(ctx.currentTime + 0.45);
+  tone.onended = () => ctx.close();
+}
+
+/** How small panels above the bottom bar come and go. */
+const rise = {
+  initial: { opacity: 0, y: 10, scale: 0.98 },
+  animate: { opacity: 1, y: 0, scale: 1 },
+  exit: { opacity: 0, y: 10, scale: 0.98 },
+  transition: spring("control"),
+};
+
+/** One page for recording and for reading. Only the bottom bar changes. */
+export function Talk({ id, recorder, onRecorded, onBack }: { id: string; recorder: Recorder | null; onRecorded: () => void; onBack: () => void }) {
+  const [d, setD] = useState<TalkDetailResponse | null>(null);
+  const [pct, setPct] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [trouble, setTrouble] = useState<Trouble | null>(null);
+  const [interim, setInterim] = useState("");
+  const [mics, setMics] = useState<MediaDeviceInfo[] | null>(null);
+  const [text, setText] = useState(false);
+  const [oldVersion, setOldVersion] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [script, setScript] = useState(false);
+  const [picture, setPicture] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [now, setNow] = useState(0);
+  const [section, setSection] = useState("");
+  // The right-click hint shows at the top of the first few notes someone opens, until they close it.
+  const [tipSeen, setTipSeen] = useState(() => {
+    const shown = saved.get<string[]>("rightClickShown", []);
+    return saved.get("rightClick", false) || (shown.length >= 3 && !shown.includes(id));
+  });
+  const [layout, setLayout] = useState(false);
+  const [tip, setTip] = useState<{ x: number; y: number; text: string; color?: string } | null>(null);
+
+  const live = !!recorder && !saving;
+  const note: NoteDocument | null = d && (oldVersion ? d.liveNote : d.frozenNote ?? d.finalNote ?? d.liveNote ?? d.draftNote ?? null);
+  const status = d?.talk.status;
+  const working = !recorder && (status === "transcribing" || status === "generating" || status === "recording");
+  const blocks = note?.blocks.length ?? 0;
+
+  const article = useRef<HTMLElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  const lastAuto = useRef(-1000);
+  const video = useRef<HTMLVideoElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const mini = useRef<HTMLCanvasElement>(null);
+  const map = useRef<SVGSVGElement>(null);
+  const grip = useRef<HTMLDivElement>(null);
+  const rail = useRef<Rail | null>(null);
+  const spots = useRef<Spot[]>([]);
+  const hover = useRef<HTMLElement | null>(null);
+  const lit = useRef<HTMLElement | null>(null);
+  const fresh = useRef<{ id: string; changed: boolean; follow: boolean } | null>(null);
+  const anchor = useRef<{ el: Element; top: number } | null>(null);
+
+  const railData = useRef<RailData>(null!);
+  railData.current = {
+    spots: spots.current, section, hover: hover.current, now, live, questions: d?.questions ?? [],
+    duration: live ? Math.max(5 * 60_000, now) : d?.talk.durationMs || 1,
+  };
+
+  // ---------- data ----------
+  const [down, setDown] = useState(false);
+  const load = useCallback(() => api.talk(id).then((x) => (setD(x), setDown(false))).catch((e) => (noServer(e) ? setDown(true) : onBack())), [id]);
+  const patch = (f: (d: TalkDetailResponse) => Partial<TalkDetailResponse>) => setD((x) => x && { ...x, ...f(x) });
+
+  const onMessage = useCallback((m: any) => {
+    if (m.type === "sync" || m.type === "finished") {
+      setPct(0);
+      load();
+    } else if (m.type === "talk") patch(() => ({ talk: m.talk }));
+    else if (m.type === "progress") setPct(m.pct);
+    else if (m.type === "transcript") patch(() => ({ sentences: m.sentences }));
+    else if (m.type === "interim") setInterim(m.text);
+    else if (m.type === "sentence") {
+      setInterim("");
+      patch((x) => ({ sentences: [...x.sentences, m.sentence] }));
+    } else if (m.type === "note") {
+      // Keep following while the reader is at the end, or where the last new block put them.
+      const bottom = document.documentElement.scrollHeight - innerHeight - scrollY < 90 || Math.abs(scrollY - lastAuto.current) < 90;
+      fresh.current = { id: m.added ?? m.replaced, changed: !!m.replaced, follow: !!m.added && bottom };
+      patch(() => ({ liveNote: m.note }));
+    } else if (m.type === "draft") patch((x) => ({ draftNote: m.note, talk: m.talk ?? x.talk }));
+    else if (m.type === "question_saved") patch((x) => ({ questions: [...x.questions, m.question] }));
+  }, [load]);
+
+  useEffect(() => {
+    if (!recorder) {
+      const w = watch(id, onMessage);
+      return () => w.close();
+    }
+    load();
+    recorder.onMessage = onMessage;
+    recorder.onTrouble = setTrouble;
+    recorder.onStopped = (why) => stopped(recorder, why);
+    const t = setInterval(() => setNow(recorder.elapsedMs), 200);
+    return () => clearInterval(t);
+  }, [id, recorder, onMessage, load]);
+
+  useEffect(() => {
+    if (title.current && document.activeElement !== title.current) title.current.textContent = d?.talk.title ?? "";
+    document.title = d?.talk.title ?? "Traceable Visual Notes";
+    return () => void (document.title = "Traceable Visual Notes");
+  }, [d?.talk.title]);
+
+  // ---------- recording ----------
+  async function finish() {
+    if (!recorder || saving) return;
+    setSaving(true);
+    setScript(false);
+    setMics(null);
+    await recorder.stop();
+    setTrouble(null);
+    setInterim("");
+    setNow(0);
+    setSaving(false);
+    onRecorded();
+  }
+
+  function stopped(r: Recorder, why: Stopped) {
+    beep();
+    const t = fmt(r.elapsedMs);
+    const end = { label: T.finish, run: finish };
+    const again = async (go: () => Promise<void>) => {
+      try {
+        await go();
+      } catch (e) {
+        if (why === "mic") dialog({ icon: "mic-off", title: (e as RecError).code === "denied" ? T.denied : T.noMic, text: T.savedUntil(t), actions: [end, { label: T.tryAgain, run: () => again(go) }] });
+        else stopped(r, why);
+      }
+    };
+    if (why === "disk") dialog({ icon: "hard-drive", title: T.disk, text: T.diskText(t), actions: [end] });
+    else if (why === "mic") dialog({ icon: "mic-off", title: T.unplugged, text: T.savedUntil(t), actions: [end, { label: T.otherMic, run: () => again(() => r.changeMic()) }] });
+    else dialog({ icon: "volume-x", title: T.sysEnded, text: T.savedUntil(t), actions: [end, { label: T.shareAgain, run: () => again(() => r.shareAgain()) }] });
+  }
+
+  const pickMic = async () => setMics((await navigator.mediaDevices.enumerateDevices()).filter((x) => x.kind === "audioinput" && x.deviceId !== "default"));
+
+  function leave() {
+    if (!recorder) return onBack();
+    if (saving) return;
+    dialog({ icon: "mic", calm: true, title: T.stillRecording, text: T.stillRecordingText, actions: [{ label: T.keepRecording }, { label: T.stopAndSave, run: finish }] });
+  }
+
+  // ---------- playback ----------
+  const play = useCallback((ms: number, spot?: Spot) => {
+    const v = video.current;
+    if (!v || live) return;
+    v.currentTime = ms / 1000;
+    setNow(ms);
+    v.play().catch(() => {});
+    spot?.el.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [live]);
+  const toggle = () => (playing ? video.current?.pause() : video.current?.play().catch(() => {}));
+  const playAt = (ms: number) => play(ms, spotAt(spots.current, ms));
+
+  useEffect(() => {
+    if (!playing) return;
+    const t = setInterval(() => video.current && setNow(video.current.currentTime * 1000), 100);
+    return () => clearInterval(t);
+  }, [playing]);
+
+  useEffect(() => {
+    const el = live || now === 0 ? null : spotAt(spots.current, now)?.el ?? null;
+    if (el !== lit.current) {
+      lit.current?.classList.remove("playing");
+      el?.classList.add("playing");
+      lit.current = el;
+    }
+    rail.current?.drawMap();
+  }, [now, live, note, text, d?.questions]);
+
+  // ---------- layout ----------
+  const settle = useCallback(() => {
+    const r = article.current?.getBoundingClientRect();
+    if (r && bar.current) {
+      bar.current.style.left = `${r.left + r.width / 2}px`;
+      bar.current.style.setProperty("--note", `${r.width + 24}px`);
+    }
+    const secs = [...(article.current?.querySelectorAll<HTMLElement>("[data-sec]") ?? [])];
+    const atEnd = innerHeight + scrollY > document.documentElement.scrollHeight - 4 && scrollY > 0;
+    const cur = atEnd ? secs.at(-1) : secs.filter((s) => s.getBoundingClientRect().top <= innerHeight * 0.35).at(-1) ?? secs[0];
+    railData.current.section = cur?.dataset.sec ?? "";
+    setSection(railData.current.section);
+    rail.current?.drawMap();
+  }, []);
+
+  useEffect(() => {
+    if (!d) return;
+    const r = new Rail(article.current!, stage.current!, mini.current!, map.current!, grip.current!, () => railData.current, {
+      play: (ms, spot) => actions.current.play(ms, spot),
+      seek: (ms) => {
+        const v = video.current;
+        if (v) (v.currentTime = ms / 1000), setNow(ms);
+      },
+      ask: () => actions.current.ask(),
+      tip: (e, t, color) => setTip(e && t ? { x: e.clientX, y: e.clientY, text: t, color } : null),
+    });
+    rail.current = r;
+    let raf = 0;
+    const onScroll = () => (raf ||= requestAnimationFrame(() => ((raf = 0), settle())));
+    addEventListener("scroll", onScroll, { passive: true });
+    addEventListener("resize", onScroll);
+    return () => {
+      r.destroy();
+      removeEventListener("scroll", onScroll);
+      removeEventListener("resize", onScroll);
+    };
+  }, [!d, settle]);
+
+  useLayoutEffect(() => {
+    if (!article.current) return;
+    spots.current = note ? collectSpots(article.current, note, d!.sentences) : [];
+    railData.current.spots = spots.current;
+    const f = fresh.current;
+    const el = f && article.current.querySelector<HTMLElement>(`[data-b="${f.id}"]`);
+    if (el && f) {
+      fresh.current = null;
+      const quiet = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      // New blocks move in by themselves (see Note); a block the model rewrote flashes once.
+      if (f.changed && !quiet) el.animate([{ background: "var(--q-soft)" }, { background: "var(--q-soft)", offset: 0.8 }, {}], 2500);
+      if (f.follow) {
+        const end = document.documentElement.scrollHeight - innerHeight;
+        const tall = el.offsetHeight > innerHeight - 160;
+        lastAuto.current = d!.liveNote?.blocks.length === 1 ? 0 : tall ? Math.min(end, scrollY + el.getBoundingClientRect().top - 40) : end;
+        scrollTo({ top: lastAuto.current });
+      }
+    }
+    settle();
+    rail.current?.refresh();
+    if (!note || note.version === "draft" || live || working || text) return;
+    const t = setTimeout(() => rail.current && stage.current?.clientWidth && rail.current.thumb().then((b) => b && api.thumb(id, b)).catch(() => {}), 900);
+    return () => clearTimeout(t);
+  }, [note, text, d?.sentences.length, live, working]);
+
+  // Opening questions: the panel slides in at once, the outline and overview fade, then the note moves
+  // over to make room. Closing runs the other way. Each part moves from where it was, so the eye can follow.
+  const side = () => [...document.querySelectorAll<HTMLElement>(".left nav, .rail")];
+  async function setAsk(open: boolean) {
+    const el = [...(article.current?.querySelectorAll(".blk, .script p") ?? [])].find((b) => b.getBoundingClientRect().bottom > 80);
+    anchor.current = el ? { el, top: el.getBoundingClientRect().top } : null;
+    setTip(null);
+    setAsking(open);
+    if (open) await Promise.all(side().map((x) => animate(x, { opacity: 0 }, spring("microInteraction")).finished));
+    setLayout(open);
+  }
+  const moved = useRef(false);
+  useLayoutEffect(() => {
+    const parts = [article.current, document.querySelector<HTMLElement>(".left .btns")].filter((x): x is HTMLElement => !!x);
+    const before = parts.map((x) => x.getBoundingClientRect());
+    document.body.classList.toggle("asking", layout);
+    const a = anchor.current;
+    if (a) scrollBy({ top: a.el.getBoundingClientRect().top - a.top, behavior: "instant" });
+    if (moved.current)
+      parts.forEach((x, i) => {
+        const r = x.getBoundingClientRect();
+        const dx = before[i].left - r.left;
+        const dy = before[i].top - r.top;
+        if (dx || dy) animate(x, { x: [dx, 0], y: [dy, 0] }, { ...spring("layout"), onUpdate: settle });
+      });
+    if (moved.current && !layout) side().forEach((x) => animate(x, { opacity: [0, 1] }, spring("control")));
+    moved.current = true;
+    settle();
+    rail.current?.refresh();
+    return () => document.body.classList.remove("asking");
+  }, [layout, settle]);
+
+  const actions = useRef({ play, ask: () => setAsk(true) });
+  actions.current = { play, ask: () => setAsk(true) };
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.key === "Escape" && !document.querySelector("dialog[open], .popwrap [aria-expanded=true]")) {
+        if (script || mics) (setScript(false), setMics(null));
+        else if (asking) setAsk(false);
+      }
+      if (e.code === "Space" && !live && !t.closest("input, button, select, summary, [contenteditable]")) {
+        e.preventDefault();
+        toggle();
+      }
+    };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  });
+
+  // ---------- pointing at parts of the note ----------
+  // The note itself never changes under the pointer: no colour, no tooltip, nothing that looks
+  // clickable. Only the overview on the right shows which part the pointer is on and when it was said.
+  const partOf = (e: React.MouseEvent) => {
+    const el = (e.target as Element).closest<HTMLElement>("[data-s], .blk");
+    return spots.current.find((s) => s.el === el) ?? spots.current.find((s) => s.el === el?.closest(".blk"));
+  };
+  function point(spot?: Spot, e?: React.MouseEvent) {
+    let el = live ? null : spot?.el ?? null;
+    const prev = hover.current;
+    // Between two lines of one part the pointer briefly lands on the block; keep the part, so the
+    // overview does not flicker while the pointer moves inside it.
+    if (el && prev && e && el !== prev && el.contains(prev)) {
+      const r = prev.getBoundingClientRect();
+      if (e.clientY > r.top - 16 && e.clientY < r.bottom + 16) el = prev;
+    }
+    if (el === prev) return;
+    hover.current = el;
+    railData.current.hover = el;
+    rail.current?.drawMap();
+  }
+  const dropTip = () => (saved.set("rightClick", true), setTipSeen(true));
+  useEffect(() => {
+    if (tipSeen || recorder) return;
+    const shown = saved.get<string[]>("rightClickShown", []);
+    if (!shown.includes(id)) saved.set("rightClickShown", [...shown, id]);
+  }, [id, tipSeen, recorder]);
+
+  // ---------- bottom bar ----------
+  const sentences = d?.sentences ?? [];
+  const at = live ? sentences.length - 1 : sentences.findLastIndex((s) => s.startMs <= now);
+  const caption = live ? interim || sentences.at(-1)?.text || T.listening : now > 0 ? sentences[at]?.text ?? "" : T.transcript;
+  const scriptBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const b = scriptBox.current;
+    const el = b?.children[at] as HTMLElement | undefined;
+    if (b && el) b.scrollTop = el.offsetTop - b.clientHeight / 2;
+  }, [at, script]);
+
+  const failed = !recorder && status === "error";
+  const alert: [string, string, string] | null =
+    saving && trouble === "server" ? ["yel", "server-off", T.serverWait]
+    : live && trouble ? ALERTS[trouble]
+    : failed ? ["yel", "circle-alert", d!.talk.errorMessage === "no-speech" ? T.noSpeech : T.failed] : null;
+  const step = stepText(d?.talk.progress);
+  const share = stepShare(d?.talk.progress);
+  const waiting = saving ? T.saving : working ? step ?? (status === "generating" ? `${T.writing}${pct ? ` ${pct}%` : ""}` : status === "transcribing" ? T.transcribing : T.listening) : "";
+
+  if (!d) return down ? <main id="home"><ServerDown /></main> : null;
+  return (
+    <>
+      <div id="page">
+        <aside className="left">
+          <div className="btns">
+            <button className="round" aria-label={T.back} title={T.back} onClick={leave}>
+              <Icon n="arrow-left" />
+            </button>
+            {!recorder && !working && (
+              <Popover icon="ellipsis" label={T.more} cls="menu">
+                {(close) => {
+                  const item = (icon: string, label: string, run: () => void, cls = "") => (
+                    <button className={cls} onClick={() => (close(), run())}>
+                      <Icon n={icon} />
+                      {label}
+                    </button>
+                  );
+                  return (
+                    <>
+                      {note && item(text ? "images" : "text", text ? T.seePictures : T.seeText, () => setText(!text))}
+                      {d.liveNote && d.finalNote && item("history", oldVersion ? T.seeFinal : T.seeLive, () => setOldVersion(!oldVersion))}
+                      {d.finalNote && !d.frozenNote && item("refresh-cw", T.again, () =>
+                        dialog({ icon: "refresh-cw", calm: true, title: T.againAsk, text: T.againWhat, actions: [{ label: T.cancel }, { label: T.again, run: () => api.rewrite(id, true) }] }))}
+                      {item("trash-2", T.del, () =>
+                        dialog({ icon: "trash-2", danger: true, title: T.delAsk, text: T.delWhat, actions: [{ label: T.cancel }, { label: T.del, run: () => api.remove(id).then(onBack) }] }), "del")}
+                    </>
+                  );
+                }}
+              </Popover>
+            )}
+          </div>
+          <nav aria-label={T.outline}>
+            {note?.sections.map((s) => (
+              <a
+                key={s.id}
+                href={location.hash}
+                className={s.id === section ? "on" : ""}
+                onClick={(e) => (e.preventDefault(), article.current!.querySelector(`[data-sec="${s.id}"]`)?.scrollIntoView())}
+              >
+                {s.title}
+              </a>
+            ))}
+          </nav>
+        </aside>
+
+        <main
+          id="note"
+          ref={article}
+          onMouseMove={(e) => point(partOf(e), e)}
+          onMouseLeave={() => point()}
+          onContextMenu={(e) => {
+            if (live) return;
+            const s = partOf(e);
+            const said = (e.target as Element).closest<HTMLElement>("[data-ms]");
+            if (!s && !said) return;
+            e.preventDefault();
+            play(s ? s.start : Number(said!.dataset.ms));
+            if (!tipSeen) dropTip();
+          }}
+        >
+          <h1
+            ref={title}
+            contentEditable="plaintext-only"
+            suppressContentEditableWarning
+            spellCheck={false}
+            title={T.editTitle}
+            onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), e.currentTarget.blur())}
+            onBlur={(e) => {
+              const t = e.currentTarget.textContent!.trim();
+              if (!t) e.currentTarget.textContent = d.talk.title;
+              else if (t !== d.talk.title) {
+                patch((x) => ({ talk: { ...x.talk, title: t } }));
+                api.rename(id, t).catch(() => {});
+              }
+            }}
+          />
+          <AnimatePresence initial={false}>
+            {!tipSeen && !recorder && (blocks > 0 || sentences.length > 0) && (
+              <motion.div
+                className="tipwrap"
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={spring("layout")}
+              >
+                <div className="tip">
+                  <Icon n="mouse-right" />
+                  {T.rightClick}
+                  <button className="round" aria-label={T.gotIt} title={T.gotIt} onClick={dropTip}>
+                    <Icon n="x" />
+                  </button>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+          {live && !blocks && (
+            <div className="listen">
+              <Waves source={recorder.wave} bands={18} bar={7} gap={6} color="#008C9A" cls="bigwave" />
+            </div>
+          )}
+          {(working || saving) && !note && !sentences.length && (
+            <div className="listen">
+              <Icon n="loader-circle" />
+            </div>
+          )}
+          {note ? <Note note={note} text={text} sentences={sentences} /> : !live && sentences.length > 0 && <Script sentences={sentences} />}
+        </main>
+
+        <aside className="rail">
+          <div id="stage" ref={stage}>
+            <div className="minibox">
+              <canvas ref={mini} role="img" aria-label={T.thumb} />
+            </div>
+            <svg ref={map} aria-label={T.map} />
+            <div ref={grip} className="grip" />
+          </div>
+          {!recorder && d.talk.status !== "recording" && (
+            // The video grows out of the bottom of the column, and the overview makes room as it does.
+            <motion.div
+              className="vidbox"
+              initial={false}
+              animate={{ height: picture ? "auto" : 0, opacity: picture ? 1 : 0 }}
+              transition={spring("layout")}
+            >
+              <video
+                ref={video}
+                src={`/api/talks/${id}/media`}
+                preload="metadata"
+                playsInline
+                // Right after a recording the file is still being written; try again shortly.
+                onError={(e) => { const v = e.currentTarget; setTimeout(() => v.isConnected && v.load(), 1500); }}
+                onPlay={() => setPlaying(true)}
+                onPause={() => setPlaying(false)}
+              />
+            </motion.div>
+          )}
+        </aside>
+      </div>
+
+      <div id="bar" ref={bar}>
+        <AnimatePresence>
+          {script && (
+            <motion.div id="script" ref={scriptBox} key="script" {...rise}>
+              {sentences.map((s, i) => (
+                <button key={s.id} className={i === at ? "now" : ""} onClick={() => playAt(s.startMs)}>
+                  {s.text}
+                </button>
+              ))}
+            </motion.div>
+          )}
+          {mics && (
+            <motion.div id="script" key="mics" {...rise}>
+              {mics.map((m) => (
+                <button key={m.deviceId} onClick={() => (setMics(null), recorder?.changeMic(m.deviceId).catch(() => {}))}>
+                  {m.label}
+                </button>
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <div className={`in ${alert?.[0] ?? ""}`}>
+          {saving ? (
+            <span className="round big"><Icon n="loader-circle" /></span>
+          ) : live ? (
+            <button className="round big stop" aria-label={T.stop} title={T.stop} onClick={finish}><Icon n="square" /></button>
+          ) : (
+            <button className="round big" aria-label={playing ? T.pause : T.play} title={playing ? T.pause : T.play} onClick={toggle}>
+              <Icon n={playing ? "pause" : "play"} />
+            </button>
+          )}
+          <span className="time">{fmt(now)}</span>
+          {live && trouble !== "silent" && <Waves source={recorder.wave} bands={7} bar={3} gap={3} color={alert ? "#14212B" : "#fff"} cls="wave" />}
+          {alert ? (
+            <div className="alert" role="alert">
+              <Icon n={alert[1]} />
+              <span>{alert[2]}</span>
+              {live && trouble === "silent" && recorder && <button className="pill only" onClick={pickMic}>{T.changeMic}</button>}
+              {failed && d.talk.errorMessage !== "no-speech" && <button className="pill only" onClick={() => api.rewrite(id, false).then(load)}>{T.retry}</button>}
+            </div>
+          ) : waiting ? (
+            <span className="cap busy" role="status">
+              {!saving && <Icon n="loader-circle" />}
+              {waiting}
+              {share !== null && (
+                <span className="meter">
+                  <motion.i initial={false} animate={{ scaleX: Math.max(0.03, share) }} transition={spring("layout")} />
+                </span>
+              )}
+            </span>
+          ) : (
+            <button className="cap" title={T.transcript} aria-expanded={script} onClick={() => setScript(!script)}>{caption}</button>
+          )}
+          {!recorder && d.talk.hasVideo && !asking && (
+            <button className={`round ${picture ? "on" : ""}`} aria-label={T.picture} title={T.picture} aria-pressed={picture} onClick={() => setPicture(!picture)}>
+              <Icon n="video" />
+            </button>
+          )}
+          {!saving && !asking && !alert && (
+            <button className="pill askb" onClick={() => setAsk(true)}>
+              <Icon n="message-circle" />
+              {T.ask}
+            </button>
+          )}
+        </div>
+      </div>
+
+      <AnimatePresence>
+        {asking && (
+          <Ask key="ask" talkId={id} live={live} now={() => recorder?.elapsedMs ?? now} old={d.questions} turns={turns} setTurns={setTurns} onPlay={playAt} onClose={() => setAsk(false)} />
+        )}
+      </AnimatePresence>
+      {tip && (
+        <div className="mousetip" style={{ left: Math.min(tip.x + 16, innerWidth - 320), top: tip.y + 18 }}>
+          {tip.color ? <i style={{ background: tip.color }} /> : tip.text.match(/^\d+:\d+$/) && <Icon n="play" />}
+          {tip.text}
+        </div>
+      )}
+    </>
+  );
+}

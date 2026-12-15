@@ -1,141 +1,71 @@
 import type { LiveQuestion, ResolvedCitation, TalkDetailResponse, TalkMeta } from "./types";
 
-export function fmtMs(ms: number): string {
-  const s = Math.max(0, Math.floor((ms || 0) / 1000));
-  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
-}
-
-export async function fetchTalks(): Promise<TalkMeta[]> {
-  const r = await fetch("/api/talks");
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  const j = await r.json();
-  return j.talks || [];
-}
-
-export async function fetchTalkDetail(id: string): Promise<TalkDetailResponse> {
-  const r = await fetch(`/api/talks/${encodeURIComponent(id)}`);
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+async function call<V>(path: string, init?: RequestInit): Promise<V> {
+  const r = await fetch(`/api${path}`, init);
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || `HTTP ${r.status}`);
   return r.json();
 }
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
 
-export async function createLiveTalk(opts: {
-  title: string;
-  sourceType: "mic" | "system";
-  hasVideo: boolean;
-}): Promise<TalkMeta> {
-  const r = await fetch("/api/talks/live", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(opts),
-  });
-  if (!r.ok) throw new Error(await r.text());
-  return (await r.json()).talk;
+/** True when the local server does not answer at all (the dev proxy turns that into 500 or 502). */
+export const noServer = (e: unknown) => e instanceof TypeError || /^HTTP 50[0-4]$/.test((e as Error).message);
+
+export const api = {
+  talks: () => call<{ talks: TalkMeta[] }>("/talks").then((r) => r.talks),
+  talk: (id: string) => call<TalkDetailResponse>(`/talks/${id}`),
+  create: (title: string, sourceType: "mic" | "system", hasVideo: boolean) =>
+    call<{ talk: TalkMeta }>("/talks/live", json("POST", { title, sourceType, hasVideo })).then((r) => r.talk),
+  import: (file: File) =>
+    call<{ talk: TalkMeta }>("/talks/import-upload", {
+      method: "POST",
+      headers: { "X-File-Name": encodeURIComponent(file.name) },
+      body: file,
+    }).then((r) => r.talk),
+  rename: (id: string, title: string) => call(`/talks/${id}`, json("PATCH", { title })),
+  rewrite: (id: string, again: boolean) => call(`/talks/${id}/rewrite`, json("POST", { again })),
+  remove: (id: string) => call(`/talks/${id}`, { method: "DELETE" }),
+  thumb: (id: string, png: Blob) => call(`/talks/${id}/thumb`, { method: "PUT", body: png }),
+};
+
+/** Messages about a talk that is being worked on. Sends "sync" whenever it (re)connects. */
+export function watch(id: string, onMessage: (m: any) => void): { close: () => void } {
+  let ws: WebSocket;
+  let closed = false;
+  const open = () => {
+    ws = new WebSocket(`${location.origin.replace("http", "ws")}/ws/talk/${id}`);
+    ws.onopen = () => onMessage({ type: "sync" });
+    ws.onmessage = (e) => onMessage(JSON.parse(e.data));
+    ws.onclose = () => !closed && setTimeout(open, 1500);
+  };
+  open();
+  return { close: () => ((closed = true), ws.close()) };
 }
 
-export async function importLocalTalk(opts: {
-  title?: string;
-  speaker?: string;
-  mediaPath: string;
-  srtPath?: string;
-  autoRewrite?: boolean;
-}): Promise<TalkMeta> {
-  const r = await fetch("/api/talks/import-local", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(opts),
-  });
-  if (!r.ok) {
-    const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
-    throw new Error(j.error || `HTTP ${r.status}`);
-  }
-  return (await r.json()).talk;
-}
-
-export async function importUploadTalk(file: File, title: string): Promise<TalkMeta> {
-  const r = await fetch("/api/talks/import-upload", {
-    method: "POST",
-    headers: {
-      "X-File-Name": encodeURIComponent(file.name),
-      "X-Talk-Title": encodeURIComponent(title || file.name),
-    },
-    body: file,
-  });
-  if (!r.ok) throw new Error(await r.text());
-  return (await r.json()).talk;
-}
-
-export async function triggerRewrite(id: string, model?: string): Promise<void> {
-  const r = await fetch(`/api/talks/${encodeURIComponent(id)}/rewrite`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model }),
-  });
-  if (!r.ok) throw new Error(await r.text());
-}
-
-export async function freezeTalkNote(id: string): Promise<void> {
-  const r = await fetch(`/api/talks/${encodeURIComponent(id)}/freeze`, {
-    method: "POST",
-  });
-  if (!r.ok) throw new Error(await r.text());
-}
-
-export async function deleteTalkById(id: string): Promise<void> {
-  const r = await fetch(`/api/talks/${encodeURIComponent(id)}`, {
-    method: "DELETE",
-  });
-  if (!r.ok) throw new Error(await r.text());
-}
-
-export async function streamQa(
-  talkId: string,
-  payload: { question: string; saveLive?: boolean; askedAtMs?: number },
-  handlers: {
-    onThinking?: (delta: string) => void;
-    onDelta?: (delta: string) => void;
-    onDone?: (res: {
-      answer: string;
-      thinkingSummary: string;
-      citations: ResolvedCitation[];
-      savedQuestion?: LiveQuestion | null;
-    }) => void;
-    onError?: (msg: string) => void;
-  }
-): Promise<void> {
-  const resp = await fetch(`/api/talks/${encodeURIComponent(talkId)}/qa`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  if (!resp.ok || !resp.body) {
-    handlers.onError?.(`Q&A request failed (${resp.status})`);
-    return;
-  }
-  const reader = resp.body.getReader();
-  const dec = new TextDecoder();
+export async function ask(
+  id: string,
+  body: { question: string; saveLive: boolean; askedAtMs: number },
+  onText: (delta: string) => void
+): Promise<{ answer: string; citations: ResolvedCitation[]; savedQuestion: LiveQuestion | null }> {
+  const r = await fetch(`/api/talks/${id}/qa`, json("POST", body));
+  if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
+  const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
   let buf = "";
-  let currentEvent = "message";
-
-  while (true) {
+  for (;;) {
     const { done, value } = await reader.read();
-    if (done) break;
-    buf += dec.decode(value, { stream: true });
-    let nl;
-    while ((nl = buf.indexOf("\n")) !== -1) {
-      const line = buf.slice(0, nl).trim();
-      buf = buf.slice(nl + 1);
-      if (!line) continue;
-      if (line.startsWith("event:")) {
-        currentEvent = line.slice(6).trim();
-      } else if (line.startsWith("data:")) {
-        try {
-          const obj = JSON.parse(line.slice(5).trim());
-          if (currentEvent === "thinking") handlers.onThinking?.(obj.delta || "");
-          else if (currentEvent === "delta") handlers.onDelta?.(obj.delta || "");
-          else if (currentEvent === "done") handlers.onDone?.(obj);
-          else if (currentEvent === "error") handlers.onError?.(obj.error || "Unknown error");
-        } catch {}
-      }
+    if (done) throw new Error("Answer cut off");
+    buf += value;
+    let end: number;
+    while ((end = buf.indexOf("\n\n")) >= 0) {
+      const [ev, data] = buf.slice(0, end).split("\ndata: ");
+      buf = buf.slice(end + 2);
+      const obj = JSON.parse(data);
+      if (ev === "event: delta") onText(obj.delta);
+      else if (ev === "event: done") return obj;
+      else if (ev === "event: error") throw new Error(obj.error);
     }
   }
 }
