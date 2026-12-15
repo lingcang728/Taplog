@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { api, noServer, watch } from "../api";
 import { collectSpots, type Spot, spotAt } from "../lib/note";
 import { PANE_CLOSE, PANE_OPEN, POP, POP_BACK, reduced, spring } from "../lib/motion";
-import { origin, takeLoaded, zoomIn, zoomOut } from "../lib/zoom";
+import { cancelZoom, origin, takeLoaded, zoomIn, zoomOut } from "../lib/zoom";
 import { PageFade, useFade } from "../ui/Fade";
 import { Morph } from "../ui/Morph";
 import { stepShare, stepText } from "../lib/progress";
@@ -11,7 +11,7 @@ import { Rail, type RailData } from "../lib/rail";
 import { RecError, type Recorder, type Stopped, type Trouble } from "../lib/recorder";
 import { fmt, saved, T } from "../lib/text";
 import type { NoteDocument, TalkDetailResponse } from "../types";
-import { Ask, type Turn } from "../ui/Ask";
+import { Ask } from "../ui/Ask";
 import { dialog } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
 import { Note, Script } from "../ui/Note";
@@ -60,7 +60,6 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const [text, setText] = useState(false);
   const [oldVersion, setOldVersion] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [turns, setTurns] = useState<Turn[]>([]);
   // Note blocks quoted into the next question, and whether the note is waiting for them to be picked.
   const [quoted, setQuoted] = useState<string[]>([]);
   const [picking, setPicking] = useState(false);
@@ -107,13 +106,21 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
 
   // ---------- data ----------
   const [down, setDown] = useState(false);
+  const zooming = useRef(true);
+  const pendingSync = useRef(false);
   const load = useCallback(() => api.talk(id).then((x) => (setD(x), setDown(false))).catch((e) => (noServer(e) ? setDown(true) : onBack())), [id]);
   const patch = (f: (d: TalkDetailResponse) => Partial<TalkDetailResponse>) => setD((x) => x && { ...x, ...f(x) });
 
   const onMessage = useCallback((m: any) => {
     if (m.type === "sync" || m.type === "finished") {
       setPct(0);
-      load();
+      // If the talk was already preloaded, defer the initial sync refresh until zoomIn finishes
+      // so React doesn't re-render the entire note tree mid-animation.
+      if (m.type === "sync" && zooming.current && d) {
+        pendingSync.current = true;
+      } else {
+        load();
+      }
     } else if (m.type === "talk") patch(() => ({ talk: m.talk }));
     else if (m.type === "progress") setPct(m.pct);
     else if (m.type === "transcript") patch(() => ({ sentences: m.sentences }));
@@ -186,6 +193,8 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   async function back() {
     if (leaving.current) return;
     leaving.current = true;
+    const pageEl = article.current?.parentElement;
+    if (pageEl) pageEl.style.pointerEvents = "none";
     onLeaving?.();
     if (article.current) await zoomOut(article.current, id);
     onBack();
@@ -264,18 +273,27 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     let raf = 0;
     const onScroll = () => (raf ||= requestAnimationFrame(() => ((raf = 0), settle())));
     const start = () => {
-    r = new Rail(article.current!, stage.current!, mini.current!, map.current!, grip.current!, () => railData.current, {
-      play: (ms, spot) => actions.current.play(ms, spot),
-      seek: (ms) => {
-        const v = video.current;
-        if (v) (v.currentTime = ms / 1000), setNow(ms);
-      },
-      ask: () => actions.current.ask(),
-      tip: (e, t, color) => setTip(e && t ? { x: e.clientX, y: e.clientY, text: t, color } : null),
-    });
-    rail.current = r;
-    settle();
-    r.refresh();
+      r = new Rail(article.current!, stage.current!, mini.current!, map.current!, grip.current!, () => railData.current, {
+        play: (ms, spot) => actions.current.play(ms, spot),
+        seek: (ms) => {
+          const v = video.current;
+          if (v) (v.currentTime = ms / 1000), setNow(ms);
+        },
+        ask: () => actions.current.ask(),
+        tip: (e, t, color) => setTip(e && t ? { x: e.clientX, y: e.clientY, text: t, color } : null),
+      });
+      rail.current = r;
+      settle();
+      r.refresh();
+      if (stage.current && !reduced()) {
+        stage.current.animate(
+          [
+            { opacity: 0, translate: "14px 0" },
+            { opacity: 1, translate: "0 0" },
+          ],
+          { duration: 300, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+        );
+      }
     };
     const wait = "requestIdleCallback" in window ? requestIdleCallback(start, { timeout: 260 }) : setTimeout(start, 120);
     addEventListener("scroll", onScroll, { passive: true });
@@ -360,7 +378,24 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
 
   // The note grows out of its thumbnail on the list from the first frame, while the talk is still loading.
   useLayoutEffect(() => {
-    if (article.current) zoomIn(article.current, id).then(settle);
+    const el = article.current;
+    if (!el) return;
+    let alive = true;
+    zooming.current = true;
+    zoomIn(el, id).then((done) => {
+      zooming.current = false;
+      if (!alive) return;
+      if (done) settle();
+      if (pendingSync.current) {
+        pendingSync.current = false;
+        load();
+      }
+    });
+    return () => {
+      alive = false;
+      zooming.current = false;
+      cancelZoom(el);
+    };
   }, []);
 
   const actions = useRef({ play, ask: () => setAsk(true) });
@@ -377,10 +412,12 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (e.key === "Escape" && !document.querySelector("dialog[open], .popwrap [aria-expanded=true]")) {
-        if (picking) setPicking(false);
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("dialog[open], .popwrap [aria-expanded=true], .menu.floating")) {
+        if (t.closest("input, textarea, [contenteditable]")) t.blur();
+        else if (picking) setPicking(false);
         else if (script || mics) (setScript(false), setMics(null));
         else if (asking) setAsk(false);
+        else leave();
       }
       if (e.code === "Space" && !live && !t.closest("input, textarea, button, select, summary, [contenteditable]")) {
         e.preventDefault();
@@ -517,22 +554,24 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             if (!tipSeen) dropTip();
           }}
         >
-          <h1
-            ref={title}
-            contentEditable="plaintext-only"
-            suppressContentEditableWarning
-            spellCheck={false}
-            title={T.editTitle}
-            onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), e.currentTarget.blur())}
-            onBlur={(e) => {
-              const t = e.currentTarget.textContent!.trim();
-              if (!t) e.currentTarget.textContent = v.talk.title;
-              else if (t !== v.talk.title) {
-                patch((x) => ({ talk: { ...x.talk, title: t } }));
-                api.rename(id, t).catch(() => {});
-              }
-            }}
-          />
+          <div className="title-wrap">
+            <h1
+              ref={title}
+              contentEditable="plaintext-only"
+              suppressContentEditableWarning
+              spellCheck={false}
+              title={T.editTitle}
+              onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), e.currentTarget.blur())}
+              onBlur={(e) => {
+                const t = e.currentTarget.textContent!.trim();
+                if (!t) e.currentTarget.textContent = v.talk.title;
+                else if (t !== v.talk.title) {
+                  patch((x) => ({ talk: { ...x.talk, title: t } }));
+                  api.rename(id, t).catch(() => {});
+                }
+              }}
+            />
+          </div>
           <AnimatePresence initial={false}>
             {!tipSeen && !recorder && (blocks > 0 || sentences.length > 0) && (
               <motion.div
@@ -667,10 +706,14 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
               <Icon n="video" />
             </button>
           )}
-          {!saving && !asking && !alert && (
-            <button className="pill askb" onClick={() => setAsk(true)}>
-              <Icon n="message-circle" />
-              {T.ask}
+          {!saving && !alert && (
+            <button
+              className="pill askb"
+              aria-pressed={asking}
+              onClick={() => (asking ? (setPicking(false), setAsk(false)) : setAsk(true))}
+            >
+              <Icon n={asking ? "x" : "message-circle"} />
+              {asking ? T.close : T.ask}
             </button>
           )}
         </div>
@@ -684,8 +727,6 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             live={live}
             now={() => recorder?.elapsedMs ?? now}
             old={v.questions}
-            turns={turns}
-            setTurns={setTurns}
             onPlay={playAt}
             onClose={() => (setPicking(false), setAsk(false))}
             quoted={quoted}

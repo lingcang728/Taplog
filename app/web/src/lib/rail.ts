@@ -332,7 +332,7 @@ export class Rail {
     out += `<path d="${smoothPath(1.5, f0, g.w - 3, Math.max(12, f1 - f0), 11)}" fill="${C.ink}" fill-opacity=".07" stroke="${C.ink}" stroke-width="2"/>`;
 
     if (d.live) {
-      out += `<rect x="${X - 5}" y="${at(d.now) - 2}" width="${BAR + 10}" height="4" rx="2" fill="${C.rec}"/>`;
+      out += `<path d="${sideCapsulePath(X - 5, at(d.now) - 2, BAR + 10, 4)}" fill="${C.rec}"/>`;
     } else {
       // A grey capsule lying across the bar, with three grip lines, so it reads as something to drag.
       const hy = Math.max(PAD + HANDLE / 2, Math.min(PAD + g.H - HANDLE / 2, this.handle.value));
@@ -340,7 +340,7 @@ export class Rail {
       const hx = X - 6;
       const grey = this.dragging === null ? "#8B979E" : "#69767E";
       out += `<g class="hit grab" data-bar data-handle><path d="${sideCapsulePath(hx, hy - HANDLE / 2, hw, HANDLE)}" fill="${grey}" stroke="#fff" stroke-width="2"/>`;
-      for (const k of [-3.5, 0, 3.5]) out += `<rect x="${hx + hw / 2 - 6}" y="${hy + k - 0.6}" width="12" height="1.2" rx=".6" fill="#fff"/>`;
+      for (const k of [-3.5, 0, 3.5]) out += `<path d="${sideCapsulePath(hx + hw / 2 - 6, hy + k - 0.6, 12, 1.2)}" fill="#fff"/>`;
       out += `</g>`;
     }
     this.map.innerHTML = out;

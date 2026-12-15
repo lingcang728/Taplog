@@ -1,49 +1,211 @@
-:root {
-  --ink: #14212B; --ink2: #43525E; --soft: #F1F5F6; --soft2: #E4EBED; --line: #D9E1E5; --track: #E7EDEF;
-  --main: #008C9A; --main-dark: #007884; --main-soft: #D8F1F2;
-  --again: #D63F7E; --again-soft: #FCE3ED;
-  --caveat: #E8650A; --caveat-soft: #FFE9D6; --caveat-mid: #FFD6B5;
-  --example: #5F9E0F; --example-soft: #E8F5D2;
-  --q: #FFC42E; --q-soft: #FFF1C9; --rec: #E5392B; --rec-dark: #CB2E21;
-  --ask: clamp(380px, 38vw, 560px);
+@import "./tokens.css";
 
-  /* Names the generated notes may use. The talk's own palette replaces --theme and --c1..3. */
-  --bg: #fff; --paper: #fff; --muted: var(--ink2);
-  --theme: var(--main); --theme-soft: var(--main-soft);
-  --c1: #7A5AF8; --c1-soft: #ECE8FF; --c2: #2F7BEA; --c2-soft: #E4EEFF; --c3: #5F9E0F; --c3-soft: #E8F5D2;
-}
+/* ============================================================================
+ * Global continuous-curvature geometry
+ *
+ * Every rounded rectangle uses `corner-shape: var(--corner)` (`superellipse(var(--corner-k))`).
+ * Every capsule uses the continuous-curvature capsule path below.
+ * True circles have no straight edge to join, so they stay true circles.
+ * Every stroke/border/focus-ring on a continuous-curvature shape uses exact
+ * normal-offset geometry so stroke width is uniform everywhere, including corners.
+ * ============================================================================ */
+*, ::before, ::after { box-sizing: border-box; corner-shape: var(--corner); }
+.round, .art, .mousetip i, .more-coming i, .bchip button, .pic .x { corner-shape: round; }
 
-/* Continuous corners everywhere: the curvature grows smoothly out of the straight edge (a squircle,
-   as in Apple's continuous corners) instead of jumping to a quarter circle. A squircle cuts much less
-   off the corner, so the radii below are about 1.5 times what a round corner would use.
-   Full circles have no straight edge to join, so they stay circles. */
-*, ::before, ::after { box-sizing: border-box; corner-shape: squircle; }
-/* The generated notes pick radii for round corners; a gentler curve keeps their look. */
-.body * { corner-shape: superellipse(1.6); }
-.round, .art, .mousetip i { corner-shape: round; }
-/* Capsules: both ends are true half circles. Only the last 25 degrees ease into the straight edge,
-   with the curvature falling smoothly to zero. Set --h to the height. */
-.pill, .chip, .search, .recset::before, .pop select, .tip, .mousetip, #bar .in, .pickbar {
+/* ---------- Continuous capsules (fixed height = --h) ---------- */
+.pill, .chip, .search, .recset::before, .pop select, .tip, .mousetip, #bar .in, .pickbar, .menu button, .bchip, .meter, .meter i {
   height: var(--h);
   border-radius: calc(var(--h) / 2);
   corner-shape: round;
   clip-path: shape(
-    from calc(var(--h) * 0.69) 0%, hline to calc(100% - var(--h) * 0.69),
-    curve to calc(100% - var(--h) * 0.28) calc(var(--h) * 0.0604) with calc(100% - var(--h) * 0.5593) 0% / calc(100% - var(--h) * 0.4096) 0%,
-    arc to calc(100% - var(--h) * 0.28) calc(100% - var(--h) * 0.0604) of calc(var(--h) * 0.485) cw small,
-    curve to calc(100% - var(--h) * 0.69) 100% with calc(100% - var(--h) * 0.4096) 100% / calc(100% - var(--h) * 0.5593) 100%,
-    hline to calc(var(--h) * 0.69),
-    curve to calc(var(--h) * 0.28) calc(100% - var(--h) * 0.0604) with calc(var(--h) * 0.5593) 100% / calc(var(--h) * 0.4096) 100%,
-    arc to calc(var(--h) * 0.28) calc(var(--h) * 0.0604) of calc(var(--h) * 0.485) cw small,
-    curve to calc(var(--h) * 0.69) 0% with calc(var(--h) * 0.4096) 0% / calc(var(--h) * 0.5593) 0%, close);
+    from calc(var(--h) * var(--cap-a)) 0%, hline to calc(100% - var(--h) * var(--cap-a)),
+    curve to calc(100% - var(--h) * var(--cap-d)) calc(var(--h) * var(--cap-e))
+      with calc(100% - var(--h) * var(--cap-b)) 0% / calc(100% - var(--h) * var(--cap-c)) 0%,
+    arc to calc(100% - var(--h) * var(--cap-d)) calc(100% - var(--h) * var(--cap-e))
+      of calc(var(--h) * var(--cap-r)) cw small,
+    curve to calc(100% - var(--h) * var(--cap-a)) 100%
+      with calc(100% - var(--h) * var(--cap-c)) 100% / calc(100% - var(--h) * var(--cap-b)) 100%,
+    hline to calc(var(--h) * var(--cap-a)),
+    curve to calc(var(--h) * var(--cap-d)) calc(100% - var(--h) * var(--cap-e))
+      with calc(var(--h) * var(--cap-b)) 100% / calc(var(--h) * var(--cap-c)) 100%,
+    arc to calc(var(--h) * var(--cap-d)) calc(var(--h) * var(--cap-e))
+      of calc(var(--h) * var(--cap-r)) cw small,
+    curve to calc(var(--h) * var(--cap-a)) 0%
+      with calc(var(--h) * var(--cap-c)) 0% / calc(var(--h) * var(--cap-b)) 0%,
+    close
+  );
 }
-.pill:focus-visible, .pop select:focus-visible { outline: 3px solid currentColor; outline-offset: -6px; }
 
-html { scroll-behavior: smooth; }
+/* Auto-height single-line capsules (wrap into continuous-corner cards when multi-line) */
+.me:not(.multi), .composer .box:not(.tall), .idea:not(.multi) {
+  border-radius: calc(var(--h) / 2);
+  corner-shape: round;
+  clip-path: shape(
+    from calc(var(--h) * var(--cap-a)) 0%, hline to calc(100% - var(--h) * var(--cap-a)),
+    curve to calc(100% - var(--h) * var(--cap-d)) calc(var(--h) * var(--cap-e))
+      with calc(100% - var(--h) * var(--cap-b)) 0% / calc(100% - var(--h) * var(--cap-c)) 0%,
+    arc to calc(100% - var(--h) * var(--cap-d)) calc(100% - var(--h) * var(--cap-e))
+      of calc(var(--h) * var(--cap-r)) cw small,
+    curve to calc(100% - var(--h) * var(--cap-a)) 100%
+      with calc(100% - var(--h) * var(--cap-c)) 100% / calc(100% - var(--h) * var(--cap-b)) 100%,
+    hline to calc(var(--h) * var(--cap-a)),
+    curve to calc(var(--h) * var(--cap-d)) calc(100% - var(--h) * var(--cap-e))
+      with calc(var(--h) * var(--cap-b)) 100% / calc(var(--h) * var(--cap-c)) 100%,
+    arc to calc(var(--h) * var(--cap-d)) calc(var(--h) * var(--cap-e))
+      of calc(var(--h) * var(--cap-r)) cw small,
+    curve to calc(var(--h) * var(--cap-a)) 0%
+      with calc(var(--h) * var(--cap-c)) 0% / calc(var(--h) * var(--cap-b)) 0%,
+    close
+  );
+}
+
+/* ---------- Uniform-width strokes for continuous-curvature rectangles ----------
+ * Chrome's native `border`/`outline`/`box-shadow` on `corner-shape: superellipse(K)`
+ * shrinks inner corners by `R - w` (circular rule), swelling corner strokes by up to
+ * +19%. Instead, this shared pseudo-element pairs Chrome's native outer `corner-shape`
+ * with an exact normal-offset inner cutout (`shape(evenodd ...)`), keeping stroke width
+ * constant everywhere (straight edges AND corners, < 0.015px deviation).
+ * Configure via `--r` (outer radius), `--bw` (stroke width), `--bc` (stroke color). */
+.thumb::after,
+.pop::after,
+.menu::after,
+.hist-pop::after,
+.rename-wrap::after,
+.tab-key::after,
+.zoom-ring::after,
+.talk:focus-visible::after,
+.tile:focus-visible::after,
+.hist-item:focus-visible::after,
+.idea.multi:focus-visible::after,
+body.picking #note [data-b]:hover::after,
+#note [data-b].quoted::after,
+.title-wrap:focus-within::after {
+  content: "";
+  position: absolute;
+  inset: var(--ring-inset, 0px);
+  z-index: 2;
+  pointer-events: none;
+  border-radius: var(--r);
+  corner-shape: var(--corner);
+  background: var(--bc);
+  --_r: var(--r);
+  --_w: var(--bw);
+  --_od: calc(var(--_r) * var(--corner-d));
+  --_oa: calc(var(--_r) * var(--corner-a));
+  --_ob: calc(var(--_r) * var(--corner-b));
+  --_id: calc(var(--_od) + var(--_w) * 0.70710678);
+  --_ia: max(0px, calc(var(--_oa) - var(--_w) * var(--corner-ca)));
+  --_ib: max(0px, calc(var(--_ob) - var(--_w) * var(--corner-cb)));
+  clip-path: shape(
+    evenodd from 0px 0px, hline to 100%, vline to 100%, hline to 0px, close,
+    move to var(--_r) var(--_w),
+    hline to calc(100% - var(--_r)),
+    curve to calc(100% - var(--_id)) var(--_id)
+      with calc(100% - var(--_r) + var(--_ia)) var(--_w)
+         / calc(100% - var(--_id) - var(--_ib)) calc(var(--_id) - var(--_ib)),
+    curve to calc(100% - var(--_w)) var(--_r)
+      with calc(100% - var(--_id) + var(--_ib)) calc(var(--_id) + var(--_ib))
+         / calc(100% - var(--_w)) calc(var(--_r) - var(--_ia)),
+    vline to calc(100% - var(--_r)),
+    curve to calc(100% - var(--_id)) calc(100% - var(--_id))
+      with calc(100% - var(--_w)) calc(100% - var(--_r) + var(--_ia))
+         / calc(100% - var(--_id) + var(--_ib)) calc(100% - var(--_id) - var(--_ib)),
+    curve to calc(100% - var(--_r)) calc(100% - var(--_w))
+      with calc(100% - var(--_id) - var(--_ib)) calc(100% - var(--_id) + var(--_ib))
+         / calc(100% - var(--_r) + var(--_ia)) calc(100% - var(--_w)),
+    hline to var(--_r),
+    curve to var(--_id) calc(100% - var(--_id))
+      with calc(var(--_r) - var(--_ia)) calc(100% - var(--_w))
+         / calc(var(--_id) + var(--_ib)) calc(100% - var(--_id) + var(--_ib)),
+    curve to var(--_w) calc(100% - var(--_r))
+      with calc(var(--_id) - var(--_ib)) calc(100% - var(--_id) - var(--_ib))
+         / var(--_w) calc(100% - var(--_r) + var(--_ia)),
+    vline to var(--_r),
+    curve to var(--_id) var(--_id)
+      with var(--_w) calc(var(--_r) - var(--_ia))
+         / calc(var(--_id) - var(--_ib)) calc(var(--_id) + var(--_ib)),
+    curve to var(--_r) var(--_w)
+      with calc(var(--_id) + var(--_ib)) calc(var(--_id) - var(--_ib))
+         / calc(var(--_r) - var(--_ia)) var(--_w),
+    close
+  );
+}
+
+/* ---------- Uniform-width focus rings for continuous capsules ---------- */
+.pill:focus-visible,
+.chip:focus-visible,
+.menu button:focus-visible,
+.bchip:focus-visible,
+.idea:focus-visible,
+.tile:focus-visible,
+.hist-item:focus-visible,
+.talk:focus-visible,
+.pop select:focus-visible { outline: none; }
+
+.pill, .chip, .menu button, .bchip, .idea, .tile, .hist-item { position: relative; }
+
+.pill:focus-visible::after,
+.chip:focus-visible::after,
+.menu button:focus-visible::after,
+.bchip:focus-visible::after,
+.idea:not(.multi):focus-visible::after,
+.select-wrap:focus-within::after {
+  content: "";
+  position: absolute;
+  inset: var(--cap-ring-inset, 0px);
+  z-index: 2;
+  pointer-events: none;
+  background: var(--cap-ring-color, var(--main));
+  --_ch: calc(var(--h) - 2 * var(--cap-ring-inset, 0px));
+  --_w: var(--stroke-ring);
+  clip-path: shape(
+    evenodd
+    from calc(var(--_ch) * var(--cap-a)) 0%, hline to calc(100% - var(--_ch) * var(--cap-a)),
+    curve to calc(100% - var(--_ch) * var(--cap-d)) calc(var(--_ch) * var(--cap-e))
+      with calc(100% - var(--_ch) * var(--cap-b)) 0% / calc(100% - var(--_ch) * var(--cap-c)) 0%,
+    arc to calc(100% - var(--_ch) * var(--cap-d)) calc(100% - var(--_ch) * var(--cap-e))
+      of calc(var(--_ch) * var(--cap-r)) cw small,
+    curve to calc(100% - var(--_ch) * var(--cap-a)) 100%
+      with calc(100% - var(--_ch) * var(--cap-c)) 100% / calc(100% - var(--_ch) * var(--cap-b)) 100%,
+    hline to calc(var(--_ch) * var(--cap-a)),
+    curve to calc(var(--_ch) * var(--cap-d)) calc(100% - var(--_ch) * var(--cap-e))
+      with calc(var(--_ch) * var(--cap-b)) 100% / calc(var(--_ch) * var(--cap-c)) 100%,
+    arc to calc(var(--_ch) * var(--cap-d)) calc(var(--_ch) * var(--cap-e))
+      of calc(var(--_ch) * var(--cap-r)) cw small,
+    curve to calc(var(--_ch) * var(--cap-a)) 0%
+      with calc(var(--_ch) * var(--cap-c)) 0% / calc(var(--_ch) * var(--cap-b)) 0%,
+    close,
+    move to calc(var(--_ch) * var(--cap-a)) var(--_w),
+    hline to calc(100% - var(--_ch) * var(--cap-a)),
+    curve to calc(100% - var(--_ch) * var(--cap-d) - var(--_w) * var(--cap-nx)) calc(var(--_ch) * var(--cap-e) + var(--_w) * var(--cap-ny))
+      with calc(100% - var(--_ch) * var(--cap-b)) var(--_w)
+         / calc(100% - var(--_ch) * var(--cap-c) - var(--_w) * var(--cap-c2)) var(--_w),
+    arc to calc(100% - var(--_ch) * var(--cap-d) - var(--_w) * var(--cap-nx)) calc(100% - var(--_ch) * var(--cap-e) - var(--_w) * var(--cap-ny))
+      of calc(var(--_ch) * var(--cap-r) - var(--_w)) cw small,
+    curve to calc(100% - var(--_ch) * var(--cap-a)) calc(100% - var(--_w))
+      with calc(100% - var(--_ch) * var(--cap-c) - var(--_w) * var(--cap-c2)) calc(100% - var(--_w))
+         / calc(100% - var(--_ch) * var(--cap-b)) calc(100% - var(--_w)),
+    hline to calc(var(--_ch) * var(--cap-a)),
+    curve to calc(var(--_ch) * var(--cap-d) + var(--_w) * var(--cap-nx)) calc(100% - var(--_ch) * var(--cap-e) - var(--_w) * var(--cap-ny))
+      with calc(var(--_ch) * var(--cap-b)) calc(100% - var(--_w))
+         / calc(var(--_ch) * var(--cap-c) + var(--_w) * var(--cap-c2)) calc(100% - var(--_w)),
+    arc to calc(var(--_ch) * var(--cap-d) + var(--_w) * var(--cap-nx)) calc(var(--_ch) * var(--cap-e) + var(--_w) * var(--cap-ny))
+      of calc(var(--_ch) * var(--cap-r) - var(--_w)) cw small,
+    curve to calc(var(--_ch) * var(--cap-a)) var(--_w)
+      with calc(var(--_ch) * var(--cap-c) + var(--_w) * var(--cap-c2)) var(--_w)
+         / calc(var(--_ch) * var(--cap-b)) var(--_w),
+    close
+  );
+}
+.pill:focus-visible { --cap-ring-inset: 3px; --cap-ring-color: currentColor; }
+.select-wrap { position: relative; margin-top: 8px; --h: 38px; --cap-ring-inset: 3px; --cap-ring-color: var(--main); }
+.select-wrap:focus-within:not(:has(:focus-visible))::after { display: none; }
+
+html { scroll-behavior: smooth; scrollbar-gutter: stable; }
 body { margin: 0; background: #fff; color: var(--ink); font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; padding: 0; }
 button:disabled { cursor: default; }
-:focus-visible { outline: 3px solid var(--main); outline-offset: 2px; }
+:focus-visible { outline: var(--stroke-ring) solid var(--main); outline-offset: 2px; }
 [hidden] { display: none !important; }
 svg.i { width: 1.25em; height: 1.25em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; display: block; }
 svg.i:has(path[d="M21 12a9 9 0 1 1-6.219-8.56"]) { animation: spin 1s linear infinite; }
@@ -68,49 +230,51 @@ svg.i:has(path[d="M21 12a9 9 0 1 1-6.219-8.56"]) { animation: spin 1s linear inf
 .recset .rec { padding: 0 20px 0 16px; font-size: 16px; gap: 9px; }
 .recset .round { background: none; } .recset .round:hover, .recset .round[aria-expanded=true] { background: var(--soft2); }
 .modes { display: inline-flex; gap: 6px; }
-.talk { display: grid; grid-template-columns: 56px 1fr auto; gap: 20px; align-items: center; text-align: left; padding: 11px 14px; margin: 0 -14px; width: calc(100% + 28px); border-radius: 34px; }
+.talk { position: relative; display: grid; grid-template-columns: 56px 1fr auto; gap: 20px; align-items: center; text-align: left; padding: var(--pad-talk); margin: 0 calc(-1 * var(--pad-talk)); width: calc(100% + var(--pad-talk) * 2); border-radius: var(--r-talk); cursor: pointer; overflow: hidden; }
 .talk:hover { background: var(--soft); }
 .talk b { font-size: 16px; line-height: 1.4; font-weight: 600; }
-.talk { cursor: pointer; overflow: hidden; } .talk:focus-visible { outline: 3px solid var(--main); outline-offset: -3px; }
+.talk:focus-visible { --r: var(--r-talk); --bw: var(--stroke-ring); --bc: var(--main); }
 .talk .what { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .talk .end { color: var(--ink2); font-size: 14px; display: flex; align-items: center; gap: 14px; } .talk .why { color: var(--rec-dark); }
 .talk .more { width: 32px; height: 32px; background: none; color: var(--ink2); } .talk .more:hover { background: var(--soft2); color: var(--ink); }
 .talk .step { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--main); font-weight: 600; }
 .talk .step .meter { margin-left: 0; background: var(--soft2); } .talk .step .meter i { background: var(--main); }
 .tagline { display: flex; flex-wrap: wrap; gap: 6px; }
-.rename { font: inherit; font-size: 16px; font-weight: 600; border: 0; outline: 0; background: #fff; border-radius: 12px; padding: 2px 8px; margin: -2px -8px; box-shadow: inset 0 0 0 1.5px var(--main); }
-.chip { --h: 30px; height: var(--h); padding: 0 12px; border-radius: 15px; background: var(--soft); color: var(--ink2); font-size: 14px; font-weight: 600; white-space: nowrap; }
+.rename-wrap { position: relative; display: inline-flex; width: 100%; border-radius: var(--r-sm); background: #fff; margin: -2px -8px; overflow: hidden; --r: var(--r-sm); --bw: var(--stroke-thin); --bc: var(--main); }
+.rename { font: inherit; font-size: 16px; font-weight: 600; border: 0; outline: 0; background: transparent; width: 100%; padding: 2px 8px; }
+.chip { --h: 30px; padding: 0 12px; background: var(--soft); color: var(--ink2); font-size: 14px; font-weight: 600; white-space: nowrap; }
 .chip:hover { background: var(--soft2); color: var(--ink); } .chip.on { background: var(--ink); color: #fff; }
-.chip.small { --h: 24px; display: inline-flex; align-items: center; padding: 0 9px; font-size: 13px; font-weight: 500; border-radius: 12px; }
+.chip.small { --h: 24px; display: inline-flex; align-items: center; padding: 0 9px; font-size: 13px; font-weight: 500; }
 .find { display: flex; flex-direction: column; gap: 12px; margin: -8px 0 18px; }
-.search { display: flex; align-items: center; gap: 9px; --h: 40px; padding: 0 16px; border-radius: 20px; background: var(--soft); color: var(--ink2); max-width: 360px; }
+.search { display: flex; align-items: center; gap: 9px; --h: 40px; padding: 0 16px; background: var(--soft); color: var(--ink2); max-width: 360px; }
 .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; color: var(--ink); } .search input::placeholder { color: #61707B; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .day { font-size: 14px; color: var(--ink2); font-weight: 700; margin: 22px 0 6px; } .day:first-of-type { margin-top: 6px; }
 .empty { margin-top: 12vh; text-align: center; display: grid; justify-items: center; gap: 12px; }
 .empty h2 { font-size: 21px; margin: 0 0 6px; }
 .empty p { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--ink2); } .empty p .i { color: var(--main); flex: none; }
-.thumb { width: 56px; height: 64px; border-radius: 20px; background: #fff; border: 1.5px solid var(--line); display: grid; place-items: center; overflow: hidden; color: var(--main); font-size: 17px; }
+.thumb { position: relative; width: 56px; height: 64px; border-radius: var(--r-thumb); background: #fff; padding: var(--stroke-thin); display: grid; place-items: center; overflow: hidden; color: var(--main); font-size: 17px; --r: var(--r-thumb); --bw: var(--stroke-thin); --bc: var(--line); }
 .thumb img { width: 100%; display: block; padding: 4px 2px; }
 .none { font-size: 16px; color: var(--ink2); }
 
 .popwrap { position: relative; }
-.pop, .menu { position: absolute; z-index: 40; background: #fff; border: 1.5px solid var(--line); }
-.pop { right: -5px; top: calc(100% + 14px); width: 340px; padding: 18px; border-radius: 46px; }
+.pop, .menu { position: absolute; z-index: 40; background: #fff; overflow: hidden; --bw: var(--stroke-thin); --bc: var(--line); }
+.pop { right: -5px; top: calc(100% + 14px); width: 340px; padding: var(--pad-pop); border-radius: var(--r-pop); --r: var(--r-pop); }
 .pop h2 { font-size: 16px; line-height: 1.4; margin: 0 2px 2px; } .pop p { font-size: 14px; line-height: 1.5; margin: 0 2px 14px; color: var(--ink2); }
 .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.tile { height: 82px; border-radius: 28px; background: var(--soft); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; font-size: 14px; font-weight: 600; color: var(--ink2); }
+.tile { height: 82px; border-radius: var(--r-tile); background: var(--soft); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; font-size: 14px; font-weight: 600; color: var(--ink2); }
+.tile:focus-visible { --r: var(--r-tile); --bw: var(--stroke-ring); --bc: var(--main); }
 .tile .i { width: 24px; height: 24px; }
 .tile.on { background: var(--main); color: #fff; }
-.pop select { margin-top: 8px; width: 100%; --h: 38px; border: 0; background: var(--soft); font: inherit; color: var(--ink); padding: 0 16px; appearance: none; text-overflow: ellipsis; }
+.pop select { width: 100%; --h: 38px; border: 0; background: var(--soft); font: inherit; color: var(--ink); padding: 0 16px; appearance: none; text-overflow: ellipsis; vertical-align: top; }
 .pop { transform-origin: top right; } .menu { transform-origin: top left; }
-.menu { left: 0; top: 44px; width: 184px; padding: 6px; border-radius: 30px; }
-.menu button { display: flex; gap: 10px; align-items: center; width: 100%; height: 36px; padding: 0 12px; border-radius: 18px; corner-shape: round; }
+.menu { left: 0; top: 44px; width: 184px; padding: var(--pad-menu); border-radius: var(--r-menu); --r: var(--r-menu); }
+.menu button { --h: 36px; display: flex; gap: 10px; align-items: center; width: 100%; padding: 0 12px; }
 .menu button:hover { background: var(--soft); }
 .menu .del { color: var(--rec); }
 .menu.floating { position: fixed; z-index: 60; left: auto; top: auto; }
 
-.dlg { width: 380px; border: 0; background: #fff; color: inherit; border-radius: 40px; corner-shape: squircle; padding: 30px 28px 26px; text-align: center; }
+.dlg { width: 380px; border: 0; background: #fff; color: inherit; border-radius: var(--r-sheet); padding: 30px 28px 26px; text-align: center; }
 .dlg::backdrop { background: rgb(20 33 43 / .5); animation: fade-in .25s ease-out; transition: opacity .15s; }
 .dlg.leaving::backdrop { opacity: 0; }
 .dlg:focus-visible { outline: none; }
@@ -124,7 +288,7 @@ svg.i:has(path[d="M21 12a9 9 0 1 1-6.219-8.56"]) { animation: spin 1s linear inf
 .dlg .row { display: flex; gap: 10px; justify-content: center; }
 
 .down { display: grid; justify-items: center; padding-top: 18vh; text-align: center; } .down h2 { font-size: 20px; margin: 0 0 12px; }
-.down code { font: 15px ui-monospace, "SF Mono", Menlo, monospace; background: var(--soft); border-radius: 18px; padding: 9px 16px; }
+.down code { font: 15px ui-monospace, "SF Mono", Menlo, monospace; background: var(--soft); border-radius: var(--r-md); padding: 9px 16px; }
 
 /* ---------- Recording and note page ---------- */
 #page { display: grid; grid-template-columns: 176px minmax(0, 680px) 220px; gap: 56px; max-width: 1280px; margin: 0 auto; padding: 0 28px; justify-content: space-between; }
@@ -139,10 +303,16 @@ svg.i:has(path[d="M21 12a9 9 0 1 1-6.219-8.56"]) { animation: spin 1s linear inf
 #note { position: relative; background: var(--paper); padding: 26px 0 150px; min-width: 0; min-height: 100vh; }
 /* The list thumbnail, drawn over the note while the talk loads, so the zoom never shows an empty page. */
 .flyimg { position: absolute; z-index: 1; left: 0; top: 0; width: 100%; pointer-events: none; }
-#note h1 { font-size: 27px; line-height: 1.3; margin: 0 0 28px; text-wrap: balance; border-radius: 18px; }
-#note h1:focus { outline: 3px solid var(--main-soft); outline-offset: 6px; }
+/* Thumbnail layer & border drawn over #note during open/close zoom, crossfading like iOS app launch. */
+.zoom-cover { position: absolute; z-index: 20; left: 0; width: 100%; background: var(--paper, #fff); overflow: hidden; pointer-events: none; }
+.zoom-cover img { width: 100%; display: block; }
+.zoom-ring { position: absolute; z-index: 21; left: 0; width: 100%; pointer-events: none; box-sizing: border-box; border-radius: var(--r); overflow: hidden; }
+.title-wrap { position: relative; margin: 0 0 28px; }
+.title-wrap:focus-within { --ring-inset: -9px; --r: calc(var(--r-md) + 9px * var(--corner-inset)); --bw: var(--stroke-ring); --bc: var(--main-soft); }
+#note h1 { font-size: 27px; line-height: 1.3; margin: 0; text-wrap: balance; border-radius: var(--r-md); }
+#note h1:focus { outline: none; }
 .tipwrap { overflow: hidden; }
-.tip { display: flex; align-items: center; gap: 12px; background: var(--main-soft); --h: 44px; padding: 0 5px 0 16px; margin-bottom: 28px; font-weight: 600; }
+.tip { display: flex; align-items: center; gap: 12px; background: var(--main-soft); --h: 44px; padding: 0 4px 0 16px; margin-bottom: 28px; font-weight: 600; }
 .tip > .i { color: var(--main); width: 21px; height: 21px; }
 .tip .round { margin-left: auto; background: none; }
 .listen { padding: 26vh 0 0; display: grid; justify-items: center; gap: 18px; color: var(--main); font-size: 26px; }
@@ -164,7 +334,7 @@ svg.i:has(path[d="M21 12a9 9 0 1 1-6.219-8.56"]) { animation: spin 1s linear inf
 /* ---------- Generated note ---------- */
 .part { padding-top: 44px; } .part:first-child { padding-top: 0; }
 .part h2 { font-size: 21px; line-height: 1.4; margin: 0 0 16px; text-wrap: balance; }
-.blk { position: relative; margin-bottom: 32px; border-radius: 30px; }
+.blk { position: relative; margin-bottom: 32px; border-radius: var(--r-blk); }
 .blk h3 { font-size: 16.5px; line-height: 1.45; margin: 0 0 10px; text-wrap: balance; }
 /* The models draw for 17px text. Zoom keeps their layouts intact while everything gets smaller. */
 .body { zoom: .86; font-size: 17px; line-height: 1.75; }
@@ -173,7 +343,7 @@ svg.i:has(path[d="M21 12a9 9 0 1 1-6.219-8.56"]) { animation: spin 1s linear inf
 .body p { margin: 0 0 14px; } .body p:last-child { margin-bottom: 0; }
 .body h4 { margin: 0 0 8px; font-size: 18px; line-height: 1.45; }
 .body figure { margin: 0; }
-.body .fig { background: var(--soft); border-radius: 38px; padding: 26px; overflow-x: auto; }
+.body .fig { background: var(--soft); border-radius: var(--r-fig); padding: 26px; overflow-x: auto; }
 .body .fig + p, .body .fig + .fig { margin-top: 14px; }
 /* Orange only ever means "a condition added later", whatever the model writes. */
 .body { --caveat: var(--theme, var(--main)); --caveat-soft: var(--theme-soft, var(--main-soft)); }
@@ -184,25 +354,25 @@ svg.i:has(path[d="M21 12a9 9 0 1 1-6.219-8.56"]) { animation: spin 1s linear inf
 .body svg.i.big { width: 40px !important; height: 40px !important; }
 .body table { width: 100%; border-collapse: separate; border-spacing: 0 4px; line-height: 1.55; }
 .body th { text-align: left; padding: 4px 12px 8px; } .body td { padding: 10px 12px; vertical-align: middle; }
-.body tr > :first-child { border-radius: 25px 0 0 25px; } .body tr > :last-child { border-radius: 0 25px 25px 0; }
+.body tr > :first-child { border-radius: var(--r-row) 0 0 var(--r-row); } .body tr > :last-child { border-radius: 0 var(--r-row) var(--r-row) 0; }
 .body ul, .body ol { margin: 0; padding-left: 22px; }
 .body pre { margin: 0; font: 16px/1.7 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; } .body code { font: 16px ui-monospace, "SF Mono", Menlo, monospace; }
 .body mark { background: none; color: inherit; font-weight: 700; }
 .body details { margin-top: 14px; } .body summary { cursor: pointer; font-weight: 600; }
-.plain { margin: 0; padding: 0; list-style: none; } .plain li { padding: 5px 12px; margin: 0 -12px 3px; border-radius: 19px; }
+.plain { margin: 0; padding: 0; list-style: none; } .plain li { padding: 5px 12px; margin: 0 -12px 3px; border-radius: var(--r-md); }
 
 /* The part being played. Nothing in the note reacts to the pointer: the overview shows that instead. */
-.body p[data-s] { padding: 4px 14px; margin-left: -14px; margin-right: -14px; border-radius: 25px; }
+.body p[data-s] { padding: 4px 14px; margin-left: -14px; margin-right: -14px; border-radius: var(--r-row); }
 .playing { background-color: var(--main-soft) !important; transition: background-color .3s; }
-g.playing { background: none !important; outline: 4px solid var(--main); outline-offset: 6px; border-radius: 20px; }
-.body .playing { border-radius: 20px; }
+g.playing { background: none !important; outline: var(--stroke-svg) solid var(--main); outline-offset: 6px; border-radius: var(--r-video); }
+.body .playing { border-radius: var(--r-video); }
 .blk.playing { background: none !important; } .blk.playing > :is(.plain, .body) > :is(.fig, p) { background-color: var(--main-soft); }
 .late .playing, .late.blk.playing .fig { background-color: var(--caveat-mid) !important; }
 
 /* Before the notes are written: what was said, as plain paragraphs. */
 .script p { margin: 0 0 16px; line-height: 1.75; }
 .script time { color: var(--main); font-weight: 700; font-size: 13.5px; margin-right: 10px; font-variant-numeric: tabular-nums; }
-.pending { background: var(--soft); border-radius: 30px; padding: 18px 22px 4px; margin-bottom: 32px; }
+.pending { background: var(--soft); border-radius: var(--r-blk); padding: 18px 22px 4px; margin-bottom: 32px; }
 .pending .drawing { display: flex; align-items: center; gap: 9px; margin: 0 0 14px; color: var(--main); font-weight: 700; }
 .pending .script p { color: var(--ink2); }
 
@@ -210,7 +380,7 @@ g.playing { background: none !important; outline: 4px solid var(--main); outline
 #page > .rail { position: sticky; z-index: 11; top: 0; height: 100vh; padding: 24px 0; display: flex; flex-direction: column; gap: 14px; }
 #stage { position: relative; flex: 1; min-height: 160px; }
 /* A window onto the miniature: a long note scrolls inside it instead of being squeezed. */
-.minibox { position: absolute; left: 0; top: 4px; bottom: 4px; overflow: hidden; border-radius: 8px; }
+.minibox { position: absolute; left: 0; top: 4px; bottom: 4px; overflow: hidden; border-radius: var(--r-mini); }
 #stage canvas { position: absolute; left: 0; top: 0; cursor: pointer; touch-action: none; will-change: transform; }
 #stage svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 #stage .hit { pointer-events: auto; cursor: pointer; }
@@ -218,7 +388,7 @@ g.playing { background: none !important; outline: 4px solid var(--main); outline
 body.scrubbing, body.scrubbing * { cursor: grabbing !important; user-select: none; }
 .grip { position: absolute; top: 0; bottom: 0; width: 12px; margin-left: -6px; cursor: ew-resize; touch-action: none; }
 .vidbox { overflow: hidden; flex: none; }
-#page > .rail video { width: 100%; aspect-ratio: 16/9; border-radius: 20px; background: #000; display: block; }
+#page > .rail video { width: 100%; aspect-ratio: 16/9; border-radius: var(--r-video); background: #000; display: block; }
 
 /* ---------- Bottom bar ---------- */
 #bar { position: fixed; z-index: 30; bottom: 20px; left: 50%; translate: -50% 0; width: min(600px, var(--note, 100vw)); }
@@ -233,11 +403,11 @@ body.scrubbing, body.scrubbing * { cursor: grabbing !important; user-select: non
 .wave { width: 46px; height: 28px; flex: none; }
 .cap { flex: 1; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cap.busy { display: flex; align-items: center; gap: 10px; }
-.meter { flex: none; margin-left: auto; width: 72px; height: 4px; border-radius: 2px; background: #3A4B57; overflow: hidden; }
-.meter i { display: block; height: 100%; background: #fff; transform-origin: left; border-radius: 2px; }
+.meter { --h: 4px; flex: none; margin-left: auto; width: 72px; background: #3A4B57; overflow: hidden; }
+.meter i { --h: 4px; display: block; background: #fff; transform-origin: left; }
 #bar .askb { background: var(--q); color: var(--ink); } #bar .askb:hover { background: #FFB700; }
 /* The card keeps its edges; only the lines inside fade where there is more to scroll. */
-#script { background: var(--ink); color: #C7D1D8; border-radius: 40px; margin-bottom: 8px; position: relative; z-index: 0; overflow: hidden; }
+#script { background: var(--ink); color: #C7D1D8; border-radius: var(--r-sheet); margin-bottom: 8px; position: relative; z-index: 0; overflow: hidden; }
 #script > .morph-in { max-height: 46vh; overflow-y: auto; padding: 18px 24px; scrollbar-width: none; }
 #bar .in { position: relative; z-index: 1; }
 #bar .cap:focus-visible { outline: none; color: #fff; }
@@ -250,35 +420,102 @@ body.scrubbing, body.scrubbing * { cursor: grabbing !important; user-select: non
 .alert .pill { margin-left: auto; background: #fff; color: var(--ink); font-size: 15px; } .alert .pill .i { width: 1.25em; height: 1.25em; }
 
 /* ---------- Ask ---------- */
-#ask { position: fixed; z-index: 20; right: 0; top: 0; bottom: 0; width: var(--ask); background: var(--soft); display: flex; flex-direction: column; padding: 24px 30px 20px; }
-#ask .close { align-self: flex-end; background: #fff; }
-/* The panel's left edge can be dragged. A slim capsule shows where once the pointer is near. */
+#ask { position: fixed; z-index: 20; right: 0; top: 0; bottom: 0; width: var(--ask); background: var(--soft); display: flex; flex-direction: column; padding: 20px 30px 20px; }
+.ask-head { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: 4px; position: relative; z-index: 30; }
+.ask-head .round { background: #fff; }
+.ask-head .round:hover { background: var(--soft2); }
+.ask-head .round:disabled { opacity: .4; cursor: default; }
+.ask-head .round:disabled:hover { background: #fff; }
+.ask-head .popwrap { position: relative; }
+.hist-pop { position: absolute; right: 0; top: calc(100% + 10px); width: 280px; background: #fff; border-radius: var(--r-hist-pop); z-index: 50; transform-origin: top right; overflow: hidden; --r: var(--r-hist-pop); --bw: var(--stroke-thin); --bc: var(--line); }
+.hist-list { max-height: min(60vh, 420px); overflow-y: auto; padding: var(--pad-hist); display: flex; flex-direction: column; gap: 2px; scrollbar-width: none; }
+.hist-pop .hist-empty { margin: 0; padding: 14px 12px; color: var(--ink2); font-size: 14px; text-align: center; }
+.hist-pop .hist-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 12px; border-radius: var(--r-hist-item); text-align: left; transition: background .15s; }
+.hist-pop .hist-item:focus-visible { --r: var(--r-hist-item); --bw: var(--stroke-ring); --bc: var(--main); }
+.hist-pop .hist-item:hover { background: var(--soft); }
+.hist-pop .hist-item.on { background: var(--main-soft); color: var(--main-dark); }
+.hist-pop .hist-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.hist-pop .hist-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hist-pop .hist-sub { font-size: 12px; color: var(--ink2); }
+.hist-pop .hist-item.on .hist-sub { color: var(--main-dark); opacity: .8; }
+.hist-pop .hist-item .i { width: 16px; height: 16px; flex: none; color: var(--main); }
+.drop-veil { position: absolute; inset: 14px; z-index: 60; border-radius: var(--r-veil); background: rgb(255 255 255 / .88); backdrop-filter: blur(8px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--main); font-size: 16px; font-weight: 700; pointer-events: none; overflow: hidden; }
+.drop-veil .drop-veil-stroke { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.drop-veil .i { width: 32px; height: 32px; }
+/* The panel's left edge can be dragged. A slim vertical continuous capsule is always visible. */
 .askgrip { position: absolute; left: -6px; top: 0; bottom: 0; width: 14px; cursor: ew-resize; touch-action: none; }
-.askgrip::after { content: ""; position: absolute; left: 4px; top: 50%; height: 56px; margin-top: -28px; width: 5px; border-radius: 3px; corner-shape: round; background: var(--line); opacity: 0; transition: opacity .2s; }
-.askgrip:hover::after, body.sizing .askgrip::after { opacity: 1; background: #A9B6BD; }
+.askgrip::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  --w: 5px;
+  width: var(--w);
+  height: 56px;
+  margin-top: -28px;
+  border-radius: calc(var(--w) / 2);
+  corner-shape: round;
+  clip-path: shape(
+    from 0% calc(var(--w) * var(--cap-a)), vline to calc(100% - var(--w) * var(--cap-a)),
+    curve to calc(var(--w) * var(--cap-e)) calc(100% - var(--w) * var(--cap-d))
+      with 0% calc(100% - var(--w) * var(--cap-b)) / 0% calc(100% - var(--w) * var(--cap-c)),
+    arc to calc(100% - var(--w) * var(--cap-e)) calc(100% - var(--w) * var(--cap-d))
+      of calc(var(--w) * var(--cap-r)) ccw small,
+    curve to 100% calc(100% - var(--w) * var(--cap-a))
+      with 100% calc(100% - var(--w) * var(--cap-c)) / 100% calc(100% - var(--w) * var(--cap-b)),
+    vline to calc(var(--w) * var(--cap-a)),
+    curve to calc(100% - var(--w) * var(--cap-e)) calc(var(--w) * var(--cap-d))
+      with 100% calc(var(--w) * var(--cap-b)) / 100% calc(var(--w) * var(--cap-c)),
+    arc to calc(var(--w) * var(--cap-e)) calc(var(--w) * var(--cap-d))
+      of calc(var(--w) * var(--cap-r)) ccw small,
+    curve to 0% calc(var(--w) * var(--cap-a))
+      with 0% calc(var(--w) * var(--cap-c)) / 0% calc(var(--w) * var(--cap-b)),
+    close
+  );
+  background: #C2CDD3;
+  opacity: .85;
+  transition: opacity .2s, background .2s, height .2s, margin-top .2s;
+}
+.askgrip:hover::after, body.sizing .askgrip::after { opacity: 1; background: #8E9EA7; height: 68px; margin-top: -34px; }
 body.sizing, body.sizing * { cursor: ew-resize !important; user-select: none; }
-#log { flex: 1; overflow-y: auto; padding: 12px 0 20px; display: flex; flex-direction: column; gap: 24px; scrollbar-width: none; }
+#log { flex: 1; overflow-y: auto; padding: 12px 10px 20px; margin: 0 -10px; display: flex; flex-direction: column; gap: 12px; scrollbar-width: none; }
 .turn { display: flex; flex-direction: column; gap: 13px; }
-.me { align-self: flex-end; background: var(--q); border-radius: 28px; padding: 8px 16px; max-width: 82%; font-weight: 600; overflow-wrap: anywhere; }
+/* Single-line user message is a true continuous capsule; once it wraps it becomes a continuous-corner card. */
+.me-acts { height: 30px; margin-top: 2px; display: flex; align-items: center; justify-content: flex-end; gap: 4px; opacity: 0; pointer-events: none; transition: opacity .16s ease; }
+.turnq:hover .me-acts, .turnq:focus-within .me-acts { opacity: 1; pointer-events: auto; }
+.me-acts .recall-btn { width: 30px; height: 30px; background: none; color: var(--ink2); transition: background .16s, color .16s; flex: none; }
+.me-acts .recall-btn .i { width: 15px; height: 15px; }
+.me-acts .recall-btn:hover { background: #fff; color: var(--rec); }
+.me { align-self: flex-end; background: var(--q); --h: 40px; min-height: var(--h); line-height: 24px; padding: 8px 18px; max-width: 82%; font-weight: 600; overflow-wrap: anywhere; }
+.me.multi { line-height: 1.65; border-radius: var(--r-bubble); corner-shape: var(--corner); clip-path: none; padding: 10px 18px; }
 .ai { line-height: 1.7; } .ai p { margin: 0 0 11px; } .ai code { font: .94em ui-monospace, "SF Mono", Menlo, monospace; }
+@keyframes ai-reveal {
+  0% { opacity: 0; filter: blur(2.6px); color: var(--main); }
+  42% { opacity: .82; filter: blur(.8px); color: color-mix(in srgb, var(--main) 68%, var(--ink)); }
+  100% { opacity: 1; filter: blur(0); color: inherit; }
+}
+.ai-ch { animation: ai-reveal 460ms cubic-bezier(.22, 1, .36, 1) both; will-change: opacity, filter, color; }
+@media (prefers-reduced-motion: reduce) { .ai-ch { animation: none; } }
 
 /* ---------- question panel (assistant-ui parts, our styles) ---------- */
 #ask .thread { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .md ul, .md ol { margin: 0 0 11px; padding-left: 1.25em; } .md li { margin: 4px 0; } .md li::marker { color: var(--main); }
 .md strong { font-weight: 700; color: var(--ink); }
 .md a { color: var(--main); }
-.turnq { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.turnq { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .turnq .with { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 92%; }
-.turnq .with img { height: 72px; max-width: 160px; object-fit: cover; border-radius: 18px; }
-/* A note block named in a question or an answer: a small capsule that shows the block when clicked. */
-.bchip { display: inline-flex; align-items: center; gap: 6px; height: 30px; max-width: 100%; padding: 0 12px 0 10px; border-radius: 15px; corner-shape: round;
+.turnq .with img { height: 72px; max-width: 160px; object-fit: cover; border-radius: var(--r-md); }
+/* A note block named in a question or an answer: a small continuous capsule that shows the block when clicked. */
+.bchip { --h: 30px; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 0 12px 0 10px;
   background: #fff; color: var(--main); font: 600 14px/1 inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
 .bchip .i { width: 15px; height: 15px; flex: none; }
 button.bchip:hover { background: var(--main); color: #fff; }
-.md .bchip { height: 26px; padding: 0 10px 0 8px; margin: 0 2px; font-size: 13px; position: relative; top: -1px; }
-.bchip button { display: grid; place-items: center; width: 20px; height: 20px; margin-right: -6px; border-radius: 10px; color: var(--ink2); }
+.md .bchip { --h: 26px; padding: 0 10px 0 8px; margin: 0 2px; font-size: 13px; position: relative; top: -1px; }
+.bchip button { display: grid; place-items: center; width: 20px; height: 20px; margin-right: -6px; border-radius: 50%; color: var(--ink2); }
 .bchip button:hover { background: var(--soft2); color: var(--ink); } .bchip button .i { width: 13px; height: 13px; }
-.acts { display: flex; gap: 4px; margin: 6px 0 0 -6px; }
+.acts-slot { min-height: 34px; margin: 6px 0 0 -4px; display: flex; align-items: center; }
+.acts { display: flex; gap: 4px; opacity: 0; pointer-events: none; transition: opacity .16s ease; }
+.acts.keep, .ai:hover .acts, .ai:focus-within .acts { opacity: 1; pointer-events: auto; }
 .acts .round { width: 32px; height: 32px; background: none; color: var(--ink2); } .acts .round:hover { background: #fff; color: var(--ink); } .acts .i { width: 16px; height: 16px; }
 .acts .pill { --h: 34px; background: #fff; color: var(--ink); gap: 7px; }
 /* Before the first question: what the panel is for, and three questions to start with. */
@@ -286,33 +523,39 @@ button.bchip:hover { background: var(--main); color: #fff; }
 .hello p { margin: 0; font-size: 17px; line-height: 1.6; color: var(--ink2); max-width: 30em; }
 .ideas { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .ideas .label { font-size: 14px; font-weight: 600; color: var(--ink2); margin: 0 0 2px 4px; }
-.idea { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 10px 14px 10px 18px; border-radius: 22px; corner-shape: round;
-  background: #fff; color: var(--ink); font: inherit; text-align: left; line-height: 1.45; transition: background .18s, color .18s; }
+.idea { --h: 44px; display: inline-flex; align-items: center; gap: 10px; min-height: var(--h); padding: 10px 14px 10px 18px;
+  background: #fff; color: var(--ink); font: inherit; text-align: left; line-height: 24px; transition: background .18s, color .18s; }
+.idea.multi { border-radius: var(--r-bubble); corner-shape: var(--corner); clip-path: none; line-height: 1.45; }
+.idea.multi:focus-visible { --r: var(--r-bubble); --bw: var(--stroke-ring); --bc: var(--main); }
 .idea .i { width: 17px; height: 17px; color: var(--main); flex: none; transition: color .18s; }
 .idea:hover { background: var(--main); color: #fff; } .idea:hover .i { color: #fff; }
-/* The composer: a capsule while the question fits one line, a card once it wraps or carries quotes. */
+/* The composer: a continuous capsule while the question fits one line, a continuous card once it wraps or carries quotes. */
 .composer { display: flex; flex-direction: column; gap: 10px; }
 .pickbar { --h: 48px; display: flex; align-items: center; gap: 10px; background: var(--ink); color: #fff; padding: 0 6px 0 18px; font-size: 15px; }
 .pickbar > .i { width: 18px; height: 18px; flex: none; } .pickbar span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pickbar b { color: #C7D1D8; font-weight: 500; white-space: nowrap; } .pickbar .pill { --h: 36px; }
-.composer .box { display: flex; flex-direction: column; gap: 6px; background: #fff; padding: 6px; border-radius: 26px; corner-shape: round; }
-.composer .box.tall { border-radius: 32px; corner-shape: squircle; }
-.box .with { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 4px 0; }
+.composer .box { --h: 52px; display: flex; flex-direction: column; gap: 6px; background: #fff; padding: var(--pad-composer); }
+.composer .box.tall { border-radius: var(--r-composer-tall); corner-shape: var(--corner); clip-path: none; }
+.box .with { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: var(--pad-composer-with) var(--pad-composer-with) 0; }
 .box .with .bchip { background: var(--soft); color: var(--ink); } .box .with .bchip > .i { color: var(--main); }
 .pic { position: relative; width: 56px; height: 56px; flex: none; }
-.pic img { width: 100%; height: 100%; object-fit: cover; border-radius: 16px; }
-.pic .x { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%; corner-shape: round; display: grid; place-items: center; background: var(--ink); color: #fff; box-shadow: 0 0 0 2px #fff; }
+.pic img { width: 100%; height: 100%; object-fit: cover; border-radius: var(--r-pic); }
+.pic .x { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: #fff; box-shadow: 0 0 0 2px #fff; }
 .pic .x .i { width: 13px; height: 13px; }
 .box .line { display: flex; align-items: flex-end; gap: 6px; }
-.box .in { flex: 1; min-width: 0; border: 0; outline: 0; resize: none; background: none; font: inherit; line-height: 1.5; color: inherit; padding: 8px 4px; scrollbar-width: none; }
+.box .in-wrap { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
+.box .in { width: 100%; flex: 1; min-width: 0; border: 0; outline: 0; resize: none; background: none; font: inherit; line-height: 1.5; color: inherit; padding: 8px 4px; scrollbar-width: none; }
 .box .in::placeholder { color: #61707B; }
+.ghost-hint { position: absolute; inset: 0 4px; display: flex; align-items: center; gap: 6px; pointer-events: none; overflow: hidden; }
+.ghost-text { color: #61707B; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tab-key { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; height: 20px; padding: 0 6px; border-radius: var(--r-xs); overflow: hidden; background: var(--soft); color: var(--ink2); font: 600 11px/1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .03em; --r: var(--r-xs); --bw: var(--stroke-hair); --bc: var(--line); }
 .box .round { width: 40px; height: 40px; }
 .box .plus { background: var(--soft); color: var(--ink); } .box .plus:hover { background: var(--soft2); }
 .box .go { background: var(--main); color: #fff; } .box .go:disabled { opacity: .35; }
-/* Picking blocks to quote: blocks answer the pointer, and quoted ones keep a ring. */
-body.picking #note [data-b] { cursor: pointer; transition: box-shadow .18s; }
-body.picking #note [data-b]:hover { box-shadow: 0 0 0 3px var(--soft2); }
-#note [data-b].quoted { box-shadow: 0 0 0 3px var(--main); }
+/* Picking blocks to quote: blocks answer the pointer, and quoted ones keep a uniform outset ring. */
+body.picking #note [data-b] { cursor: pointer; }
+body.picking #note [data-b]:hover { --ring-inset: calc(-1 * var(--stroke-ring)); --r: calc(var(--r-blk) + var(--stroke-ring) * var(--corner-inset)); --bw: var(--stroke-ring); --bc: var(--soft2); }
+#note [data-b].quoted { --ring-inset: calc(-1 * var(--stroke-ring)); --r: calc(var(--r-blk) + var(--stroke-ring) * var(--corner-inset)); --bw: var(--stroke-ring); --bc: var(--main); }
 .wait { display: flex; align-items: center; gap: 12px; color: var(--ink2); } .wait .pill { background: #fff; color: var(--ink); }
 .cites { display: flex; flex-wrap: wrap; gap: 8px; } .cites .pill { --h: 32px; background: #fff; color: var(--main); padding: 0 13px 0 10px; font-size: 14px; } .cites .pill:not(:disabled):hover, .cites .pill.on { background: var(--main); color: #fff; }
 body.asking #page { grid-template-columns: minmax(0, 680px); justify-content: center; gap: 0; margin: 0 var(--ask) 0 0; max-width: none; }

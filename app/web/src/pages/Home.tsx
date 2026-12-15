@@ -2,9 +2,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, noServer } from "../api";
 import { type Mode, RecError, Recorder } from "../lib/recorder";
-import { animate } from "motion";
-import { POP, spring } from "../lib/motion";
-import { listScroll, preload, remember } from "../lib/zoom";
+import { POP, reduced, spring } from "../lib/motion";
+import { listScroll, origin, preload, remember } from "../lib/zoom";
 import { stepShare, stepText } from "../lib/progress";
 import { saved, T } from "../lib/text";
 import type { TalkMeta } from "../types";
@@ -46,12 +45,14 @@ function ModePanel({ mode, setMode }: { mode: Mode; setMode: (m: Mode) => void }
         ))}
       </div>
       {mode.mic && mics.length > 1 && (
-        <select aria-label={T.whichMic} value={mode.deviceId ?? ""} onChange={(e) => setMode({ ...mode, deviceId: e.target.value || undefined })}>
-          {!mics.some((m) => m.deviceId === mode.deviceId) && <option value="">{T.mic}</option>}
-          {mics.map((m) => (
-            <option key={m.deviceId} value={m.deviceId}>{m.label.replace(/ \([0-9a-f:]+\)$/i, "")}</option>
-          ))}
-        </select>
+        <div className="select-wrap">
+          <select aria-label={T.whichMic} value={mode.deviceId ?? ""} onChange={(e) => setMode({ ...mode, deviceId: e.target.value || undefined })}>
+            {!mics.some((m) => m.deviceId === mode.deviceId) && <option value="">{T.mic}</option>}
+            {mics.map((m) => (
+              <option key={m.deviceId} value={m.deviceId}>{m.label.replace(/ \([0-9a-f:]+\)$/i, "")}</option>
+            ))}
+          </select>
+        </div>
       )}
     </>
   );
@@ -69,12 +70,15 @@ const length = (ms: number) => (ms < 60_000 ? T.seconds(Math.round(ms / 1000)) :
 /** The list as last seen, so it is there at once when someone comes back from a note. */
 let lastList: TalkMeta[] | null = null;
 
+export type HomeState = "active" | "ghost" | "back" | "hidden";
+
 /**
- * `ghost` is the talk being opened: the list then only fades out behind it.
- * `back` is the talk being closed: the list is already there under it, fading in, while the note shrinks
- * back into its thumbnail; the thumbnail shows once the note has arrived.
+ * `ghost`: a talk is opening — the list stays pinned behind it and fades out.
+ * `hidden`: a talk is open — the list stays mounted (so returning never reloads it) with display: none.
+ * `back`: a talk is closing — the list is pinned behind it, fading in while the note shrinks into its thumbnail.
+ * `active`: the list is on screen in normal flow.
  */
-export function Home({ onOpen, onRecording, ghost, back }: { onOpen: (id: string) => void; onRecording: (r: Recorder) => void; ghost?: string | null; back?: string | null }) {
+export function Home({ onOpen, onRecording, state = "active", talkId = null, sessionKey = 0 }: { onOpen: (id: string) => void; onRecording: (r: Recorder) => void; state?: HomeState; talkId?: string | null; sessionKey?: number }) {
   const [talks, setTalksState] = useState<TalkMeta[] | null>(lastList);
   const setTalks: typeof setTalksState = (v) => setTalksState((old) => (lastList = typeof v === "function" ? v(old) : v));
   const [mode, setModeState] = useState<Mode>(() => saved.get("mode", { mic: true, sys: false, scr: false }));
@@ -93,62 +97,210 @@ export function Home({ onOpen, onRecording, ghost, back }: { onOpen: (id: string
   // the way, and the list stays behind it for a moment, fading out. Coming back, the list is where it was.
   const page = useRef<HTMLElement>(null);
   function go(id: string, row?: Element | null) {
+    if (state === "ghost" || state === "hidden") return;
     const thumb = row?.querySelector<HTMLElement>(".thumb") ?? null;
-    remember(id, thumb);
+    remember(id, thumb, state === "active" ? scrollY : listScroll());
     preload(id, 5_000);
     onOpen(id);
   }
-  const pinned = useRef(false);
+  const bgAnim = useRef<Animation | null>(null);
+  const prevState = useRef<HomeState>(state);
+  const lastTalkId = useRef<string | null>(talkId);
+  if (talkId) lastTalkId.current = talkId;
+  const [layoutOn, setLayoutOn] = useState(state === "active");
+
   useLayoutEffect(() => {
     const el = page.current;
     if (!el) return;
-    const thumbOf = (id: string) => el.querySelectorAll<HTMLElement>(`[data-talk="${id}"] .thumb`);
-    // While a note page is on screen, the list sits behind it, pinned where it was on screen.
-    const pin = () => {
-      Object.assign(el.style, { position: "fixed", inset: "0", top: `${-listScroll()}px`, zIndex: "-1", pointerEvents: "none" });
-      pinned.current = true;
+    const prev = prevState.current;
+    prevState.current = state;
+    el.inert = state === "ghost" || state === "hidden";
+
+    const resetThumbs = () => el.querySelectorAll<HTMLElement>(".thumb").forEach((x) => x.style.removeProperty("visibility"));
+    const hideThumb = (id: string | null) => {
+      resetThumbs();
+      if (id) el.querySelectorAll<HTMLElement>(`[data-talk="${id}"] .thumb`).forEach((x) => (x.style.visibility = "hidden"));
     };
-    if (ghost) {
-      pin();
-      thumbOf(ghost).forEach((x) => (x.style.visibility = "hidden"));
-      animate(el, { opacity: 0 }, spring("contentReplacement"));
+    // While a note page is transitioning over the list, pin the list at its exact scroll offset and full width.
+    const pin = (interactive: boolean) => {
+      Object.assign(el.style, {
+        position: "fixed",
+        left: "0",
+        right: "0",
+        width: "100%",
+        top: `${-listScroll()}px`,
+        zIndex: "-1",
+        pointerEvents: interactive ? "auto" : "none",
+        willChange: "transform, filter, opacity",
+        contain: "layout style",
+      });
+      el.style.removeProperty("display");
+    };
+    const setCameraOrigin = (id: string | null) => {
+      const o = id ? origin(id) : null;
+      if (!o) {
+        el.style.transformOrigin = `50% ${Math.round(listScroll() + innerHeight / 2)}px`;
+        return;
+      }
+      const r = el.getBoundingClientRect();
+      const ox = o.rect.left + o.rect.width / 2 - r.left;
+      const oy = o.rect.top + o.rect.height / 2 - r.top;
+      el.style.transformOrigin = `${ox.toFixed(1)}px ${oy.toFixed(1)}px`;
+    };
+    const stopBg = () => {
+      bgAnim.current?.cancel();
+      bgAnim.current = null;
+    };
+    const unpin = () => {
+      stopBg();
+      ["position", "left", "right", "width", "top", "z-index", "pointer-events", "display", "opacity", "filter", "transform", "transform-origin", "will-change", "contain"].forEach((k) =>
+        el.style.removeProperty(k),
+      );
+      resetThumbs();
+    };
+
+    if (state === "ghost") {
+      setLayoutOn(false);
+      // If opening a new talk while Home is still settling (from back or active follow-through), pick up smoothly.
+      const moving = bgAnim.current && bgAnim.current.playState !== "finished" && bgAnim.current.playState !== "idle";
+      const cs = moving ? getComputedStyle(el) : null;
+      const fromTransform = cs && cs.transform !== "none" ? cs.transform : "scale(1)";
+      const fromFilter = cs && cs.filter !== "none" ? cs.filter : "blur(0px) brightness(1) saturate(1)";
+      const fromOpacity = cs && Number.isFinite(Number(cs.opacity)) ? Number(cs.opacity) : 1;
+      stopBg();
+      pin(false);
+      setCameraOrigin(talkId);
+      hideThumb(talkId);
+      bgAnim.current = reduced()
+        ? el.animate([{ opacity: fromOpacity }, { opacity: 0 }], { duration: 150, easing: "linear", fill: "forwards" })
+        : el.animate(
+            [
+              { transform: fromTransform, filter: fromFilter, opacity: fromOpacity, offset: 0 },
+              { transform: "scale(1.07)", filter: "blur(7px) brightness(1.06) saturate(0.72)", opacity: Math.min(fromOpacity, 0.58), offset: 0.48 },
+              { transform: "scale(1.12)", filter: "blur(12px) brightness(1.14) saturate(0.45)", opacity: 0, offset: 1 },
+            ],
+            { duration: 740, easing: "cubic-bezier(0.16, 1, 0.3, 1)", fill: "forwards" },
+          );
       return;
     }
-    if (back) {
-      pin();
-      thumbOf(back).forEach((x) => (x.style.visibility = "hidden"));
-      animate(el, { opacity: [0, 1] }, spring("contentReplacement", 0.05));
+    if (state === "hidden") {
+      setLayoutOn(false);
+      stopBg();
+      el.style.display = "none";
       return;
     }
-    if (pinned.current) {
-      ["position", "inset", "top", "z-index", "pointer-events"].forEach((k) => el.style.removeProperty(k));
-      el.querySelectorAll<HTMLElement>(".thumb").forEach((x) => x.style.removeProperty("visibility"));
-      pinned.current = false;
+    if (state === "back") {
+      setLayoutOn(false);
+      // Capture current visual transform/filter/opacity before cancelling so interrupting mid-open
+      // transitions forward smoothly from the exact current state.
+      const interrupted = prev === "ghost";
+      const cs = interrupted ? getComputedStyle(el) : null;
+      const fromTransform = cs && cs.transform !== "none" ? cs.transform : "scale(1.12)";
+      const fromFilter = cs && cs.filter !== "none" ? cs.filter : "blur(12px) brightness(1.14) saturate(0.45)";
+      const fromOpacity = cs && Number.isFinite(Number(cs.opacity)) ? Number(cs.opacity) : 0;
+      stopBg();
+      pin(true);
+      if (!interrupted) setCameraOrigin(talkId);
+      hideThumb(talkId);
+      bgAnim.current = reduced()
+        ? el.animate([{ opacity: fromOpacity }, { opacity: 1 }], { duration: 150, easing: "linear", fill: "forwards" })
+        : interrupted
+          ? el.animate(
+              [
+                { transform: fromTransform, filter: fromFilter, opacity: fromOpacity, offset: 0 },
+                { transform: "scale(1)", filter: "blur(0px) brightness(1) saturate(1)", opacity: 1, offset: 1 },
+              ],
+              { duration: 480, easing: "cubic-bezier(0.16, 1, 0.3, 1)", fill: "forwards" },
+            )
+          : el.animate(
+              [
+                { transform: "scale(1.12)", filter: "blur(12px) brightness(1.14) saturate(0.45)", opacity: 0, offset: 0 },
+                { transform: "scale(1.06)", filter: "blur(6px) brightness(1.04) saturate(0.8)", opacity: 0.72, offset: 0.32 },
+                { transform: "scale(1)", filter: "blur(0px) brightness(1) saturate(1)", opacity: 1, offset: 1 },
+              ],
+              { duration: 700, easing: "cubic-bezier(0.16, 1, 0.3, 1)", fill: "forwards" },
+            );
+      return;
+    }
+    // state === "active"
+    // If Home was still finishing its slower scale/blur recovery when the note landed,
+    // carry the remaining follow-through into normal flow so Home settles gracefully after the note arrives.
+    const carry = prev === "back" && !reduced() && bgAnim.current && bgAnim.current.playState !== "finished" && bgAnim.current.playState !== "idle";
+    const cs = carry ? getComputedStyle(el) : null;
+    const tailTransform = cs && cs.transform !== "none" ? cs.transform : null;
+    const tailFilter = cs && cs.filter !== "none" ? cs.filter : "blur(0px) brightness(1) saturate(1)";
+    const tailOpacity = cs && Number.isFinite(Number(cs.opacity)) ? Number(cs.opacity) : 1;
+
+    unpin();
+    if (prev !== "active") {
       scrollTo({ top: listScroll(), behavior: "instant" });
+      if (tailTransform) {
+        setCameraOrigin(lastTalkId.current);
+        el.style.willChange = "transform, filter, opacity";
+        const anim = el.animate(
+          [
+            { transform: tailTransform, filter: tailFilter, opacity: tailOpacity, offset: 0 },
+            { transform: "scale(1)", filter: "blur(0px) brightness(1) saturate(1)", opacity: 1, offset: 1 },
+          ],
+          { duration: 260, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+        );
+        bgAnim.current = anim;
+        anim.onfinish = () => {
+          if (bgAnim.current === anim) {
+            bgAnim.current = null;
+            el.style.removeProperty("transform-origin");
+            el.style.removeProperty("will-change");
+          }
+        };
+      } else if (prev === "hidden") {
+        bgAnim.current = reduced()
+          ? el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "linear" })
+          : el.animate(
+              [
+                { filter: "blur(7px) brightness(1.06) saturate(0.75)", opacity: 0.35, offset: 0 },
+                { filter: "blur(0px) brightness(1) saturate(1)", opacity: 1, offset: 1 },
+              ],
+              { duration: 280, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+            );
+      }
+    } else {
+      const y = listScroll();
+      if (y) scrollTo({ top: y, behavior: "instant" });
+    }
+  }, [state, talkId, sessionKey]);
+
+  // Re-enable Motion layout animations only after unpinning and scroll restoration have painted,
+  // so rows never fly across the screen from the talk page's scroll offset.
+  useEffect(() => {
+    if (state !== "active") {
+      setLayoutOn(false);
       return;
     }
-    const y = listScroll();
-    if (y) scrollTo({ top: y, behavior: "instant" });
-    animate(el, { opacity: [0, 1] }, spring("contentReplacement"));
-  }, [ghost, back]);
+    const raf = requestAnimationFrame(() => setLayoutOn(true));
+    return () => cancelAnimationFrame(raf);
+  }, [state]);
 
   // Warm up the talks on the list while nothing else is going on, so opening one is instant.
   useEffect(() => {
-    if (ghost || back || !talks) return;
+    if (state !== "active" || !talks) return;
     const ready = talks.filter((t) => t.status === "ready").slice(0, 8);
     let i = 0;
     let stop = false;
     const next = (): void => void (!stop && i < ready.length && preload(ready[i++].id, 60_000).then(next));
     const t = setTimeout(next, 600);
     return () => ((stop = true), clearTimeout(t));
-  }, [!talks, ghost, back]);
+  }, [!talks, state]);
 
   const load = () => api.talks().then((t) => (setTalks(t), setDown(false))).catch((e) => setDown(noServer(e)));
   useEffect(() => {
-    load();
-    const t = setInterval(load, 3000);
-    return () => clearInterval(t);
-  }, []);
+    if (state === "active") {
+      // Wait past the 260ms return follow-through animation before refreshing so React doesn't repaint mid-blur.
+      const first = setTimeout(load, talks ? 320 : 0);
+      const t = setInterval(load, 3000);
+      return () => (clearTimeout(first), clearInterval(t));
+    }
+    if (!talks) load();
+  }, [state]);
 
   async function start(m = mode) {
     if (busy) return;
@@ -230,6 +382,8 @@ export function Home({ onOpen, onRecording, ghost, back }: { onOpen: (id: string
     api.rename(t.id, v).catch(load);
   }
 
+  const itemLayout = state === "active" && layoutOn ? ("position" as const) : false;
+
   function row(t: TalkMeta) {
     const working = busyTalk(t);
     const old = saved.get<string | null>(`thumb.${t.id}`, null);
@@ -239,7 +393,7 @@ export function Home({ onOpen, onRecording, ghost, back }: { onOpen: (id: string
     return (
       <motion.div
         key={t.id}
-        layout="position"
+        layout={itemLayout}
         className="talk"
         role="button"
         tabIndex={0}
@@ -259,20 +413,21 @@ export function Home({ onOpen, onRecording, ghost, back }: { onOpen: (id: string
         </span>
         <span className="what">
           {renaming === t.id ? (
-            <input
-              className="rename"
-              autoFocus
-              defaultValue={t.title}
-              aria-label={T.rename}
-              onClick={(e) => e.stopPropagation()}
-              onFocus={(e) => e.currentTarget.select()}
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === "Enter") rename(t, e.currentTarget.value);
-                if (e.key === "Escape") setRenaming(null);
-              }}
-              onBlur={(e) => rename(t, e.currentTarget.value)}
-            />
+            <span className="rename-wrap" onClick={(e) => e.stopPropagation()}>
+              <input
+                className="rename"
+                autoFocus
+                defaultValue={t.title}
+                aria-label={T.rename}
+                onFocus={(e) => e.currentTarget.select()}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === "Enter") rename(t, e.currentTarget.value);
+                  if (e.key === "Escape") setRenaming(null);
+                }}
+                onBlur={(e) => rename(t, e.currentTarget.value)}
+              />
+            </span>
           ) : (
             <b>{t.title}</b>
           )}
@@ -317,7 +472,7 @@ export function Home({ onOpen, onRecording, ghost, back }: { onOpen: (id: string
 
   return (
     <main id="home" ref={page}>
-      <PageFade />
+      {state === "active" && <PageFade />}
       <header className="top">
         <h1>{T.talks}</h1>
         <button className="pill" title={T.importWhat} disabled={!!busy} onClick={() => file.current!.click()}>
@@ -364,7 +519,7 @@ export function Home({ onOpen, onRecording, ghost, back }: { onOpen: (id: string
       <AnimatePresence initial={false}>
         {!down &&
           groups.flatMap(([day, list]) => [
-            <motion.h2 key={`day-${day}`} className="day" layout="position" transition={spring("layout")} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <motion.h2 key={`day-${day}`} className="day" layout={itemLayout} transition={spring("layout")} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
               {day}
             </motion.h2>,
             ...list.map((t) => row(t)),

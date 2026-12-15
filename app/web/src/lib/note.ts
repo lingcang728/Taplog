@@ -2,6 +2,7 @@ import DOMPurify from "dompurify";
 import type { NoteBlock, NoteDocument, PlainItem, SourceKind, TranscriptSentence } from "../types";
 import { iconSvg } from "../ui/Icon";
 import { smoothPath } from "./shape";
+import { cornerInset } from "./tokens";
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -35,7 +36,7 @@ function prepareNow(html: string): string {
     if (!rx || !w || !h || (w === h && rx >= w / 2) || Math.min(w, h) < 14) return;
     const path = document.createElementNS(SVG, "path");
     for (const a of el.attributes) if (!["x", "y", "width", "height", "rx", "ry"].includes(a.name)) path.setAttribute(a.name, a.value);
-    path.setAttribute("d", smoothPath(n("x"), n("y"), w, h, rx * 1.4));
+    path.setAttribute("d", smoothPath(n("x"), n("y"), w, h, rx * cornerInset()));
     el.replaceWith(path);
   });
   // Long names such as ParameterServerStrategy may break between their words.
@@ -57,7 +58,7 @@ export function roundCorners(body: HTMLElement): void {
   for (const el of body.querySelectorAll<HTMLElement>("div, p, li, span, ol, ul, dl, section")) {
     if (el.closest("svg, pre, td, th") || el.offsetHeight < 28) continue;
     const s = getComputedStyle(el);
-    if (s.borderTopLeftRadius === "0px" && s.borderBottomRightRadius === "0px" && s.backgroundColor !== "rgba(0, 0, 0, 0)") el.style.borderRadius = "16px";
+    if (s.borderTopLeftRadius === "0px" && s.borderBottomRightRadius === "0px" && s.backgroundColor !== "rgba(0, 0, 0, 0)") el.style.borderRadius = "var(--r-note-box)";
   }
 }
 

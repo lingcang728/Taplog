@@ -1,0 +1,129 @@
+/* ============================================================================
+ * Design Tokens — Single Source of Truth for Geometry, Corners, Strokes & Color
+ *
+ * All continuous-curvature corners, uniform-width strokes, concentric nested
+ * radii, continuous capsules, and JS/SVG/Canvas geometry derive from `:root`
+ * below. To retune the continuous curvature across the entire app, edit ONLY
+ * `--corner-k` (1.0 = plain circular arc; 1.4 = balanced Apple-like G2 corner;
+ * 2.0 = squircle).
+ * ============================================================================ */
+
+:root {
+  /* ---------- Color palette ---------- */
+  --ink: #14212B;
+  --ink2: #43525E;
+  --soft: #F1F5F6;
+  --soft2: #E4EBED;
+  --line: #D9E1E5;
+  --track: #E7EDEF;
+  --main: #008C9A;
+  --main-dark: #007884;
+  --main-soft: #D8F1F2;
+  --again: #D63F7E;
+  --again-soft: #FCE3ED;
+  --caveat: #E8650A;
+  --caveat-soft: #FFE9D6;
+  --caveat-mid: #FFD6B5;
+  --example: #5F9E0F;
+  --example-soft: #E8F5D2;
+  --q: #FFC42E;
+  --q-soft: #FFF1C9;
+  --rec: #E5392B;
+  --rec-dark: #CB2E21;
+  --ask: clamp(380px, 38vw, 560px);
+
+  /* Names the generated notes may use. The talk's own palette replaces --theme and --c1..3. */
+  --bg: #fff;
+  --paper: #fff;
+  --muted: var(--ink2);
+  --theme: var(--main);
+  --theme-soft: var(--main-soft);
+  --c1: #7A5AF8;
+  --c1-soft: #ECE8FF;
+  --c2: #2F7BEA;
+  --c2-soft: #E4EEFF;
+  --c3: #5F9E0F;
+  --c3-soft: #E8F5D2;
+
+  /* ---------- Continuous-curvature corner system (edit ONLY `--corner-k`) ---------- */
+  /* Superellipse parameter K in CSS `corner-shape: superellipse(K)` where |x|^n + |y|^n = 1, n = 2^K.
+     1.0 = quarter circle (not continuous), 1.4 = balanced continuous curvature, 2.0 = squircle. */
+  --corner-k: 1.4;
+  --corner: superellipse(var(--corner-k));
+
+  /* Derived exact geometry from `--corner-k`:
+     - `--corner-d`: 45° cut-in fraction 1 - 2^(-1/n)
+     - `--corner-inset`: concentric radius multiplier c(K) = (1 - 2^(-1/2)) / d(K),
+       so R_inner = R_outer - pad * c(K) keeps nested gaps equal on straight edges and at 45° corners. */
+  --corner-n: pow(2, var(--corner-k));
+  --corner-p: calc(2 / var(--corner-n));
+  --corner-d: calc(1 - pow(2, calc(-1 / var(--corner-n))));
+  --corner-inset: calc((1 - pow(2, -0.5)) / var(--corner-d));
+
+  /* Closed-form 2-segment cubic Bézier parameters (matched analytically at t = π / (4n))
+     for exact constant-width normal-offset strokes around any superellipse(K) corner (< 0.5% error). */
+  --_ct: calc(1rad * pi / (4 * var(--corner-n)));
+  --_cc: cos(var(--_ct));
+  --_cs: sin(var(--_ct));
+  --_xm: calc(1 - pow(var(--_cc), var(--corner-p)));
+  --_ym: calc(1 - pow(var(--_cs), var(--corner-p)));
+  --corner-b: calc((0.5 * var(--corner-d) - var(--_xm)) / 0.375);
+  --corner-a: calc((0.5 + 0.5 * var(--corner-d) + 0.375 * var(--corner-b) - var(--_ym)) / 0.375);
+  --_tx: calc(pow(var(--_cc), calc(var(--corner-p) - 1)) * var(--_cs));
+  --_ty: calc(pow(var(--_cs), calc(var(--corner-p) - 1)) * var(--_cc));
+  --_tl: hypot(var(--_tx), var(--_ty));
+  --corner-cb: calc((var(--_ty) / var(--_tl) - 0.5 - 0.5 * pow(2, -0.5)) / 0.375);
+  --corner-ca: calc((var(--_tx) / var(--_tl) - 0.5 * pow(2, -0.5) + 0.375 * var(--corner-cb)) / 0.375);
+
+  /* ---------- Continuous capsule curve (shared by pills, chips, bars, buttons, single-line bubbles) ---------- */
+  --cap-a: 0.69;
+  --cap-b: 0.5593;
+  --cap-c: 0.4096;
+  --cap-d: 0.28;
+  --cap-e: 0.0604;
+  --cap-r: 0.485;
+  /* Exact inward normal-offset constants for constant-width capsule strokes */
+  --cap-nx: 0.42244;
+  --cap-ny: 0.90639;
+  --cap-c2: 0.2215;
+
+  /* ---------- Stroke widths ---------- */
+  --stroke-hair: 1px;
+  --stroke-thin: 1.5px;
+  --stroke-dash: 2px;
+  --stroke-ring: 3px;
+  --stroke-svg: 4px;
+
+  /* ---------- Nested container paddings (used in concentric radius formulas below) ---------- */
+  --pad-talk: 12px;
+  --pad-pop: 18px;
+  --pad-menu: 6px;
+  --pad-hist: 8px;
+  --pad-composer: 6px;
+  --pad-composer-with: 4px;
+
+  /* ---------- Radius scale (all continuous-curvature rounded rectangles) ---------- */
+  --r-xs: 7px;          /* .tab-key */
+  --r-mini: 8px;        /* .minibox */
+  --r-sm: 12px;         /* .rename */
+  --r-note-box: 16px;   /* fallback rounded box inside generated notes */
+  --r-md: 18px;         /* .down code, #note h1, .turnq img, .plain li */
+  --r-thumb: 18px;      /* .thumb, .zoom-ring */
+  --r-video: 20px;      /* rail video, .body .playing */
+  --r-hist-item: 18px;  /* .hist-pop .hist-item */
+  --r-tile: 22px;       /* .pop .tile */
+  --r-row: 22px;        /* .body p[data-s], .body table row */
+  --r-bubble: 26px;     /* .me.multi, .idea.multi */
+  --r-blk: 28px;        /* .blk, .pending */
+  --r-fig: 34px;        /* .body .fig */
+  --r-veil: 34px;       /* .drop-veil */
+  --r-sheet: 38px;      /* .dlg, #script */
+
+  /* Concentric outer radii derived mathematically from their inner shapes + padding */
+  --r-talk: calc(var(--r-thumb) + var(--pad-talk) * var(--corner-inset));
+  --r-pop: calc(var(--r-tile) + var(--pad-pop) * var(--corner-inset));
+  --r-menu: calc((18px + var(--pad-menu)) * var(--corner-inset));
+  --r-hist-pop: calc(var(--r-hist-item) + var(--pad-hist) * var(--corner-inset));
+  --r-composer-tall: calc((20px + var(--pad-composer)) * var(--corner-inset));
+  --r-pic: max(12px, calc(var(--r-composer-tall) - (var(--pad-composer) + var(--pad-composer-with)) * var(--corner-inset)));
+}

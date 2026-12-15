@@ -10,21 +10,35 @@ export interface MenuItem {
   danger?: boolean;
 }
 
-let show: (m: { x: number; y: number; items: MenuItem[] } | null) => void = () => {};
+type MenuState = { id: number; x: number; y: number; items: MenuItem[] };
+let seq = 0;
+let lastClosed: { x: number; y: number; at: number } | null = null;
+let show: (m: MenuState | null) => void = () => {};
 
 /** Open a menu at a point, for a right-click or for a "more" button. */
-export const openMenu = (x: number, y: number, items: MenuItem[]) => show({ x, y, items });
+export const openMenu = (x: number, y: number, items: MenuItem[]) => {
+  // Clicking the same trigger button while the menu is open closes it on pointerdown; don't reopen on click.
+  if (lastClosed && performance.now() - lastClosed.at < 260 && Math.abs(lastClosed.x - x) < 4 && Math.abs(lastClosed.y - y) < 4) {
+    lastClosed = null;
+    return;
+  }
+  show({ id: ++seq, x, y, items });
+};
 
 /** One floating menu for the whole app, above every layer. Closes on a choice, a click outside, Escape or scrolling. */
 export function MenuHost() {
-  const [m, setM] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const [m, setM] = useState<MenuState | null>(null);
   const box = useRef<HTMLDivElement>(null);
   show = setM;
 
   useEffect(() => {
     if (!m) return;
-    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setM(null);
-    const key = (e: KeyboardEvent) => e.key === "Escape" && setM(null);
+    const close = () => {
+      lastClosed = { x: m.x, y: m.y, at: performance.now() };
+      setM(null);
+    };
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && close();
+    const key = (e: KeyboardEvent) => e.key === "Escape" && close();
     const gone = () => setM(null);
     addEventListener("pointerdown", away, true);
     addEventListener("keydown", key);
@@ -53,7 +67,7 @@ export function MenuHost() {
     <AnimatePresence>
       {m && (
         <Morph
-          key={`${m.x},${m.y}`}
+          key={m.id}
           boxRef={box}
           className="menu floating"
           role="menu"

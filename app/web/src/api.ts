@@ -89,3 +89,10 @@ export const suggest = (id: string): Promise<string[]> =>
     .then((r) => (r.ok ? r.json() : { questions: [] }))
     .then((d) => d.questions ?? [])
     .catch(() => []);
+
+/** One short predicted follow-up question shown as a TAB hint after an answer finishes. */
+export const followup = (id: string, question: string, answer: string, signal?: AbortSignal): Promise<string> =>
+  fetch(`/api/talks/${id}/followup`, { ...json("POST", { question, answer }), signal })
+    .then((r) => (r.ok ? r.json() : { question: "" }))
+    .then((d) => (typeof d.question === "string" ? d.question : ""))
+    .catch(() => "");

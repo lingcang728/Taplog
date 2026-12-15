@@ -3,7 +3,7 @@ import http from "node:http";
 import path from "node:path";
 import { WebSocketServer } from "ws";
 import { runQaAgent } from "./agents/qa-agent.js";
-import { suggestQuestions } from "./agents/suggest-agent.js";
+import { predictFollowup, suggestQuestions } from "./agents/suggest-agent.js";
 import { draftNote } from "./agents/rewrite-agent.js";
 import { labelTopics, needsTopics } from "./agents/topic-agent.js";
 import { parseSrtOrVtt, probeMedia } from "./asr.js";
@@ -368,6 +368,13 @@ const server = http.createServer(async (req, res) => {
       // Three example questions for the empty question panel.
       if (req.method === "GET" && sub === "suggest") {
         return sendJson(res, 200, { questions: await suggestQuestions(talkId) });
+      }
+
+      // One very short predicted follow-up question for the composer TAB hint.
+      if (req.method === "POST" && sub === "followup") {
+        const body = await readJsonBody<{ question?: string; answer?: string }>(req);
+        const question = await predictFollowup(talkId, body.question ?? "", body.answer ?? "");
+        return sendJson(res, 200, { question });
       }
 
       // Streaming SSE Q&A (Review mode — ephemeral, not attached to timeline; Live mode saves if saveLive=true)

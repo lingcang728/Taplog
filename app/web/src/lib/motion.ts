@@ -85,11 +85,11 @@ export class Spring {
 }
 
 /**
- * A spring as a CSS easing (linear() through the spring's own curve) and its duration, for animations
- * the browser runs by itself with element.animate. Such animations keep going while the page is busy.
+ * Sample a spring's 0→1 curve at 60 Hz until it settles. Shared by CSS `linear()` easings and
+ * multi-axis WAAPI keyframe paths (e.g. zoom open/close).
  */
-export function springCss(token: Token | [Token, Tune]): { easing: string; duration: number } {
-  if (reduced()) return { easing: "linear", duration: 150 };
+export function springSamples(token: Token | [Token, Tune]): { points: number[]; duration: number } {
+  if (reduced()) return { points: [0, 1], duration: 150 };
   const [t, tune] = Array.isArray(token) ? token : [token, {}];
   const { stiffness: k, damping: c } = constants(t, tune);
   let x = 0;
@@ -107,5 +107,15 @@ export function springCss(token: Token | [Token, Tune]): { easing: string; durat
     if (Math.abs(1 - x) < 0.001 && Math.abs(v) < 0.02) break;
   }
   points[points.length - 1] = 1;
-  return { easing: `linear(${points.map((n) => +n.toFixed(4)).join(", ")})`, duration: Math.round(time * 1000) };
+  return { points, duration: Math.round(time * 1000) };
+}
+
+/**
+ * A spring as a CSS easing (linear() through the spring's own curve) and its duration, for animations
+ * the browser runs by itself with element.animate. Such animations keep going while the page is busy.
+ */
+export function springCss(token: Token | [Token, Tune]): { easing: string; duration: number } {
+  if (reduced()) return { easing: "linear", duration: 150 };
+  const { points, duration } = springSamples(token);
+  return { easing: `linear(${points.map((n) => +n.toFixed(4)).join(", ")})`, duration };
 }
