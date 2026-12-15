@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1440, initial-scale=1.0" />
+  <title>Early v1 Low-Fi Sketches (Reconstructed)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1440px;
+      height: 820px;
+      background: #ffffff;
+      color: #111111;
+      font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Helvetica Neue', sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+    body {
+      padding: 28px 36px 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .canvas-wrap {
+      width: 100%;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .footer-note {
+      font-size: 12px;
+      color: #777777;
+      text-align: right;
+      padding-top: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+  </style>
+</head>
+<body>
+  <div class="canvas-wrap">
+    <svg viewBox="0 0 1368 740" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 1 2 L 8 5 L 1 8" fill="none" stroke="#222" stroke-width="1.6" />
+        </marker>
+      </defs>
+
+      <!-- ========================================================= -->
+      <!-- 1. CONCEPT MAP (left, wide whiteboard-style box + drawer) -->
+      <!-- ========================================================= -->
+      <text x="24" y="34" font-size="20" font-weight="700" fill="#111">1. Concept Map</text>
+
+      <g fill="none" stroke="#222">
+        <!-- Outer frame -->
+        <rect x="24" y="54" width="416" height="570" rx="2" stroke="#bbb" stroke-width="1.5" stroke-dasharray="5 4" fill="#fafafa" />
+
+        <!-- Top central node -->
+        <rect x="150" y="84" width="150" height="58" rx="2" fill="#fff" stroke="#111" stroke-width="1.8" />
+        <rect x="168" y="119" width="88" height="6" fill="#bbb" stroke="none" />
+
+        <!-- Node A (left) -->
+        <rect x="46" y="218" width="136" height="62" rx="2" fill="#fff" stroke="#222" stroke-width="1.5" />
+        <rect x="62" y="250" width="88" height="6" fill="#bbb" stroke="none" />
+        <rect x="62" y="262" width="54" height="6" fill="#ddd" stroke="none" />
+
+        <!-- Node B (right, thicker = selected) -->
+        <rect x="262" y="212" width="146" height="66" rx="2" fill="#f4f4f4" stroke="#111" stroke-width="2" />
+        <rect x="278" y="246" width="90" height="6" fill="#888" stroke="none" />
+        <rect x="278" y="259" width="58" height="6" fill="#bbb" stroke="none" />
+
+        <!-- Node C (bottom left) -->
+        <rect x="64" y="362" width="128" height="54" rx="2" fill="#fff" stroke="#444" stroke-width="1.4" />
+        <rect x="80" y="394" width="60" height="6" fill="#bbb" stroke="none" />
+
+        <!-- Node D (bottom right, dashed caveat) -->
+        <rect x="266" y="356" width="138" height="56" rx="2" fill="#fff" stroke="#444" stroke-width="1.4" stroke-dasharray="4 3" />
+        <rect x="282" y="390" width="64" height="6" fill="#bbb" stroke="none" />
+
+        <!-- Straight geometric arrows -->
+        <line x1="196" y1="142" x2="122" y2="214" stroke="#222" stroke-width="1.5" marker-end="url(#arr)" />
+        <line x1="256" y1="142" x2="326" y2="210" stroke="#222" stroke-width="1.5" marker-end="url(#arr)" />
+        <line x1="114" y1="280" x2="122" y2="358" stroke="#444" stroke-width="1.4" marker-end="url(#arr)" />
+        <line x1="336" y1="278" x2="336" y2="352" stroke="#444" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr)" />
+        <line x1="192" y1="388" x2="262" y2="386" stroke="#666" stroke-width="1.3" stroke-dasharray="3 3" marker-end="url(#arr)" />
+
+        <!-- Bottom side-panel / audio drawer -->
+        <rect x="42" y="476" width="380" height="122" rx="2" fill="#ffffff" stroke="#111" stroke-width="1.8" />
+        <circle cx="70" cy="526" r="12" stroke="#111" stroke-width="1.5" fill="#f4f4f4" />
+        <polygon points="67,521 76,526 67,531" fill="#111" stroke="none" />
+        <line x1="94" y1="526" x2="344" y2="526" stroke="#ddd" stroke-width="4" />
+        <line x1="94" y1="526" x2="210" y2="526" stroke="#222" stroke-width="4" />
+        <circle cx="210" cy="526" r="4.5" fill="#111" stroke="none" />
+        <rect x="58" y="556" width="294" height="6" fill="#bbb" stroke="none" />
+        <rect x="58" y="571" width="204" height="6" fill="#ddd" stroke="none" />
+      </g>
+
+      <!-- Crisp minimal labels for Concept Map -->
+      <g font-size="13" fill="#111">
+        <text x="166" y="108" font-weight="600">Main Idea</text>
+        <text x="256" y="106" font-size="11" fill="#555" font-family="monospace">01:15</text>
+
+        <text x="62" y="240" font-weight="600">Topic A</text>
+        <text x="138" y="238" font-size="11" fill="#555" font-family="monospace">06:40</text>
+
+        <text x="278" y="236" font-weight="700">Topic B *</text>
+        <text x="362" y="234" font-size="11" fill="#111" font-family="monospace">13:04</text>
+
+        <text x="80" y="384" font-weight="600">Example</text>
+        <text x="150" y="382" font-size="11" fill="#555" font-family="monospace">19:20</text>
+
+        <text x="282" y="378" font-weight="600">Caveat?</text>
+        <text x="360" y="376" font-size="11" fill="#555" font-family="monospace">28:10</text>
+
+        <text x="142" y="176" font-size="11" fill="#666">why</text>
+        <text x="302" y="174" font-size="11" fill="#666">how</text>
+
+        <text x="58" y="498" font-size="12" font-weight="600" fill="#222">Side panel</text>
+        <text x="358" y="530" font-size="11" fill="#444" font-family="monospace">13:04</text>
+      </g>
+
+
+      <!-- ========================================================= -->
+      <!-- 2. TIMELINE (middle, taller vertical scroll strip)        -->
+      <!-- ========================================================= -->
+      <text x="488" y="34" font-size="20" font-weight="700" fill="#111">2. Timeline</text>
+
+      <g fill="none" stroke="#222">
+        <!-- Outer frame -->
+        <rect x="488" y="54" width="388" height="630" rx="2" stroke="#bbb" stroke-width="1.5" fill="#fafafa" />
+
+        <!-- Top audio bar -->
+        <rect x="506" y="72" width="350" height="36" rx="2" fill="#fff" stroke="#666" stroke-width="1.4" />
+        <circle cx="526" cy="90" r="9" stroke="#111" stroke-width="1.4" />
+        <polygon points="523,86 531,90 523,94" fill="#111" stroke="none" />
+        <line x1="544" y1="90" x2="796" y2="90" stroke="#ddd" stroke-width="3" />
+        <line x1="544" y1="90" x2="648" y2="90" stroke="#222" stroke-width="3" />
+        <circle cx="648" cy="90" r="4" fill="#111" stroke="none" />
+
+        <!-- Vertical time spine -->
+        <line x1="558" y1="128" x2="558" y2="656" stroke="#444" stroke-width="1.6" />
+
+        <!-- Event 1 -->
+        <circle cx="558" cy="156" r="4.5" fill="#111" stroke="none" />
+        <rect x="580" y="132" width="272" height="72" rx="2" fill="#fff" stroke="#222" stroke-width="1.4" />
+        <rect x="594" y="164" width="44" height="26" rx="1" fill="#f4f4f4" stroke="#888" stroke-width="1.2" />
+        <line x1="600" y1="177" x2="612" y2="177" stroke="#888" stroke-width="1.4" />
+        <line x1="620" y1="172" x2="632" y2="182" stroke="#888" stroke-width="1.4" />
+        <rect x="650" y="167" width="122" height="6" fill="#bbb" stroke="none" />
+        <rect x="650" y="181" width="82" height="6" fill="#ddd" stroke="none" />
+
+        <!-- Event 2 -->
+        <circle cx="558" cy="256" r="4.5" fill="#fff" stroke="#111" stroke-width="1.8" />
+        <rect x="580" y="226" width="272" height="68" rx="2" fill="#fff" stroke="#666" stroke-width="1.4" />
+        <rect x="594" y="261" width="162" height="6" fill="#bbb" stroke="none" />
+        <rect x="594" y="275" width="82" height="6" fill="#ddd" stroke="none" />
+
+        <!-- Event 3 (revisit) -->
+        <circle cx="558" cy="356" r="4.5" fill="#111" stroke="none" />
+        <rect x="580" y="318" width="272" height="84" rx="2" fill="#f4f4f4" stroke="#111" stroke-width="1.8" />
+        <rect x="594" y="355" width="172" height="6" fill="#888" stroke="none" />
+        <rect x="594" y="370" width="92" height="6" fill="#bbb" stroke="none" />
+        <!-- Orthogonal dashed link back up -->
+        <polyline points="580,378 544,378 544,168 576,168" stroke="#666" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#arr)" />
+
+        <!-- Event 4 -->
+        <circle cx="558" cy="456" r="4.5" fill="#fff" stroke="#111" stroke-width="1.8" />
+        <rect x="580" y="424" width="272" height="66" rx="2" fill="#fff" stroke="#666" stroke-width="1.4" />
+        <rect x="594" y="459" width="122" height="6" fill="#bbb" stroke="none" />
+        <rect x="594" y="472" width="72" height="6" fill="#ddd" stroke="none" />
+
+        <!-- Event 5 (late caveat) -->
+        <circle cx="558" cy="560" r="4.5" fill="#fff" stroke="#111" stroke-width="1.8" />
+        <rect x="580" y="514" width="272" height="92" rx="2" fill="#fff" stroke="#222" stroke-width="1.4" stroke-dasharray="4 3" />
+        <rect x="594" y="551" width="162" height="6" fill="#bbb" stroke="none" />
+        <rect x="594" y="566" width="92" height="6" fill="#ddd" stroke="none" />
+        <!-- Orthogonal dashed link back to Topic A -->
+        <polyline points="852,560 868,560 868,260 856,260" stroke="#666" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#arr)" />
+      </g>
+
+      <!-- Crisp minimal labels for Timeline -->
+      <g font-size="12" fill="#111">
+        <text x="804" y="94" font-size="11" fill="#444" font-family="monospace">13:00</text>
+
+        <text x="504" y="160" font-size="11" fill="#555" font-family="monospace">01:15</text>
+        <text x="594" y="152" font-weight="600">Main Idea</text>
+        <text x="804" y="152" font-size="11" fill="#555">[play]</text>
+
+        <text x="504" y="260" font-size="11" fill="#555" font-family="monospace">06:40</text>
+        <text x="594" y="246" font-weight="600">Topic A</text>
+        <text x="804" y="246" font-size="11" fill="#555">[play]</text>
+
+        <text x="504" y="360" font-size="11" fill="#111" font-family="monospace">13:04</text>
+        <text x="594" y="340" font-weight="700">Topic B (revisit)</text>
+        <text x="804" y="340" font-size="11" fill="#111">[play]</text>
+        <text x="594" y="392" font-size="10.5" fill="#666">revisits 01:15</text>
+
+        <text x="504" y="460" font-size="11" fill="#555" font-family="monospace">19:20</text>
+        <text x="594" y="444" font-weight="600">Example</text>
+        <text x="804" y="444" font-size="11" fill="#555">[play]</text>
+
+        <text x="504" y="564" font-size="11" fill="#555" font-family="monospace">28:10</text>
+        <text x="594" y="536" font-weight="600">Late Caveat</text>
+        <text x="804" y="536" font-size="11" fill="#555">[play]</text>
+        <text x="594" y="594" font-size="10.5" fill="#666">qualifies 06:40</text>
+      </g>
+
+
+      <!-- ========================================================= -->
+      <!-- 3. OUTLINE TREE (right, nested bullet/tree wireframe)     -->
+      <!-- ========================================================= -->
+      <text x="932" y="34" font-size="20" font-weight="700" fill="#111">3. Outline</text>
+
+      <g fill="none" stroke="#222">
+        <!-- Outer frame -->
+        <rect x="932" y="54" width="412" height="594" rx="2" stroke="#bbb" stroke-width="1.5" fill="#fafafa" />
+
+        <!-- Top search/collapse bar -->
+        <rect x="954" y="74" width="220" height="28" rx="2" fill="#fff" stroke="#888" stroke-width="1.3" />
+        <rect x="1186" y="74" width="136" height="28" rx="2" fill="#fff" stroke="#888" stroke-width="1.3" />
+
+        <!-- Branch 1 -->
+        <rect x="954" y="124" width="368" height="36" rx="2" fill="#fff" stroke="#111" stroke-width="1.8" />
+        <line x1="974" y1="160" x2="974" y2="338" stroke="#888" stroke-width="1.4" />
+        <line x1="974" y1="194" x2="994" y2="194" stroke="#888" stroke-width="1.4" />
+        <line x1="974" y1="322" x2="994" y2="322" stroke="#888" stroke-width="1.4" />
+
+        <!-- 1.1 -->
+        <rect x="994" y="174" width="328" height="36" rx="2" fill="#f4f4f4" stroke="#333" stroke-width="1.4" />
+        <line x1="1014" y1="210" x2="1014" y2="256" stroke="#999" stroke-width="1.3" />
+        <line x1="1014" y1="256" x2="1032" y2="256" stroke="#999" stroke-width="1.3" />
+        <rect x="1032" y="224" width="290" height="66" rx="2" fill="#fff" stroke="#666" stroke-width="1.3" />
+        <rect x="1044" y="254" width="42" height="24" rx="1" fill="#f4f4f4" stroke="#888" stroke-width="1.2" />
+        <line x1="1050" y1="266" x2="1062" y2="266" stroke="#888" stroke-width="1.4" />
+        <line x1="1068" y1="261" x2="1080" y2="271" stroke="#888" stroke-width="1.4" />
+        <rect x="1096" y="257" width="122" height="6" fill="#bbb" stroke="none" />
+        <rect x="1096" y="271" width="82" height="6" fill="#ddd" stroke="none" />
+
+        <!-- 1.2 (collapsed) -->
+        <rect x="994" y="304" width="328" height="34" rx="2" fill="#fff" stroke="#666" stroke-width="1.3" />
+
+        <!-- Branch 2 -->
+        <rect x="954" y="362" width="368" height="36" rx="2" fill="#fff" stroke="#111" stroke-width="1.8" />
+        <line x1="974" y1="398" x2="974" y2="544" stroke="#888" stroke-width="1.4" />
+        <line x1="974" y1="432" x2="994" y2="432" stroke="#888" stroke-width="1.4" />
+        <line x1="974" y1="534" x2="994" y2="534" stroke="#888" stroke-width="1.4" />
+
+        <!-- 2.1 -->
+        <rect x="994" y="412" width="328" height="36" rx="2" fill="#f4f4f4" stroke="#333" stroke-width="1.4" />
+        <rect x="1032" y="458" width="290" height="44" rx="2" fill="#fff" stroke="#666" stroke-width="1.3" />
+        <rect x="1046" y="485" width="122" height="6" fill="#bbb" stroke="none" />
+
+        <!-- 2.2 caveat leaf -->
+        <rect x="994" y="516" width="328" height="36" rx="2" fill="#fff" stroke="#444" stroke-width="1.3" stroke-dasharray="4 3" />
+
+        <!-- Branch 3 (collapsed) -->
+        <rect x="954" y="574" width="368" height="36" rx="2" fill="#fff" stroke="#444" stroke-width="1.4" />
+      </g>
+
+      <!-- Crisp minimal labels for Outline Tree -->
+      <g font-size="12" fill="#111">
+        <text x="966" y="92" font-size="11" fill="#777">search...</text>
+        <text x="1202" y="92" font-size="11" fill="#555">expand / collapse</text>
+
+        <text x="966" y="146" font-weight="700">v  1. Core Problem</text>
+        <text x="1272" y="146" font-size="11" fill="#555" font-family="monospace">01:15</text>
+
+        <text x="1006" y="196" font-weight="600">v  1.1 Topic A</text>
+        <text x="1256" y="196" font-size="11" fill="#444">[play 06:40]</text>
+
+        <text x="1044" y="242" font-size="11.5" fill="#444">note + sketch</text>
+        <text x="1272" y="242" font-size="11" fill="#555" font-family="monospace">07:10</text>
+
+        <text x="1006" y="325" fill="#444">&gt;  1.2 Trade-offs (...)</text>
+        <text x="1272" y="325" font-size="11" fill="#555" font-family="monospace">11:30</text>
+
+        <text x="966" y="384" font-weight="700">v  2. Solution</text>
+        <text x="1272" y="384" font-size="11" fill="#555" font-family="monospace">13:04</text>
+
+        <text x="1006" y="434" font-weight="600">v  2.1 Topic B</text>
+        <text x="1256" y="434" font-size="11" fill="#444">[play 13:04]</text>
+
+        <text x="1046" y="476" font-size="11.5" fill="#444">note...</text>
+        <text x="1272" y="476" font-size="11" fill="#555" font-family="monospace">16:45</text>
+
+        <text x="1006" y="538" fill="#333">•  Late caveat merged</text>
+        <text x="1256" y="538" font-size="11" fill="#444">[play 28:10]</text>
+
+        <text x="966" y="596" font-weight="600">&gt;  3. Examples</text>
+        <text x="1272" y="596" font-size="11" fill="#555" font-family="monospace">19:20</text>
+      </g>
+    </svg>
+  </div>
+</body>
+</html>

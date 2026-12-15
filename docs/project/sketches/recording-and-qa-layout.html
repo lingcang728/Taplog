@@ -1,0 +1,2868 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Traceable Visual Notes · Recording &amp; Q&amp;A Layout Prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #F4F6F7;
+  --paper: #FFFFFF;
+  --ink: #1C2329;
+  --ink2: #3A444D;
+  --muted: #6A757F;
+  --line: #DCE2E6;
+  --soft: #EDF1F3;
+  --theme: #17808E;
+  --theme-soft: #DCEFF1;
+  --again: #7656C6;
+  --again-soft: #ECE6F9;
+  --caveat: #C25419;
+  --caveat-soft: #FBE8DC;
+  --example: #5A8A2B;
+  --example-soft: #E8F1DC;
+  --question: #D99B26;
+  --question-soft: #FEF5E1;
+  --question-line: #F5D68A;
+  --question-ink: #8C5E0A;
+  --rec: #C93B2B;
+  --rec-soft: #FCECE9;
+  --ok: #2E7D5B;
+  --ok-soft: #E6F3ED;
+  --radius: 12px;
+  --font: 'Inter', 'Helvetica Neue', Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, textarea {
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+}
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--theme); outline-offset: 2px; }
+
+.icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+/* ---------- Prototype Switcher Chrome (hidden with ?clean=1) ---------- */
+.proto-bar {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  height: 40px;
+  background: var(--ink);
+  color: #E7EBEE;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  font-size: 12.5px;
+  border-bottom: 1px solid #2C353C;
+}
+.proto-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #B4BEC6;
+}
+.proto-brand strong {
+  font-weight: 500;
+  color: #FFFFFF;
+}
+.proto-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: #283139;
+  padding: 3px;
+  border-radius: 7px;
+}
+.proto-tab {
+  border: 0;
+  background: transparent;
+  color: #C3CBD2;
+  padding: 4px 11px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 400;
+}
+.proto-tab:hover { color: #FFFFFF; }
+.proto-tab.active {
+  background: var(--theme);
+  color: #FFFFFF;
+  font-weight: 500;
+}
+.proto-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.proto-btn {
+  border: 1px solid #414D58;
+  background: transparent;
+  color: #DCE2E6;
+  padding: 3px 9px;
+  border-radius: 5px;
+  font-size: 11.5px;
+}
+.proto-btn:hover { background: #2A343D; }
+
+body.clean-mode .proto-bar { display: none; }
+
+/* View visibility */
+.view-panel { display: none; }
+.view-panel.active { display: block; }
+#view-live.active { display: flex; flex-direction: column; height: calc(100vh - 40px); }
+body.clean-mode #view-live.active { height: 100vh; }
+
+/* ========================================================================
+   SHARED APP HEADER
+   ======================================================================== */
+.app-topbar {
+  height: 46px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+  padding: 0 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex: none;
+}
+.app-topbar.sticky {
+  position: sticky;
+  top: 40px;
+  z-index: 40;
+}
+body.clean-mode .app-topbar.sticky { top: 0; }
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: 7px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+  color: var(--ink2);
+  font-weight: 500;
+}
+.back-btn:hover { background: var(--soft); }
+.talk-title-top {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.talk-meta-top {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+.pill-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink2);
+}
+.pill-badge.live {
+  background: var(--rec-soft);
+  border-color: #ECC0B9;
+  color: var(--rec);
+}
+.pill-badge.theme {
+  background: var(--theme-soft);
+  border-color: #B9DEE3;
+  color: var(--theme);
+}
+
+/* Segmented Toggle (Final / Live version) */
+.seg-switch {
+  display: inline-flex;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 2px;
+}
+.seg-switch button {
+  border: 0;
+  background: transparent;
+  padding: 4px 11px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.seg-switch button.active {
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 500;
+  border: 1px solid var(--line);
+}
+
+/* ========================================================================
+   VIEW 1: PRE-RECORDING SETUP (§2.2)
+   ======================================================================== */
+.pre-wrap {
+  max-width: 760px;
+  margin: 34px auto 56px;
+  padding: 0 24px;
+}
+.pre-card {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 28px 30px;
+}
+.pre-kicker {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--theme);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+.pre-card h1 {
+  margin: 0 0 6px;
+  font-size: 21px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.pre-sub {
+  margin: 0 0 24px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.field-group { margin-bottom: 20px; }
+.field-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  margin-bottom: 7px;
+}
+.field-label span.hint-text {
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--muted);
+}
+.text-input {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 14px;
+  color: var(--ink);
+}
+.text-input:focus { outline: 2px solid var(--theme); border-color: var(--theme); }
+
+.radio-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.radio-card {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+.radio-card.selected {
+  border-color: var(--theme);
+  background: #F7FBFC;
+}
+.radio-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid var(--muted);
+  margin-top: 2px;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.radio-card.selected .radio-dot {
+  border-color: var(--theme);
+}
+.radio-card.selected .radio-dot::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--theme);
+}
+.radio-title { font-size: 13.5px; font-weight: 500; color: var(--ink); }
+.radio-desc { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+.screen-box {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--bg);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.screen-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.screen-thumb {
+  width: 84px;
+  height: 50px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.screen-thumb .bar { height: 5px; background: var(--soft); border-radius: 2px; width: 65%; }
+.screen-thumb .blk { height: 22px; border: 1px solid var(--line); border-radius: 3px; background: var(--theme-soft); }
+.btn-outline {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink2);
+}
+.btn-outline:hover { background: var(--soft); }
+
+.consent-box {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 11px 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--ink2);
+  margin-bottom: 20px;
+}
+.consent-box svg { color: var(--theme); margin-top: 2px; }
+
+.meter-box {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--paper);
+  margin-bottom: 22px;
+}
+.meter-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+}
+.meter-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 500;
+}
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: none;
+}
+.status-dot.ok { background: var(--ok); }
+.status-dot.theme { background: var(--theme); }
+.status-dot.muted { background: var(--muted); }
+.status-dot.warn { background: var(--caveat); }
+.status-dot.rec { background: var(--rec); }
+
+.meter-bars {
+  display: grid;
+  grid-template-columns: repeat(28, 1fr);
+  gap: 3px;
+  height: 18px;
+  align-items: end;
+}
+.meter-bars span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--soft);
+  transition: background-color 0.12s;
+}
+.meter-bars span.on { background: var(--theme); }
+.meter-bars span.high { background: var(--ok); }
+
+.pre-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.btn-primary {
+  border: 1px solid var(--theme);
+  background: var(--theme);
+  color: #FFFFFF;
+  border-radius: 8px;
+  padding: 8px 18px;
+  font-size: 13.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.btn-primary:hover { filter: brightness(0.95); }
+.btn-primary:disabled {
+  background: var(--soft);
+  border-color: var(--line);
+  color: var(--muted);
+  cursor: not-allowed;
+  filter: none;
+}
+
+/* ========================================================================
+   VIEW 2: LIVE RECORDING PAGE (§2.3)
+   ======================================================================== */
+.live-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 24% 50% 26%;
+  background: var(--bg);
+}
+.live-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  border-right: 1px solid var(--line);
+  background: var(--bg);
+}
+.live-pane:last-child { border-right: 0; }
+.live-pane.center-pane { background: var(--bg); position: relative; }
+.live-pane.right-pane { background: var(--paper); }
+
+.pane-head {
+  height: 40px;
+  padding: 0 16px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+}
+.pane-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink);
+  letter-spacing: 0.01em;
+}
+.pane-meta {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.pane-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 16px;
+}
+.center-pane .pane-scroll { padding: 14px 22px 58px; }
+.center-pane::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 54px;
+  background: linear-gradient(to bottom, rgba(244, 246, 247, 0) 0%, rgba(244, 246, 247, 0.96) 52%, var(--bg) 78%);
+  pointer-events: none;
+  z-index: 5;
+}
+.right-pane .pane-scroll { padding: 14px 14px; }
+
+/* Left: Live Transcript */
+.tx-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tx-item {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--paper);
+  border-color: var(--line);
+  cursor: pointer;
+}
+.tx-item:hover { border-color: #BAC5CC; }
+.tx-item.cited {
+  border-color: var(--theme);
+  background: #F7FBFC;
+}
+.tx-item.revised-src {
+  border-color: var(--caveat);
+  background: #FEF9F5;
+}
+.tx-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.tx-ts {
+  font-weight: 500;
+  color: var(--theme);
+}
+.tx-item.revised-src .tx-ts { color: var(--caveat); }
+.tx-text {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink2);
+}
+.tx-tentative {
+  margin-top: 8px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--line);
+  background: transparent;
+}
+.tx-tentative .tx-head { color: var(--muted); }
+.tx-tentative .tx-text { color: var(--muted); }
+.cursor-bar {
+  display: inline-block;
+  width: 1.5px;
+  height: 12px;
+  background: var(--theme);
+  vertical-align: -2px;
+  margin-left: 3px;
+  animation: blink 1.1s steps(2, end) infinite;
+}
+@keyframes blink { 0%, 60% { opacity: 1; } 61%, 100% { opacity: 0.25; } }
+
+/* Center: Live Visual Note Blocks */
+.note-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.live-block {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+.live-block.revised-active {
+  border: 1.5px solid var(--caveat);
+  background: #FFFDFB;
+}
+@keyframes flashRevise {
+  0% { border-color: var(--caveat); background: var(--caveat-soft); }
+  100% { border-color: var(--caveat); background: #FFFDFB; }
+}
+.live-block.flash { animation: flashRevise 2s ease-out; }
+
+.blk-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.blk-id-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.blk-id {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--theme);
+  background: var(--theme-soft);
+  padding: 2px 6px;
+  border-radius: 5px;
+  flex: none;
+}
+.live-block.revised-active .blk-id {
+  color: var(--caveat);
+  background: var(--caveat-soft);
+}
+.blk-title {
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--ink);
+  margin: 0;
+  line-height: 1.35;
+}
+.blk-tags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.tag-chip {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 7px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+.tag-chip.time { background: var(--soft); color: var(--muted); }
+.tag-chip.main { background: var(--theme-soft); color: var(--theme); }
+.tag-chip.rev { background: var(--caveat-soft); color: var(--caveat); }
+.tag-chip.again { background: var(--again-soft); color: var(--again); }
+.tag-chip.example { background: var(--example-soft); color: var(--example); }
+
+.blk-body {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink2);
+  margin: 0;
+}
+.formula-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 8px;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+}
+.formula-strip .eq { font-weight: 500; color: var(--ink); }
+.formula-strip .sub { font-size: 11.5px; color: var(--muted); }
+
+.blk-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  margin: 4px 0 6px;
+}
+
+.new-below-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  border: 1px solid var(--theme);
+  background: var(--paper);
+  color: var(--theme);
+  border-radius: 999px;
+  padding: 5px 14px;
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  z-index: 10;
+}
+.new-below-pill:hover { background: var(--theme-soft); }
+
+/* ========================================================================
+   UNIFIED Q&A COMPONENT (Shared between View 2 & View 3!)
+   ======================================================================== */
+.qa-component {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--paper);
+}
+.qa-feed {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.qa-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.qa-q {
+  align-self: flex-end;
+  max-width: 92%;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 10px 10px 3px 10px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+.qa-q-meta {
+  font-size: 10.5px;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+.qa-a {
+  align-self: flex-start;
+  width: 100%;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 10px 10px 10px 3px;
+  padding: 9px 11px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink2);
+}
+.qa-a.refusal {
+  background: var(--bg);
+  border-style: dashed;
+}
+.qa-a-refusal-title {
+  font-weight: 500;
+  color: var(--ink);
+}
+.qa-a-refusal-sub {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.qa-cites {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+.cite-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid #B9DEE3;
+  background: var(--theme-soft);
+  color: var(--theme);
+  border-radius: 5px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 500;
+}
+.cite-badge:hover { background: #CCE8EC; }
+
+.qa-searching {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  font-size: 12px;
+  color: var(--theme);
+  font-weight: 500;
+}
+.qa-searching .dot-pulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--theme);
+  animation: blink 0.9s ease-in-out infinite;
+}
+
+.qa-input-area {
+  border-top: 1px solid var(--line);
+  padding: 10px 12px;
+  background: var(--paper);
+  flex: none;
+}
+.qa-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.qa-input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 7px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.qa-input:focus { background: var(--paper); outline: 1.5px solid var(--theme); border-color: var(--theme); }
+.qa-send {
+  border: 1px solid var(--theme);
+  background: var(--theme);
+  color: #FFFFFF;
+  border-radius: 7px;
+  padding: 7px 12px;
+  font-size: 12.5px;
+  font-weight: 500;
+  flex: none;
+}
+.qa-status-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Bottom Status Bar (View 2) */
+.live-statusbar {
+  height: 50px;
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+  padding: 0 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex: none;
+}
+.sb-group {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.rec-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.rec-circle {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--rec);
+  flex: none;
+}
+.rec-timer {
+  font-weight: 500;
+  color: var(--ink);
+  font-size: 13px;
+}
+.mini-vu {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+  padding: 0 8px;
+  border-left: 1px solid var(--line);
+}
+.mini-vu span {
+  width: 3px;
+  border-radius: 1.5px;
+  background: var(--theme);
+}
+.sb-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--ink2);
+}
+.sb-pill strong { font-weight: 500; color: var(--ink); }
+.btn-stop {
+  border: 1px solid var(--caveat);
+  background: var(--paper);
+  color: var(--caveat);
+  border-radius: 8px;
+  padding: 6px 14px;
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.btn-stop:hover { background: var(--caveat-soft); }
+.stop-sq {
+  width: 8px;
+  height: 8px;
+  border-radius: 1.5px;
+  background: var(--caveat);
+}
+
+/* ========================================================================
+   VIEW 3: POST-TALK REVIEW PAGE (§2.4–2.5, tidb-notes-demo continuity)
+   ======================================================================== */
+.generating-banner {
+  display: none;
+  background: var(--theme-soft);
+  border-bottom: 1px solid #B9DEE3;
+  padding: 8px 22px;
+  font-size: 12.5px;
+  color: var(--ink);
+  align-items: center;
+  justify-content: space-between;
+}
+.generating-banner.show { display: flex; }
+
+.review-layout {
+  display: grid;
+  grid-template-columns: 192px minmax(0, 720px) 326px;
+  gap: 30px;
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+/* Left Outline */
+.toc {
+  position: sticky;
+  top: 46px;
+  height: calc(100vh - 46px);
+  padding: 22px 0 20px;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.45;
+}
+body:not(.clean-mode) .toc {
+  top: 86px;
+  height: calc(100vh - 86px);
+}
+.toc .tl {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-bottom: 10px;
+}
+.toc ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.toc a {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  color: var(--ink2);
+  text-decoration: none;
+  font-size: 12.5px;
+}
+.toc a .n {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.toc a:hover { background: var(--soft); }
+.toc a.on {
+  background: var(--theme-soft);
+  color: var(--ink);
+  font-weight: 500;
+}
+.toc a.on .n { color: var(--theme); }
+
+.toc .kinds {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.toc .kinds span { display: inline-flex; gap: 8px; align-items: center; }
+.sw { width: 10px; height: 10px; border-radius: 2.5px; display: inline-block; flex: none; }
+.sw.main { background: var(--theme); }
+.sw.again { background: var(--again); }
+.sw.caveat { background: var(--caveat); }
+.sw.example { background: var(--example); }
+.sw.qmark { background: var(--question); border-radius: 50%; }
+
+/* Center Notes */
+main#reviewNote {
+  padding: 12px 0 80px;
+  min-width: 0;
+}
+.kicker {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--theme);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+main#reviewNote h1 {
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.22;
+  margin: 2px 0 3px;
+}
+.meta-line {
+  color: var(--muted);
+  font-size: 12px;
+}
+.tip-bar {
+  margin: 8px 0 0;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--theme-soft);
+  border: 1px solid #C6E3E7;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.tip-bar strong { font-weight: 500; color: var(--theme); }
+.tip-bar .x {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  padding: 2px 6px;
+}
+
+.part { padding-top: 12px; }
+.ph {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.ph .num {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1.5px 6px;
+  border-radius: 5px;
+  background: var(--theme-soft);
+  color: var(--theme);
+}
+.ph h2 {
+  font-size: 15px;
+  font-weight: 500;
+  margin: 0;
+  line-height: 1.3;
+}
+.ph::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.card {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 10px 13px 10px;
+  margin: 6px 0;
+}
+.card-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.card h3 {
+  font-size: 13.5px;
+  font-weight: 500;
+  margin: 0;
+  line-height: 1.3;
+}
+.small { font-size: 11.8px; color: var(--muted); line-height: 1.45; }
+
+/* Right-click replay targets */
+[data-seg] { position: relative; border-radius: var(--radius); }
+main#reviewNote [data-seg]:hover {
+  outline: 1.5px solid color-mix(in srgb, var(--theme) 60%, transparent);
+  outline-offset: 2px;
+}
+main#reviewNote [data-seg].playing {
+  background-color: #F4FAFB;
+  outline: 1.5px solid var(--theme);
+  outline-offset: 2px;
+}
+.hint {
+  position: fixed;
+  z-index: 70;
+  pointer-events: none;
+  font-size: 11.5px;
+  line-height: 1;
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--paper);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.hint.show { opacity: 0.94; }
+.hint .k { font-weight: 500; color: #9DE0E8; }
+
+.replay-micro {
+  font-size: 11px;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.grid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.op-box {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.op-box .op-t {
+  font-weight: 500;
+  color: var(--ink);
+  margin-bottom: 3px;
+  display: flex;
+  justify-content: space-between;
+}
+.op-box .op-t span { font-size: 11px; color: var(--muted); font-weight: 400; }
+
+.caveat-box {
+  border: 1.5px dashed var(--caveat);
+  background: var(--caveat-soft);
+  border-radius: var(--radius);
+  padding: 9px 13px;
+  margin: 7px 0;
+}
+.caveat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.caveat-box h3 {
+  color: var(--caveat);
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+.caveat-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.caveat-cell {
+  background: var(--paper);
+  border: 1px solid #EBD0C0;
+  border-radius: 7px;
+  padding: 7px 9px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ink2);
+}
+.caveat-cell strong {
+  display: block;
+  font-weight: 500;
+  margin-bottom: 2px;
+}
+.caveat-cell.first strong { color: var(--theme); }
+.caveat-cell.later strong { color: var(--caveat); }
+
+.src-footer {
+  margin-top: 28px;
+  font-size: 12px;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+/* Right Rail: Dual Timeline + Yellow Question Column + Player + Unified Q&A */
+.rail {
+  position: sticky;
+  top: 46px;
+  height: calc(100vh - 46px);
+  display: flex;
+  flex-direction: column;
+  padding: 14px 0 12px;
+  gap: 8px;
+}
+body:not(.clean-mode) .rail {
+  top: 86px;
+  height: calc(100vh - 86px);
+}
+.rail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  flex: none;
+  padding-right: 2px;
+}
+.rail-head-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.rail-q-lbl { color: var(--question-ink); }
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 220px;
+}
+#mini {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  border-radius: 7px;
+  cursor: pointer;
+}
+#rail {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+#rail [data-i], #rail [data-talk], #rail [data-qid] { pointer-events: auto; }
+.mini-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  margin-left: -3.5px;
+  cursor: ew-resize;
+  border-radius: 3px;
+}
+.mini-grip:hover { background: color-mix(in srgb, var(--theme) 35%, transparent); }
+
+/* SVG Dual Timeline Classes */
+.r-track { fill: var(--soft); stroke: var(--line); stroke-width: 1; }
+.r-qtrack { fill: var(--question-soft); stroke: var(--question-line); stroke-width: 1; }
+.r-panel { fill: none; stroke: var(--line); stroke-width: 1; }
+.r-dim { fill: var(--bg); opacity: 0.45; }
+.r-sec { fill: var(--muted); font-size: 10px; font-weight: 500; }
+.r-sec.on { fill: var(--theme); font-weight: 500; }
+.r-frame { fill: color-mix(in srgb, var(--ink) 4%, transparent); stroke: #6A757F; stroke-width: 1; }
+.r-mark.main { fill: var(--theme); }
+.r-mark.again { fill: var(--again); }
+.r-mark.caveat { fill: var(--caveat); }
+.r-mark.example { fill: var(--example); }
+.r-box { fill: none; stroke-width: 1.5; }
+.r-box.main { stroke: var(--theme); }
+.r-box.again { stroke: var(--again); }
+.r-box.caveat { stroke: var(--caveat); }
+.r-box.example { stroke: var(--example); }
+.r-box.now { stroke: var(--theme); stroke-width: 1.5; }
+.r-tlab { fill: var(--muted); font-size: 9.5px; pointer-events: none; paint-order: stroke; stroke: var(--soft); stroke-width: 2.5px; stroke-linejoin: round; }
+.r-faint { fill: var(--line); }
+.r-seg { cursor: pointer; }
+.r-seg.main { fill: var(--theme); }
+.r-seg.again { fill: var(--again); }
+.r-seg.caveat { fill: var(--caveat); }
+.r-seg.example { fill: var(--example); }
+.r-con { fill: none; stroke-width: 1.75; opacity: 0.65; }
+.r-con.main { stroke: var(--theme); }
+.r-con.again { stroke: var(--again); }
+.r-con.caveat { stroke: var(--caveat); stroke-dasharray: 4 3; }
+.r-con.example { stroke: var(--example); }
+.r-con.hov { stroke-width: 3; opacity: 1; }
+.r-play { fill: var(--ink); pointer-events: none; }
+.r-qtie { stroke: var(--question); stroke-width: 1; stroke-dasharray: 2 2; pointer-events: none; }
+.r-qdot { fill: var(--question); stroke: var(--paper); stroke-width: 1.5; cursor: pointer; }
+.r-qhalo { fill: none; stroke: var(--ink); stroke-width: 1.5; pointer-events: none; }
+
+/* Player Card (Review) */
+.player-card {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: 12px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: none;
+}
+.screen-mock {
+  display: none;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #1C2329;
+  color: #E7EBEE;
+  padding: 8px 10px;
+  aspect-ratio: 16 / 9;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.screen-mock.show { display: flex; }
+.pctl { display: flex; align-items: center; gap: 8px; }
+.pbtn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--theme);
+  color: var(--paper);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.ptime { font-size: 12px; font-weight: 500; color: var(--ink); }
+.pvid {
+  margin-left: auto;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--ink2);
+}
+.sub-box {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink2);
+  min-height: 2.9em;
+}
+.sub-box .prev { color: var(--muted); display: block; font-size: 11.5px; }
+
+/* Docked Q&A Card (Review — reuses .qa-component!) */
+.review-qa-dock {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  height: 286px;
+  flex: none;
+  overflow: hidden;
+}
+.dock-head {
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: var(--paper);
+  flex: none;
+}
+.dock-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.marker-pills {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.marker-pill {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.marker-pill .ydot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--question);
+}
+.marker-pill.active {
+  background: var(--question-soft);
+  border-color: var(--question-line);
+  color: var(--question-ink);
+}
+.review-qa-dock .qa-feed { padding: 9px 11px; }
+.review-qa-dock .qa-input-area { padding: 8px 10px; }
+
+.live-version-only { display: none; }
+body.live-rev-mode .final-version-only { display: none; }
+body.live-rev-mode .live-version-only { display: block; }
+</style>
+</head>
+<body>
+
+<!-- ==================== PROTOTYPE SWITCHER CHROME ==================== -->
+<div class="proto-bar" id="protoBar">
+  <div class="proto-brand">
+    <strong>Group 17 · Stage 3.2 Layout Prototype</strong>
+    <span>Talk E03: Distributed Training</span>
+  </div>
+  <div class="proto-tabs" role="tablist" aria-label="Prototype views">
+    <button class="proto-tab" data-view="pre">1. Pre-Recording Setup</button>
+    <button class="proto-tab" data-view="live">2. Live Recording</button>
+    <button class="proto-tab" data-view="review">3. Post-Talk Review + Q&amp;A</button>
+  </div>
+  <div class="proto-actions">
+    <button class="proto-btn" id="simReviseBtn" title="Trigger 2-second conflict revision highlight in Live view">Simulate Revision</button>
+    <button class="proto-btn" id="simGenBtn" title="Toggle Post-Stop Generating state in Review view">Toggle Generating State</button>
+  </div>
+</div>
+
+<!-- ==================== VIEW 1: PRE-RECORDING SETUP ==================== -->
+<section class="view-panel" id="view-pre">
+  <header class="app-topbar">
+    <div class="topbar-left">
+      <button class="back-btn" id="preBackBtn">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M15 18l-6-6 6-6"/></svg>
+        Talks
+      </button>
+      <span class="talk-title-top">New Recording Setup</span>
+    </div>
+    <div class="topbar-right">
+      <span class="pill-badge">Local backend · 127.0.0.1</span>
+    </div>
+  </header>
+
+  <div class="pre-wrap">
+    <div class="pre-card">
+      <div class="pre-kicker">Pre-Recording Setup</div>
+      <h1>Prepare talk capture and check audio input</h1>
+      <p class="pre-sub">Screen video is recorded locally for playback only and is not sent to AI models.</p>
+
+      <div class="field-group">
+        <label class="field-label" for="talkTitleInput">
+          Talk title
+          <span class="hint-text">Used for folders and note headings</span>
+        </label>
+        <input class="text-input" id="talkTitleInput" type="text" value="A friendly introduction to distributed training">
+      </div>
+
+      <div class="field-group">
+        <div class="field-label">
+          Audio source
+          <span class="hint-text">Recorded separately from transcription so audio is never lost</span>
+        </div>
+        <div class="radio-grid">
+          <div class="radio-card selected" data-src="mic">
+            <span class="radio-dot"></span>
+            <div>
+              <div class="radio-title">Microphone</div>
+              <div class="radio-desc">Built-in Microphone · 16 kHz mono stream</div>
+            </div>
+          </div>
+          <div class="radio-card" data-src="tab">
+            <span class="radio-dot"></span>
+            <div>
+              <div class="radio-title">Tab or System Audio</div>
+              <div class="radio-desc">Browser tab or desktop playback audio</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="field-group">
+        <div class="field-label">
+          Screen capture
+          <span class="hint-text">Select tab, window, or display in Chrome picker</span>
+        </div>
+        <div class="screen-box">
+          <div class="screen-preview">
+            <div class="screen-thumb">
+              <div class="bar"></div>
+              <div class="blk"></div>
+            </div>
+            <div>
+              <div style="font-size:13px;font-weight:500;" id="screenLabel">Chrome Tab · TensorFlow ML Tech Talks</div>
+              <div style="font-size:12px;color:var(--muted);">1280 × 720 · Saved to local media file</div>
+            </div>
+          </div>
+          <button class="btn-outline" id="chooseScreenBtn" type="button">Change Window / Tab</button>
+        </div>
+      </div>
+
+      <div class="consent-box">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+        <div>Audio and transcript text are sent to Aliyun ASR and the configured language model provider. Obtain speaker consent before recording a live talk.</div>
+      </div>
+
+      <div class="meter-box">
+        <div class="meter-top">
+          <span class="meter-status" id="meterStatus">
+            <span class="status-dot ok" id="meterDot"></span>
+            <span id="meterText">Audio signal detected — ready to start</span>
+          </span>
+          <button class="btn-outline" id="toggleSignalBtn" type="button" style="padding:3px 9px;font-size:11.5px;">Mute Signal</button>
+        </div>
+        <div class="meter-bars" id="preMeterBars"></div>
+      </div>
+
+      <div class="pre-footer">
+        <span style="font-size:12px;color:var(--muted);" id="startHint">Gate check passed: input level active.</span>
+        <button class="btn-primary" id="startRecBtn" type="button">
+          <span class="rec-circle" style="background:#FFFFFF;width:8px;height:8px;"></span>
+          Start Recording
+        </button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== VIEW 2: LIVE RECORDING PAGE ==================== -->
+<section class="view-panel" id="view-live">
+  <header class="app-topbar">
+    <div class="topbar-left">
+      <span class="pill-badge live"><span class="rec-circle" style="width:7px;height:7px;"></span>Live</span>
+      <span class="talk-title-top" id="liveTalkTitle">A friendly introduction to distributed training</span>
+      <span class="talk-meta-top">Nikita Namjoshi · TensorFlow ML Tech Talks</span>
+    </div>
+    <div class="topbar-right">
+      <span class="pill-badge">Screen + Mic · 24:19 talk</span>
+    </div>
+  </header>
+
+  <div class="live-grid">
+    <!-- Left Column (~24%): Live Streaming Transcript -->
+    <aside class="live-pane" aria-label="Live streaming transcript">
+      <div class="pane-head">
+        <span class="pane-title">Live Transcript</span>
+        <span class="pane-meta">294 sentences · Auto-scroll</span>
+      </div>
+      <div class="pane-scroll" id="txScroll">
+        <div class="tx-list">
+          <div class="tx-item" data-jump="20:42">
+            <div class="tx-head"><span>#287</span><span class="tx-ts">20:42</span></div>
+            <div class="tx-text">In ParameterServerStrategy, a cluster consists of parameter servers, workers, and a coordinator that dispatches tasks.</div>
+          </div>
+          <div class="tx-item" data-jump="20:54">
+            <div class="tx-head"><span>#289</span><span class="tx-ts">20:54</span></div>
+            <div class="tx-text">You still create the strategy and wrap your model creation and optimizer inside strategy.scope(), just like before.</div>
+          </div>
+          <div class="tx-item revised-src" data-jump="21:07">
+            <div class="tx-head"><span>#291 · Cited by b02</span><span class="tx-ts">21:07</span></div>
+            <div class="tx-text">The difference is that the variables are stored on the parameter servers only. Workers do not store variables; they only perform the computation.</div>
+          </div>
+          <div class="tx-item" data-jump="21:16">
+            <div class="tx-head"><span>#293</span><span class="tx-ts">21:16</span></div>
+            <div class="tx-text">That makes recovery straightforward if a preemptible worker drops out, because the weights remain safe on the parameter server.</div>
+          </div>
+          <div class="tx-item" data-jump="21:21">
+            <div class="tx-head"><span>#294</span><span class="tx-ts">21:21</span></div>
+            <div class="tx-text">However, asynchronous updates mean the dataset repeats and workers can read slightly older parameter versions.</div>
+          </div>
+        </div>
+        <div class="tx-tentative">
+          <div class="tx-head"><span>In progress</span><span>21:24</span></div>
+          <div class="tx-text">So one epoch is configured via steps_per_epoch rather than waiting for every worker to finish<span class="cursor-bar"></span></div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Center Column (~50%): Incrementally Growing Visual Notes -->
+    <main class="live-pane center-pane" aria-label="Live visual notes">
+      <div class="pane-head">
+        <span class="pane-title">Visual Notes (Growing Live)</span>
+        <span class="pane-meta">5 blocks · Earlier blocks locked unless conflicted</span>
+      </div>
+      <div class="pane-scroll" id="liveNotesScroll">
+        <div class="note-stack">
+          <!-- Block b01 -->
+          <article class="live-block" id="blk-b01">
+            <div class="blk-head">
+              <div class="blk-id-title">
+                <span class="blk-id">b01</span>
+                <h3 class="blk-title">Data Parallelism &amp; Batch Splitting</h3>
+              </div>
+              <div class="blk-tags">
+                <span class="tag-chip main">First explained</span>
+                <span class="tag-chip time">06:30–08:40</span>
+              </div>
+            </div>
+            <div class="formula-strip">
+              <span class="eq">Global Batch (64) = Per-Replica Batch (32) × Replicas in Sync (2 GPUs)</span>
+              <span class="sub">768 / 64 = 12 steps per epoch</span>
+            </div>
+            <p class="blk-body">Under <strong>MirroredStrategy</strong>, each GPU holds a full model replica and receives an equal slice of every global batch.</p>
+          </article>
+
+          <!-- Block b02: Conflict-Revised Block -->
+          <article class="live-block revised-active" id="blk-b02">
+            <div class="blk-head">
+              <div class="blk-id-title">
+                <span class="blk-id">b02</span>
+                <h3 class="blk-title">strategy.scope() Variable Placement</h3>
+              </div>
+              <div class="blk-tags">
+                <span class="tag-chip rev">Updated: speaker qualified at 21:07</span>
+                <span class="tag-chip time">08:43 &amp; 21:07</span>
+              </div>
+            </div>
+            <svg class="blk-svg" viewBox="0 0 640 104" role="img" aria-label="Comparison of variable placement under MirroredStrategy vs ParameterServerStrategy">
+              <rect x="2" y="4" width="298" height="96" rx="8" fill="#F4FAFB" stroke="#B9DEE3" stroke-width="1"/>
+              <text x="14" y="23" font-size="11.5" font-weight="500" fill="#17808E">08:43 · MirroredStrategy (Synchronous)</text>
+              <rect x="14" y="34" width="128" height="52" rx="6" fill="#FFFFFF" stroke="#DCE2E6" stroke-width="1"/>
+              <text x="78" y="54" font-size="11" font-weight="500" fill="#1C2329" text-anchor="middle">GPU 0 Replica</text>
+              <text x="78" y="72" font-size="10.5" fill="#6A757F" text-anchor="middle">Variables + Compute</text>
+              <rect x="158" y="34" width="128" height="52" rx="6" fill="#FFFFFF" stroke="#DCE2E6" stroke-width="1"/>
+              <text x="222" y="54" font-size="11" font-weight="500" fill="#1C2329" text-anchor="middle">GPU 1 Replica</text>
+              <text x="222" y="72" font-size="10.5" fill="#6A757F" text-anchor="middle">Variables + Compute</text>
+
+              <line x1="318" y1="12" x2="318" y2="92" stroke="#DCE2E6" stroke-width="1" stroke-dasharray="3 3"/>
+
+              <rect x="336" y="4" width="302" height="96" rx="8" fill="#FEF6F1" stroke="#EBC3AC" stroke-width="1"/>
+              <text x="348" y="23" font-size="11.5" font-weight="500" fill="#C25419">21:07 · ParameterServerStrategy (Updated)</text>
+              <rect x="348" y="34" width="130" height="52" rx="6" fill="#FFFFFF" stroke="#EBC3AC" stroke-width="1"/>
+              <text x="413" y="54" font-size="11" font-weight="500" fill="#1C2329" text-anchor="middle">Parameter Server</text>
+              <text x="413" y="72" font-size="10.5" fill="#C25419" text-anchor="middle">Stores variables only</text>
+              <rect x="494" y="34" width="132" height="52" rx="6" fill="#FFFFFF" stroke="#DCE2E6" stroke-width="1"/>
+              <text x="560" y="54" font-size="11" font-weight="500" fill="#1C2329" text-anchor="middle">Workers</text>
+              <text x="560" y="72" font-size="10.5" fill="#6A757F" text-anchor="middle">Compute only (no vars)</text>
+            </svg>
+            <p class="blk-body">Revision from sentence #291: <code>strategy.scope()</code> mirrors weights on every GPU in synchronous mode, but under <code>ParameterServerStrategy</code> only parameter servers hold variables.</p>
+          </article>
+
+          <!-- Block b03: Ring AllReduce Diagram -->
+          <article class="live-block" id="blk-b03">
+            <div class="blk-head">
+              <div class="blk-id-title">
+                <span class="blk-id">b03</span>
+                <h3 class="blk-title">Synchronous Gradient Sync via Ring AllReduce</h3>
+              </div>
+              <div class="blk-tags">
+                <span class="tag-chip main">First explained</span>
+                <span class="tag-chip time">09:10–15:30</span>
+              </div>
+            </div>
+            <svg class="blk-svg" viewBox="0 0 640 120" role="img" aria-label="Ring AllReduce diagram across 3 GPUs">
+              <defs>
+                <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#17808E"/></marker>
+                <marker id="arr-muted" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#6A757F"/></marker>
+              </defs>
+              <!-- Stage 1 -->
+              <rect x="2" y="6" width="166" height="108" rx="8" fill="#F4F6F7" stroke="#DCE2E6" stroke-width="1"/>
+              <text x="85" y="24" font-size="11" font-weight="500" fill="#1C2329" text-anchor="middle">1. Local Gradients</text>
+              <rect x="16" y="34" width="138" height="20" rx="4" fill="#FFFFFF" stroke="#DCE2E6"/><text x="85" y="48" font-size="10.5" fill="#3A444D" text-anchor="middle">GPU 0 → ∇W₀ (slice 0)</text>
+              <rect x="16" y="60" width="138" height="20" rx="4" fill="#FFFFFF" stroke="#DCE2E6"/><text x="85" y="74" font-size="10.5" fill="#3A444D" text-anchor="middle">GPU 1 → ∇W₁ (slice 1)</text>
+              <rect x="16" y="86" width="138" height="20" rx="4" fill="#FFFFFF" stroke="#DCE2E6"/><text x="85" y="100" font-size="10.5" fill="#3A444D" text-anchor="middle">GPU 2 → ∇W₂ (slice 2)</text>
+
+              <line x1="173" y1="60" x2="201" y2="60" stroke="#6A757F" stroke-width="1.5" marker-end="url(#arr-muted)"/>
+
+              <!-- Stage 2: Ring -->
+              <rect x="206" y="6" width="230" height="108" rx="8" fill="#F4FAFB" stroke="#B9DEE3" stroke-width="1"/>
+              <text x="321" y="23" font-size="11" font-weight="500" fill="#17808E" text-anchor="middle">2. Ring AllReduce (2 Phases)</text>
+              <rect x="218" y="33" width="56" height="22" rx="5" fill="#FFFFFF" stroke="#17808E"/><text x="246" y="48" font-size="10.5" font-weight="500" fill="#1C2329" text-anchor="middle">GPU 0</text>
+              <rect x="368" y="33" width="56" height="22" rx="5" fill="#FFFFFF" stroke="#17808E"/><text x="396" y="48" font-size="10.5" font-weight="500" fill="#1C2329" text-anchor="middle">GPU 1</text>
+              <rect x="293" y="81" width="56" height="22" rx="5" fill="#FFFFFF" stroke="#17808E"/><text x="321" y="96" font-size="10.5" font-weight="500" fill="#1C2329" text-anchor="middle">GPU 2</text>
+              <line x1="277" y1="44" x2="363" y2="44" stroke="#17808E" stroke-width="1.4" marker-end="url(#arr-teal)"/>
+              <line x1="392" y1="58" x2="352" y2="87" stroke="#17808E" stroke-width="1.4" marker-end="url(#arr-teal)"/>
+              <line x1="290" y1="88" x2="250" y2="59" stroke="#17808E" stroke-width="1.4" marker-end="url(#arr-teal)"/>
+              <text x="321" y="64" font-size="9.2" fill="#6A757F" text-anchor="middle">Scatter-reduce</text>
+              <text x="321" y="75" font-size="9.2" fill="#17808E" text-anchor="middle">then All-gather</text>
+
+              <line x1="441" y1="60" x2="469" y2="60" stroke="#17808E" stroke-width="1.5" marker-end="url(#arr-teal)"/>
+
+              <!-- Stage 3 -->
+              <rect x="474" y="6" width="164" height="108" rx="8" fill="#F4F6F7" stroke="#DCE2E6" stroke-width="1"/>
+              <text x="556" y="24" font-size="11" font-weight="500" fill="#1C2329" text-anchor="middle">3. Synced Update</text>
+              <rect x="490" y="38" width="132" height="32" rx="6" fill="#DCEFF1" stroke="#17808E"/><text x="556" y="58" font-size="10.5" font-weight="500" fill="#17808E" text-anchor="middle">avg(∇W) on all GPUs</text>
+              <text x="556" y="90" font-size="10.5" fill="#3A444D" text-anchor="middle">All replicas stay</text>
+              <text x="556" y="104" font-size="10.5" fill="#3A444D" text-anchor="middle">identical after step</text>
+            </svg>
+            <p class="blk-body">GPUs exchange gradient chunks around a logical ring, avoiding a central bandwidth bottleneck.</p>
+          </article>
+
+          <!-- Block b04 (partially extending below fold to show non-hijacking pill cleanly) -->
+          <article class="live-block" id="blk-b04">
+            <div class="blk-head">
+              <div class="blk-id-title">
+                <span class="blk-id">b04</span>
+                <h3 class="blk-title">MultiWorkerMirroredStrategy &amp; Dataset Sharding</h3>
+              </div>
+              <div class="blk-tags">
+                <span class="tag-chip main">First explained</span>
+                <span class="tag-chip time">16:50–19:00</span>
+              </div>
+            </div>
+            <div class="grid2" style="margin-bottom:6px;">
+              <div class="op-box">
+                <div class="op-t">Chief worker coordination<span>Cluster role</span></div>
+                All workers run identical training code; the designated <code>chief</code> saves checkpoints.
+              </div>
+              <div class="op-box">
+                <div class="op-t">Dataset sharding<span>Input pipeline</span></div>
+                <code>tf.data</code> shards files across hosts so workers never train on duplicate slices.
+              </div>
+            </div>
+            <p class="blk-body">Configured via <code>TF_CONFIG</code> without rewriting the synchronous training loop.</p>
+          </article>
+
+          <!-- Block b05 (scrolled below fold) -->
+          <article class="live-block" id="blk-b05">
+            <div class="blk-head">
+              <div class="blk-id-title">
+                <span class="blk-id">b05</span>
+                <h3 class="blk-title">ParameterServerStrategy Async Training</h3>
+              </div>
+              <div class="blk-tags">
+                <span class="tag-chip main">First explained</span>
+                <span class="tag-chip time">19:10–21:06</span>
+              </div>
+            </div>
+            <p class="blk-body">Decouples stateless compute workers from parameter servers for fault-tolerant recovery when preemptible workers restart.</p>
+          </article>
+        </div>
+      </div>
+
+      <button class="new-below-pill" id="newBelowPill" type="button">
+        <span>1 new block below</span>
+        <span>↓</span>
+      </button>
+    </main>
+
+    <!-- Right Column (~26%): Unified Q&A Panel -->
+    <aside class="live-pane right-pane qa-component" aria-label="Live Q&A">
+      <div class="pane-head">
+        <span class="pane-title">Live Q&amp;A</span>
+        <span class="pane-meta">00:00–21:24 transcript</span>
+      </div>
+
+      <div class="qa-feed" id="liveQaFeed" style="padding: 12px 14px;">
+        <!-- Turn 1: Grounded answer + clickable sentence citation badge -->
+        <div class="qa-turn">
+          <div class="qa-q">
+            <div class="qa-q-meta">Asked at 12:10</div>
+            What is Ring AllReduce doing between GPUs?
+          </div>
+          <div class="qa-a">
+            Each GPU computes local gradients on its batch slice, then Ring AllReduce averages them in two steps—<strong>scatter-reduce</strong> and <strong>all-gather</strong>—so every replica applies the exact same weight update.
+            <div class="qa-cites">
+              <button class="cite-badge" type="button" data-cite="11:48">
+                <svg width="9" height="9" viewBox="0 0 12 12" fill="currentColor"><path d="M3 2l7 4-7 4z"/></svg>
+                11:48 · #152
+              </button>
+              <button class="cite-badge" type="button" data-cite="12:04">
+                <svg width="9" height="9" viewBox="0 0 12 12" fill="currentColor"><path d="M3 2l7 4-7 4z"/></svg>
+                12:04 · #156
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Turn 2: Honest refusal -->
+        <div class="qa-turn">
+          <div class="qa-q">
+            <div class="qa-q-meta">Asked at 19:45</div>
+            Does the speaker compare TensorFlow with PyTorch FSDP?
+          </div>
+          <div class="qa-a refusal">
+            <div class="qa-a-refusal-title">Not covered in the talk so far.</div>
+            <div class="qa-a-refusal-sub">No matching reference found in transcript sentences <span style="white-space:nowrap;">#1–#276.</span></div>
+          </div>
+        </div>
+
+        <!-- Turn 3: Instant "Searching transcript..." P4 feedback state -->
+        <div class="qa-turn">
+          <div class="qa-q">
+            <div class="qa-q-meta">Just now · 21:23</div>
+            Why do stale gradients occur in async mode?
+          </div>
+          <div class="qa-searching" id="liveSearchingState">
+            <span class="dot-pulse"></span>
+            <span>Searching transcript...</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="qa-input-area">
+        <form class="qa-form" id="liveQaForm">
+          <input class="qa-input" id="liveQaInput" type="text" placeholder="Ask about the talk so far...">
+          <button class="qa-send" type="submit">Ask</button>
+        </form>
+        <div class="qa-status-line">
+          <span>Saved to live timeline markers</span>
+          <span>Citations jump to source</span>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Bottom Status Bar -->
+  <footer class="live-statusbar">
+    <div class="sb-group">
+      <div class="rec-indicator">
+        <span class="rec-circle"></span>
+        <span>Recording</span>
+        <span class="rec-timer" id="recTimer">21:24</span>
+      </div>
+      <div class="mini-vu" id="liveVu" aria-label="Live audio level"></div>
+    </div>
+
+    <div class="sb-group">
+      <div class="sb-pill">
+        <span class="status-dot ok"></span>
+        <span><strong>Recording:</strong> Saved locally</span>
+      </div>
+      <div class="sb-pill" id="asrStatusPill" style="cursor:pointer;" title="Click to toggle ASR reconnect simulation">
+        <span class="status-dot theme" id="asrDot"></span>
+        <span id="asrText"><strong>ASR:</strong> Connected</span>
+      </div>
+      <div class="sb-pill">
+        <span class="status-dot muted"></span>
+        <span><strong>Notes:</strong> Idle · Next at ~23:15</span>
+      </div>
+    </div>
+
+    <button class="btn-stop" id="stopRecBtn" type="button">
+      <span class="stop-sq"></span>
+      Stop Recording
+    </button>
+  </footer>
+</section>
+
+<!-- ==================== VIEW 3: POST-TALK REVIEW + Q&A ==================== -->
+<section class="view-panel" id="view-review">
+  <header class="app-topbar sticky">
+    <div class="topbar-left">
+      <button class="back-btn" id="reviewBackBtn">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M15 18l-6-6 6-6"/></svg>
+        Talks
+      </button>
+      <span class="talk-title-top">A friendly introduction to distributed training</span>
+      <span class="talk-meta-top">Nikita Namjoshi · 24:19</span>
+    </div>
+    <div class="topbar-right">
+      <div class="seg-switch" role="group" aria-label="Note version switcher">
+        <button class="active" data-ver="final" type="button">Final</button>
+        <button data-ver="live" type="button">Live version</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="generating-banner" id="genBanner">
+    <span><strong>Rewriting full talk into Final notes...</strong> Showing Live recording version while section plans complete (3 / 5 sections ready).</span>
+    <span style="font-size:12px;color:var(--theme);font-weight:500;">Recording preserved safely</span>
+  </div>
+
+  <div class="review-layout">
+    <!-- Left Column: Outline -->
+    <nav class="toc" aria-label="Talk outline">
+      <div class="tl">Outline</div>
+      <ol id="toc">
+        <li><a href="#p1" data-sec="p1"><span class="n">01</span>Parallelism paradigms</a></li>
+        <li><a href="#p2" data-sec="p2" class="on"><span class="n">02</span>Batch splitting &amp; MirroredStrategy</a></li>
+        <li><a href="#p3" data-sec="p3"><span class="n">03</span>Gradient sync: Ring AllReduce</a></li>
+        <li><a href="#p4" data-sec="p4"><span class="n">04</span>Multi-worker sync scaling</a></li>
+        <li><a href="#p5" data-sec="p5"><span class="n">05</span>Async ParameterServerStrategy</a></li>
+      </ol>
+      <div class="kinds">
+        <span><i class="sw main"></i>First explained</span>
+        <span><i class="sw again"></i>Revisited later</span>
+        <span><i class="sw caveat"></i>Later qualification</span>
+        <span><i class="sw example"></i>Concrete example</span>
+        <span><i class="sw qmark"></i>Live recording Q&amp;A</span>
+      </div>
+    </nav>
+
+    <!-- Center Column: Diagram-Centered Visual Notes -->
+    <main id="reviewNote">
+      <div class="final-version-only">
+        <div class="kicker">Distributed Systems · TensorFlow ML Tech Talks</div>
+        <h1>A friendly introduction to distributed training</h1>
+        <div class="meta-line">Nikita Namjoshi · 24:19 · Final visual notes organized by concept</div>
+        <div class="tip-bar" id="tipBar">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 4l7 18 2.5-7.5L21 12z"/></svg>
+          <span><strong>Right-click</strong> any note card to play the talk from that moment. Click a <strong>yellow dot</strong> on the right timeline to view questions asked during recording.</span>
+          <button class="x" id="tipX" type="button" aria-label="Dismiss tip">Dismiss</button>
+        </div>
+
+        <!-- PART 01 -->
+        <section class="part" id="p1">
+          <div class="ph"><span class="num">01</span><h2>Parallelism paradigms</h2></div>
+          <div class="card" data-seg="01:40-04:50:main">
+            <div class="card-head-row">
+              <h3>Two ways to distribute model training across devices</h3>
+              <span class="replay-micro">01:40–04:50</span>
+            </div>
+            <div class="grid2">
+              <div class="op-box">
+                <div class="op-t">Data Parallelism<span>Default choice</span></div>
+                Every GPU holds a complete replica of the model; each training batch is split evenly across devices.
+              </div>
+              <div class="op-box">
+                <div class="op-t">Model Parallelism<span>Large models</span></div>
+                Different layers or parts of the model graph are placed onto separate devices when a model will not fit on one GPU.
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- PART 02 -->
+        <section class="part" id="p2">
+          <div class="ph"><span class="num">02</span><h2>Batch splitting &amp; MirroredStrategy</h2></div>
+          <div class="card playing" data-seg="06:30-08:40:main">
+            <div class="card-head-row">
+              <h3>Global batch size scales with active replicas</h3>
+              <span class="replay-micro">06:30–08:40</span>
+            </div>
+            <div class="formula-strip" style="margin-bottom:6px;">
+              <span class="eq">Global Batch (64) = Per-Replica Batch (32) × Replicas in Sync (2 GPUs)</span>
+              <span class="sub">1 epoch = 768 / 64 = 12 steps</span>
+            </div>
+            <p class="small" style="margin:0;color:var(--ink2);"><code>tf.distribute.MirroredStrategy</code> creates one synchronous replica per GPU on a single machine and divides every global batch across them.</p>
+          </div>
+
+          <div class="caveat-box" data-seg="08:43-09:03:main 21:07-21:28:caveat">
+            <div class="caveat-head">
+              <h3>
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                Later qualification: strategy.scope() placement depends on strategy
+              </h3>
+              <span class="tag-chip rev">08:43 vs 21:07</span>
+            </div>
+            <div class="caveat-grid">
+              <div class="caveat-cell first">
+                <strong>08:43 · MirroredStrategy</strong>
+                Variables created inside <code>strategy.scope()</code> are mirrored across every GPU replica.
+              </div>
+              <div class="caveat-cell later">
+                <strong>21:07 · ParameterServerStrategy</strong>
+                Variables live on parameter servers only; workers hold no weights and only compute gradients.
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- PART 03 -->
+        <section class="part" id="p3">
+          <div class="ph"><span class="num">03</span><h2>Gradient sync: Ring AllReduce</h2></div>
+          <div class="card" data-seg="09:10-15:30:main">
+            <div class="card-head-row">
+              <h3>All-reduce averages gradients without a central bottleneck</h3>
+              <span class="replay-micro">09:10–15:30</span>
+            </div>
+            <svg class="blk-svg" viewBox="0 0 640 108" role="img" aria-label="Ring AllReduce diagram across 3 GPUs">
+              <defs>
+                <marker id="r-arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#17808E"/></marker>
+                <marker id="r-arr-muted" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#6A757F"/></marker>
+              </defs>
+              <rect x="2" y="4" width="166" height="100" rx="8" fill="#F4F6F7" stroke="#DCE2E6" stroke-width="1"/>
+              <text x="85" y="21" font-size="11" font-weight="500" fill="#1C2329" text-anchor="middle">1. Local Gradients</text>
+              <rect x="16" y="29" width="138" height="19" rx="4" fill="#FFFFFF" stroke="#DCE2E6"/><text x="85" y="42" font-size="10.2" fill="#3A444D" text-anchor="middle">GPU 0 → ∇W₀ (slice 0)</text>
+              <rect x="16" y="53" width="138" height="19" rx="4" fill="#FFFFFF" stroke="#DCE2E6"/><text x="85" y="66" font-size="10.2" fill="#3A444D" text-anchor="middle">GPU 1 → ∇W₁ (slice 1)</text>
+              <rect x="16" y="77" width="138" height="19" rx="4" fill="#FFFFFF" stroke="#DCE2E6"/><text x="85" y="90" font-size="10.2" fill="#3A444D" text-anchor="middle">GPU 2 → ∇W₂ (slice 2)</text>
+
+              <line x1="173" y1="54" x2="201" y2="54" stroke="#6A757F" stroke-width="1.5" marker-end="url(#r-arr-muted)"/>
+
+              <rect x="206" y="4" width="230" height="100" rx="8" fill="#F4FAFB" stroke="#B9DEE3" stroke-width="1"/>
+              <text x="321" y="21" font-size="11" font-weight="500" fill="#17808E" text-anchor="middle">2. Ring AllReduce (2 Phases)</text>
+              <rect x="218" y="29" width="56" height="21" rx="5" fill="#FFFFFF" stroke="#17808E"/><text x="246" y="43" font-size="10.2" font-weight="500" fill="#1C2329" text-anchor="middle">GPU 0</text>
+              <rect x="368" y="29" width="56" height="21" rx="5" fill="#FFFFFF" stroke="#17808E"/><text x="396" y="43" font-size="10.2" font-weight="500" fill="#1C2329" text-anchor="middle">GPU 1</text>
+              <rect x="293" y="75" width="56" height="21" rx="5" fill="#FFFFFF" stroke="#17808E"/><text x="321" y="89" font-size="10.2" font-weight="500" fill="#1C2329" text-anchor="middle">GPU 2</text>
+              <line x1="277" y1="39.5" x2="363" y2="39.5" stroke="#17808E" stroke-width="1.4" marker-end="url(#r-arr-teal)"/>
+              <line x1="392" y1="53" x2="352" y2="81" stroke="#17808E" stroke-width="1.4" marker-end="url(#r-arr-teal)"/>
+              <line x1="290" y1="82" x2="250" y2="54" stroke="#17808E" stroke-width="1.4" marker-end="url(#r-arr-teal)"/>
+              <text x="321" y="57" font-size="9" fill="#6A757F" text-anchor="middle">Scatter-reduce</text>
+              <text x="321" y="68" font-size="9" fill="#17808E" text-anchor="middle">then All-gather</text>
+
+              <line x1="441" y1="54" x2="469" y2="54" stroke="#17808E" stroke-width="1.5" marker-end="url(#r-arr-teal)"/>
+
+              <rect x="474" y="4" width="164" height="100" rx="8" fill="#F4F6F7" stroke="#DCE2E6" stroke-width="1"/>
+              <text x="556" y="21" font-size="11" font-weight="500" fill="#1C2329" text-anchor="middle">3. Synced Update</text>
+              <rect x="490" y="33" width="132" height="28" rx="6" fill="#DCEFF1" stroke="#17808E"/><text x="556" y="51" font-size="10.2" font-weight="500" fill="#17808E" text-anchor="middle">avg(∇W) on all GPUs</text>
+              <text x="556" y="79" font-size="10.2" fill="#3A444D" text-anchor="middle">Replicas remain locked</text>
+              <text x="556" y="93" font-size="10.2" fill="#3A444D" text-anchor="middle">in sync each step</text>
+            </svg>
+            <p class="small" style="margin:0;color:var(--ink2);">Each GPU swaps partial gradient sums with neighbors around the ring, then broadcasts averaged slices so all replicas update identically.</p>
+          </div>
+        </section>
+
+        <!-- PART 04 -->
+        <section class="part" id="p4">
+          <div class="ph"><span class="num">04</span><h2>Multi-worker sync scaling</h2></div>
+          <div class="card" data-seg="16:50-18:20:main">
+            <div class="card-head-row">
+              <h3>MultiWorkerMirroredStrategy across multiple hosts</h3>
+              <span class="replay-micro">16:50–18:20</span>
+            </div>
+            <div class="grid2">
+              <div class="op-box">
+                <div class="op-t">Chief worker coordination<span>Cluster role</span></div>
+                All workers run identical training code, while the designated <code>chief</code> handles model saving and checkpoint writes.
+              </div>
+              <div class="op-box">
+                <div class="op-t">Dataset sharding<span>Input pipeline</span></div>
+                <code>tf.data</code> shards files or records across workers so hosts do not process duplicate training examples.
+              </div>
+            </div>
+          </div>
+          <div class="card" data-seg="18:20-19:00:example">
+            <div class="card-head-row">
+              <h3>Concrete configuration: TF_CONFIG environment variable</h3>
+              <span class="tag-chip example">Example · 18:20–19:00</span>
+            </div>
+            <p class="small" style="margin:0;color:var(--ink2);">Each host defines its worker list and task index in <code>TF_CONFIG</code>; no model loop rewrite is needed beyond swapping the strategy class.</p>
+          </div>
+        </section>
+
+        <!-- PART 05 -->
+        <section class="part" id="p5">
+          <div class="ph"><span class="num">05</span><h2>Async ParameterServerStrategy</h2></div>
+          <div class="card" data-seg="19:10-21:06:main">
+            <div class="card-head-row">
+              <h3>Fault-tolerant async cluster: Coordinator, Workers, Parameter Servers</h3>
+              <span class="replay-micro">19:10–21:06</span>
+            </div>
+            <svg class="blk-svg" viewBox="0 0 640 100" role="img" aria-label="ParameterServerStrategy cluster architecture">
+              <defs><marker id="r-arr-c" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#C25419"/></marker></defs>
+              <rect x="8" y="24" width="142" height="52" rx="8" fill="#F4F6F7" stroke="#DCE2E6"/>
+              <text x="79" y="46" font-size="11.5" font-weight="500" fill="#1C2329" text-anchor="middle">Coordinator</text>
+              <text x="79" y="63" font-size="10" fill="#6A757F" text-anchor="middle">Dispatches tasks</text>
+
+              <line x1="154" y1="50" x2="210" y2="50" stroke="#6A757F" stroke-width="1.5" marker-end="url(#r-arr-muted)"/>
+
+              <rect x="216" y="10" width="176" height="80" rx="8" fill="#F4FAFB" stroke="#B9DEE3"/>
+              <text x="304" y="32" font-size="11.5" font-weight="500" fill="#17808E" text-anchor="middle">Workers (Compute only)</text>
+              <text x="304" y="51" font-size="10" fill="#3A444D" text-anchor="middle">Read weights, compute ∇W</text>
+              <text x="304" y="68" font-size="10" fill="#6A757F" text-anchor="middle">Preemptible · no local state</text>
+
+              <line x1="396" y1="50" x2="452" y2="50" stroke="#C25419" stroke-width="1.5" marker-end="url(#r-arr-c)"/>
+
+              <rect x="458" y="10" width="174" height="80" rx="8" fill="#FEF6F1" stroke="#EBC3AC"/>
+              <text x="545" y="32" font-size="11.5" font-weight="500" fill="#C25419" text-anchor="middle">Parameter Servers</text>
+              <text x="545" y="51" font-size="10" fill="#3A444D" text-anchor="middle">Hold &amp; update variables</text>
+              <text x="545" y="68" font-size="10" fill="#C25419" text-anchor="middle">Tolerates worker dropouts</text>
+            </svg>
+          </div>
+          <div class="card" data-seg="21:31-22:10:again">
+            <div class="card-head-row">
+              <h3>Epoch definition revisited: fixed steps_per_epoch &amp; stale gradients</h3>
+              <span class="tag-chip again">Revisited · 21:31–22:10</span>
+            </div>
+            <p class="small" style="margin:0;color:var(--ink2);">Unlike synchronous 12-step dataset passes (<code>06:58</code>), async datasets repeat continuously: an epoch becomes a fixed count of gradient updates (<code>steps_per_epoch</code>), and slow workers can return stale gradients.</p>
+          </div>
+        </section>
+
+        <div class="src-footer">
+          Source: Nikita Namjoshi, <em>A friendly introduction to distributed training</em>, TensorFlow ML Tech Talks (24:19 · YouTube <code>S1tN9a4Proc</code>). Concept links verified against official English captions.
+        </div>
+      </div>
+
+      <!-- Live Draft View (toggled via Final | Live version) -->
+      <div class="live-version-only">
+        <div class="kicker">Chronological Live Draft · Preserved</div>
+        <h1>A friendly introduction to distributed training</h1>
+        <div class="meta-line">Nikita Namjoshi · 4 incremental blocks generated during recording (00:00–21:24)</div>
+        <div class="note-stack" style="margin-top:16px;">
+          <div class="live-block" data-seg="06:30-08:40:main">
+            <div class="blk-head">
+              <div class="blk-id-title"><span class="blk-id">b01</span><h3 class="blk-title">Data Parallelism &amp; Batch Splitting</h3></div>
+              <span class="tag-chip time">06:30–08:40</span>
+            </div>
+            <p class="blk-body">Global Batch (64) = Per-Replica Batch (32) × Replicas in Sync (2 GPUs). MirroredStrategy creates one model replica per GPU.</p>
+          </div>
+          <div class="live-block revised-active" data-seg="08:43-09:03:main 21:07-21:28:caveat">
+            <div class="blk-head">
+              <div class="blk-id-title"><span class="blk-id">b02</span><h3 class="blk-title">Where strategy.scope() Places Model Variables</h3></div>
+              <span class="tag-chip rev">Updated: speaker qualified at 21:07</span>
+            </div>
+            <p class="blk-body">Revision from sentence #291: mirrors weights on every GPU in synchronous mode, but under ParameterServerStrategy only parameter servers store variables.</p>
+          </div>
+          <div class="live-block" data-seg="09:10-15:30:main">
+            <div class="blk-head">
+              <div class="blk-id-title"><span class="blk-id">b03</span><h3 class="blk-title">Synchronous Gradient Sync via Ring AllReduce</h3></div>
+              <span class="tag-chip time">09:10–15:30</span>
+            </div>
+            <p class="blk-body">Two-phase collective (scatter-reduce + all-gather) averages gradients across GPU replicas without a central bottleneck.</p>
+          </div>
+          <div class="live-block" data-seg="16:50-19:00:main">
+            <div class="blk-head">
+              <div class="blk-id-title"><span class="blk-id">b04</span><h3 class="blk-title">MultiWorkerMirroredStrategy &amp; Dataset Sharding</h3></div>
+              <span class="tag-chip time">16:50–19:00</span>
+            </div>
+            <p class="blk-body">Chief worker handles saving and checkpoints; input datasets are sharded across hosts.</p>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Right Rail: Dual Timeline + Yellow Question Column + Player + Unified Q&A Box -->
+    <aside class="rail" aria-label="Dual timeline, player, and Q&A">
+      <div class="rail-head">
+        <span>Notes</span>
+        <div class="rail-head-right">
+          <span>Talk 0–24m</span>
+          <span class="rail-q-lbl">Live Q</span>
+        </div>
+      </div>
+
+      <div class="stage" id="stage">
+        <canvas id="mini" aria-label="Note page minimap"></canvas>
+        <svg id="rail" role="group" aria-label="Dual timeline and live question markers"></svg>
+        <div class="mini-grip" id="grip" title="Drag to resize minimap width"></div>
+      </div>
+
+      <!-- Compact Player + Captions -->
+      <div class="player-card">
+        <div class="screen-mock" id="screenMock">
+          <div style="display:flex;justify-content:space-between;font-size:10.5px;color:#9BA6B0;">
+            <span>Recorded screen · Slide preview</span>
+            <span id="screenMockTime">07:35</span>
+          </div>
+          <div style="border:1px solid #354049;border-radius:5px;padding:8px;background:#242D35;">
+            <div style="font-size:11.5px;font-weight:500;color:#4FC1CF;margin-bottom:2px;" id="screenMockSlide">MirroredStrategy · Variable Replication</div>
+            <div style="font-size:10.5px;color:#C3CBD2;">tf.distribute.MirroredStrategy() mirrors weights across GPU 0 and GPU 1</div>
+          </div>
+        </div>
+        <div class="pctl">
+          <button class="pbtn" id="pbtn" type="button" aria-label="Play or pause">
+            <svg id="playIcon" width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M3 1.8l7 4.2-7 4.2z"/></svg>
+          </button>
+          <span class="ptime" id="ptime">07:35 / 24:19</span>
+          <button class="pvid" id="pvid" type="button">Show screen</button>
+        </div>
+        <div class="sub-box" id="subBox">
+          <span class="prev" id="subPrev">We divide our global batch size of 64 evenly across the two GPUs.</span>
+          <span id="subCurr">So each GPU replica receives 32 examples and keeps a mirrored copy of the model.</span>
+        </div>
+      </div>
+
+      <!-- Unified Q&A Box docked below Player -->
+      <div class="review-qa-dock qa-component" aria-label="Saved live Q&A and ask box">
+        <div class="dock-head">
+          <span class="dock-title">Ask &amp; Saved Live Q&amp;A</span>
+          <div class="marker-pills" id="markerPills">
+            <button class="marker-pill active" data-qid="q1" type="button"><span class="ydot"></span>07:35</button>
+            <button class="marker-pill" data-qid="q2" type="button"><span class="ydot"></span>12:10</button>
+          </div>
+        </div>
+
+        <div class="qa-feed" id="reviewQaFeed"></div>
+
+        <div class="qa-input-area">
+          <form class="qa-form" id="reviewQaForm">
+            <input class="qa-input" id="reviewQaInput" type="text" placeholder="Ask a question (not added to timeline)...">
+            <button class="qa-send" type="submit">Ask</button>
+          </form>
+        </div>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<div class="hint" id="hint"></div>
+
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const T = s => { const [m, x] = s.split(':').map(Number); return m * 60 + x; };
+  const fmt = s => String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+
+  /* ---------- URL Params (?view=pre|live|review & ?clean=1) ---------- */
+  const params = new URLSearchParams(window.location.search);
+  const cleanMode = params.get('clean') === '1';
+  if (cleanMode) document.body.classList.add('clean-mode');
+
+  let currentView = params.get('view') || 'live';
+  if (!['pre', 'live', 'review'].includes(currentView)) currentView = 'live';
+
+  function setView(v) {
+    currentView = v;
+    document.querySelectorAll('.view-panel').forEach(el => el.classList.toggle('active', el.id === 'view-' + v));
+    document.querySelectorAll('.proto-tab').forEach(btn => btn.classList.toggle('active', btn.dataset.view === v));
+    if (v === 'review') {
+      requestAnimationFrame(() => {
+        updateActiveSec();
+        refreshMini();
+        drawRail();
+      });
+    }
+  }
+
+  document.querySelectorAll('.proto-tab').forEach(btn => {
+    btn.addEventListener('click', () => setView(btn.dataset.view));
+  });
+
+  /* ---------- View 1: Pre-Recording Setup Interactions ---------- */
+  let signalOn = true;
+  const meterBars = $('preMeterBars');
+  for (let i = 0; i < 28; i++) meterBars.appendChild(document.createElement('span'));
+  function tickMeter() {
+    const level = signalOn ? Math.floor(11 + Math.sin(Date.now() / 160) * 5 + Math.cos(Date.now() / 70) * 4) : 0;
+    [...meterBars.children].forEach((bar, i) => {
+      bar.classList.toggle('on', i < level && i < 22);
+      bar.classList.toggle('high', i < level && i >= 22);
+    });
+  }
+  setInterval(tickMeter, 90);
+  tickMeter();
+
+  $('toggleSignalBtn').addEventListener('click', () => {
+    signalOn = !signalOn;
+    $('toggleSignalBtn').textContent = signalOn ? 'Mute Signal' : 'Simulate Signal';
+    $('meterDot').className = 'status-dot ' + (signalOn ? 'ok' : 'muted');
+    $('meterText').textContent = signalOn ? 'Audio signal detected — ready to start' : 'Waiting for audio input...';
+    $('startHint').textContent = signalOn ? 'Gate check passed: input level active.' : 'Speak or play audio to verify input before starting.';
+    $('startRecBtn').disabled = !signalOn;
+    tickMeter();
+  });
+
+  document.querySelectorAll('.radio-card').forEach(card => {
+    card.addEventListener('click', () => {
+      document.querySelectorAll('.radio-card').forEach(c => c.classList.remove('selected'));
+      card.classList.add('selected');
+    });
+  });
+
+  let screenIdx = 0;
+  const SCREENS = [
+    'Chrome Tab · TensorFlow ML Tech Talks',
+    'Window · Distributed Training Slides (Keynote)',
+    'Entire Display · Primary Monitor (1440×900)'
+  ];
+  $('chooseScreenBtn').addEventListener('click', () => {
+    screenIdx = (screenIdx + 1) % SCREENS.length;
+    $('screenLabel').textContent = SCREENS[screenIdx];
+  });
+
+  $('startRecBtn').addEventListener('click', () => {
+    const t = $('talkTitleInput').value.trim();
+    if (t) $('liveTalkTitle').textContent = t;
+    setView('live');
+  });
+  $('preBackBtn').addEventListener('click', () => setView('review'));
+
+  /* ---------- View 2: Live Recording Interactions ---------- */
+  const liveVu = $('liveVu');
+  const vuHeights = [5, 9, 13, 8, 12, 6, 10, 14, 7, 9];
+  vuHeights.forEach(h => {
+    const s = document.createElement('span');
+    s.style.height = h + 'px';
+    liveVu.appendChild(s);
+  });
+  setInterval(() => {
+    if (currentView !== 'live') return;
+    [...liveVu.children].forEach((s, i) => {
+      const h = 4 + Math.round(Math.abs(Math.sin(Date.now() / 180 + i * 0.8)) * 10);
+      s.style.height = h + 'px';
+    });
+  }, 130);
+
+  let asrConnected = true;
+  $('asrStatusPill').addEventListener('click', () => {
+    asrConnected = !asrConnected;
+    $('asrDot').className = 'status-dot ' + (asrConnected ? 'theme' : 'warn');
+    $('asrText').innerHTML = asrConnected
+      ? '<strong>ASR:</strong> Connected'
+      : '<strong>ASR:</strong> Reconnecting (audio buffered)';
+  });
+
+  $('simReviseBtn').addEventListener('click', () => {
+    setView('live');
+    const b02 = $('blk-b02');
+    b02.classList.remove('flash');
+    void b02.offsetWidth;
+    b02.classList.add('flash');
+  });
+
+  $('newBelowPill').addEventListener('click', () => {
+    const sc = $('liveNotesScroll');
+    sc.scrollTo({ top: sc.scrollHeight, behavior: 'smooth' });
+    $('newBelowPill').style.display = 'none';
+  });
+
+  $('liveQaForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const val = $('liveQaInput').value.trim();
+    if (!val) return;
+    $('liveQaInput').value = '';
+    const feed = $('liveQaFeed');
+    const turn = document.createElement('div');
+    turn.className = 'qa-turn';
+    turn.innerHTML = `<div class="qa-q"><div class="qa-q-meta">Just now · 21:24</div>${esc(val)}</div><div class="qa-searching"><span class="dot-pulse"></span><span>Searching transcript...</span></div>`;
+    feed.appendChild(turn);
+    feed.scrollTop = feed.scrollHeight;
+    setTimeout(() => {
+      const hasMatch = /strategy|scope|batch|replica|ring|worker|server|sync|stale/i.test(val);
+      turn.querySelector('.qa-searching').outerHTML = hasMatch
+        ? `<div class="qa-a">In <code>ParameterServerStrategy</code>, variables live on parameter servers while workers compute gradients asynchronously—meaning slower workers can read older parameters.<div class="qa-cites"><button class="cite-badge" type="button" data-cite="21:07">21:07 · #291</button></div></div>`
+        : `<div class="qa-a refusal"><div class="qa-a-refusal-title">Not covered in the talk so far.</div><div class="qa-a-refusal-sub">Checked transcript sentences #1–#294.</div></div>`;
+      feed.scrollTop = feed.scrollHeight;
+    }, 550);
+  });
+
+  $('stopRecBtn').addEventListener('click', () => {
+    setView('review');
+    $('genBanner').classList.add('show');
+    document.body.classList.add('live-rev-mode');
+    document.querySelectorAll('.seg-switch button').forEach(b => b.classList.toggle('active', b.dataset.ver === 'live'));
+    refreshMini();
+  });
+
+  $('simGenBtn').addEventListener('click', () => {
+    setView('review');
+    const show = !$('genBanner').classList.contains('show');
+    $('genBanner').classList.toggle('show', show);
+    document.body.classList.toggle('live-rev-mode', show);
+    document.querySelectorAll('.seg-switch button').forEach(b => b.classList.toggle('active', b.dataset.ver === (show ? 'live' : 'final')));
+    refreshMini();
+  });
+
+  $('reviewBackBtn').addEventListener('click', () => setView('pre'));
+
+  /* ---------- View 3: Post-Talk Review, Dual Timeline & Yellow Question Markers ---------- */
+  const DUR = 1459; // 24:19
+  const KIND = { main: 'First explained', again: 'Revisited later', caveat: 'Later qualification', example: 'Example' };
+  const note = $('reviewNote');
+  const sections = [...note.querySelectorAll('.part')].map((sec, i) => ({ id: sec.id, el: sec, n: String(i + 1).padStart(2, '0') }));
+  const segEls = [...note.querySelectorAll('[data-seg]')];
+
+  function segOf(el) {
+    return el.dataset.seg.trim().split(/\s+/).map(x => {
+      const m = x.match(/^(\d+:\d+)-(\d+:\d+):(\w+)$/);
+      return { s: T(m[1]), e: T(m[2]), kind: m[3], el };
+    });
+  }
+  const SEGS = [];
+  segEls.forEach(el => segOf(el).forEach(sg => {
+    sg.sec = el.closest('.part') ? el.closest('.part').id : null;
+    SEGS.push(sg);
+  }));
+
+  /* Live Q&A Markers stored at exact recording timestamps */
+  const LIVE_QUESTIONS = [
+    {
+      id: 'q1',
+      t: T('07:35'),
+      ts: '07:35',
+      sec: 'p2',
+      q: 'How is global batch size split across GPU replicas?',
+      a: 'MirroredStrategy divides the global batch evenly across active GPUs (per-replica batch × num_replicas_in_sync) and gives each GPU an identical copy of the model.',
+      cites: [
+        { ts: '07:18', label: '07:18 · #92' },
+        { ts: '08:12', label: '08:12 · #104' }
+      ]
+    },
+    {
+      id: 'q2',
+      t: T('12:10'),
+      ts: '12:10',
+      sec: 'p3',
+      q: 'What is Ring AllReduce doing between GPUs?',
+      a: 'Each GPU computes local gradients on its batch slice, then Ring AllReduce averages them in two steps—scatter-reduce and all-gather—so all replicas apply identical weight updates.',
+      cites: [
+        { ts: '11:48', label: '11:48 · #152' },
+        { ts: '12:04', label: '12:04 · #156' }
+      ]
+    }
+  ];
+
+  const CAPTIONS = [
+    [0, 'We start with single-machine multi-GPU training using data parallelism.', 'Data parallelism replicates the model on every GPU and splits the batch.'],
+    [400, 'We divide our global batch size of 64 evenly across the two GPUs.', 'So each GPU replica receives 32 examples and keeps a mirrored copy of the model.'],
+    [523, 'Inside strategy.scope(), MirroredStrategy mirrors model variables across every GPU.', 'Next, let us look at how gradients from each replica stay synchronized.'],
+    [680, 'Each GPU computes local gradients from its own forward and backward pass.', 'Ring AllReduce averages gradients via scatter-reduce and all-gather across GPUs.'],
+    [1010, 'To scale beyond one machine, we switch to MultiWorkerMirroredStrategy.', 'A designated chief worker handles saving while tf.data shards the dataset.'],
+    [1260, 'With ParameterServerStrategy, you still wrap your model in strategy.scope().', 'Variables are stored on parameter servers only; workers only compute gradients.']
+  ];
+
+  let activeQid = 'q1';
+  let playTime = T('07:35');
+  let isPlaying = false;
+  let activeSec = 'p2';
+  let hoverEl = null;
+
+  function updateCaptionsAt(t) {
+    let pair = CAPTIONS[0];
+    for (const c of CAPTIONS) { if (t >= c[0]) pair = c; }
+    $('subPrev').textContent = pair[1];
+    $('subCurr').textContent = pair[2];
+    $('ptime').textContent = fmt(t) + ' / ' + fmt(DUR);
+    $('screenMockTime').textContent = fmt(t);
+    $('screenMockSlide').textContent = t >= 550 && t < 960
+      ? 'Ring AllReduce · Gradient Averaging'
+      : t >= 1200
+      ? 'ParameterServerStrategy · Variables on PS'
+      : 'MirroredStrategy · Variable Replication';
+  }
+
+  function highlightPlayingSeg(t) {
+    segEls.forEach(el => {
+      const hit = segOf(el).some(sg => t >= sg.s && t <= sg.e);
+      el.classList.toggle('playing', hit);
+    });
+  }
+
+  function playFrom(t) {
+    playTime = Math.max(0, Math.min(DUR, t));
+    updateCaptionsAt(playTime);
+    highlightPlayingSeg(playTime);
+    drawRail();
+  }
+
+  function renderReviewQa(qObj) {
+    const feed = $('reviewQaFeed');
+    feed.innerHTML = `
+      <div class="qa-turn">
+        <div class="qa-q">
+          <div class="qa-q-meta">Saved from recording · ${qObj.ts}</div>
+          ${esc(qObj.q)}
+        </div>
+        <div class="qa-a">
+          ${esc(qObj.a)}
+          <div class="qa-cites">
+            ${qObj.cites.map(c => `
+              <button class="cite-badge" type="button" data-r-cite="${c.ts}">
+                <svg width="9" height="9" viewBox="0 0 12 12" fill="currentColor"><path d="M3 2l7 4-7 4z"/></svg>
+                ${esc(c.label)}
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+    feed.querySelectorAll('[data-r-cite]').forEach(btn => {
+      btn.addEventListener('click', () => playFrom(T(btn.dataset.rCite)));
+    });
+  }
+
+  function selectQuestionMarker(qid, shouldScroll) {
+    const qObj = LIVE_QUESTIONS.find(q => q.id === qid) || LIVE_QUESTIONS[0];
+    activeQid = qObj.id;
+    document.querySelectorAll('.marker-pill').forEach(p => p.classList.toggle('active', p.dataset.qid === activeQid));
+    renderReviewQa(qObj);
+    if (shouldScroll) {
+      const secEl = document.getElementById(qObj.sec);
+      if (secEl) secEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    playFrom(qObj.t);
+  }
+
+  document.querySelectorAll('.marker-pill').forEach(p => {
+    p.addEventListener('click', () => selectQuestionMarker(p.dataset.qid, true));
+  });
+
+  $('reviewQaForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const val = $('reviewQaInput').value.trim();
+    if (!val) return;
+    $('reviewQaInput').value = '';
+    const feed = $('reviewQaFeed');
+    const turn = document.createElement('div');
+    turn.className = 'qa-turn';
+    turn.innerHTML = `<div class="qa-q"><div class="qa-q-meta">Review question (not added to timeline)</div>${esc(val)}</div><div class="qa-searching"><span class="dot-pulse"></span><span>Searching transcript...</span></div>`;
+    feed.appendChild(turn);
+    feed.scrollTop = feed.scrollHeight;
+    setTimeout(() => {
+      const ok = /strategy|scope|batch|replica|ring|worker|server|sync|stale|epoch/i.test(val);
+      turn.querySelector('.qa-searching').outerHTML = ok
+        ? `<div class="qa-a">At 21:07 the speaker clarifies that <code>strategy.scope()</code> places variables only on parameter servers under <code>ParameterServerStrategy</code>.<div class="qa-cites"><button class="cite-badge" type="button" data-r-cite="21:07">21:07 · #291</button></div></div>`
+        : `<div class="qa-a refusal"><div class="qa-a-refusal-title">Not covered in the talk so far.</div><div class="qa-a-refusal-sub">Checked full talk transcript (516 sentences).</div></div>`;
+      turn.querySelectorAll('[data-r-cite]').forEach(btn => {
+        btn.addEventListener('click', () => playFrom(T(btn.dataset.rCite)));
+      });
+      feed.scrollTop = feed.scrollHeight;
+    }, 450);
+  });
+
+  /* Player controls */
+  $('pbtn').addEventListener('click', () => {
+    isPlaying = !isPlaying;
+    $('playIcon').innerHTML = isPlaying
+      ? '<rect x="2.2" y="2" width="2.6" height="8"/><rect x="7.2" y="2" width="2.6" height="8"/>'
+      : '<path d="M3 1.8l7 4.2-7 4.2z"/>';
+  });
+  setInterval(() => {
+    if (isPlaying && currentView === 'review') {
+      playTime = (playTime + 1) % DUR;
+      updateCaptionsAt(playTime);
+      highlightPlayingSeg(playTime);
+      drawRail();
+    }
+  }, 1000);
+
+  $('pvid').addEventListener('click', () => {
+    const show = !$('screenMock').classList.contains('show');
+    $('screenMock').classList.toggle('show', show);
+    $('pvid').textContent = show ? 'Hide screen' : 'Show screen';
+    refreshMini();
+  });
+
+  $('tipX').addEventListener('click', () => {
+    $('tipBar').style.display = 'none';
+    refreshMini();
+  });
+
+  /* Final / Live Version switcher */
+  document.querySelectorAll('.seg-switch button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const isLiveVer = btn.dataset.ver === 'live';
+      document.querySelectorAll('.seg-switch button').forEach(b => b.classList.toggle('active', b === btn));
+      document.body.classList.toggle('live-rev-mode', isLiveVer);
+      if (!isLiveVer) $('genBanner').classList.remove('show');
+      refreshMini();
+    });
+  });
+
+  /* Right-click replay & hover hint */
+  const hint = $('hint');
+  note.addEventListener('contextmenu', e => {
+    const el = e.target.closest('[data-seg]');
+    if (!el) return;
+    e.preventDefault();
+    const sg = segOf(el)[0];
+    playFrom(sg.s);
+  });
+  note.addEventListener('mousemove', e => {
+    const el = e.target.closest('[data-seg]');
+    if (el !== hoverEl) { hoverEl = el; drawRail(); }
+    if (!el) { hint.classList.remove('show'); return; }
+    const sg = segOf(el)[0];
+    hint.innerHTML = `Right-click to play <span class="k">${fmt(sg.s)}</span> · ${KIND[sg.kind]}`;
+    hint.style.left = (e.clientX + 12) + 'px';
+    hint.style.top = (e.clientY + 14) + 'px';
+    hint.classList.add('show');
+  });
+  note.addEventListener('mouseleave', () => {
+    hoverEl = null;
+    hint.classList.remove('show');
+    drawRail();
+  });
+
+  /* ---------- Dual Timeline + Minimap + Yellow Question Column ---------- */
+  const svg = $('rail'), mini = $('mini'), grip = $('grip');
+  const GUT = 18, PAD = 4, TOP = 4;
+  let miniW = 104;
+  const clampW = w => Math.max(76, Math.min(Math.max(76, svg.clientWidth - 155), w));
+  function docTop(el) { return el.getBoundingClientRect().top + window.scrollY; }
+
+  function geo() {
+    const r = note.getBoundingClientRect();
+    const srcEl = note.querySelector('.src-footer');
+    const srcBot = srcEl && srcEl.offsetHeight ? (srcEl.getBoundingClientRect().bottom + window.scrollY + 12) : (r.bottom + window.scrollY + 12);
+    const top = r.top + window.scrollY + 18;
+    const bot = Math.max(top + 200, srcBot);
+    const w = clampW(miniW), h = Math.max(120, svg.clientHeight - TOP * 2);
+    const sx = (w - GUT - PAD) / Math.max(1, r.width), sy = h / (bot - top);
+    return {
+      top, bot, w, h, sx, sy,
+      y: dy => TOP + Math.max(0, Math.min(1, (dy - top) / (bot - top))) * h,
+      x: dx => GUT + (dx - r.left - window.scrollX) * sx
+    };
+  }
+
+  function drawMini() {
+    const W = svg.clientWidth, H = svg.clientHeight;
+    if (!W || !H) return;
+    const g = geo(), dpr = window.devicePixelRatio || 1, ctx = mini.getContext('2d');
+    mini.width = Math.round(g.w * dpr);
+    mini.height = Math.round(H * dpr);
+    mini.style.width = g.w + 'px';
+    mini.style.height = H + 'px';
+    grip.style.left = g.w + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, g.w, H);
+
+    const clear = c => !c || c === 'transparent' || /^rgba\(.*, 0\)$/.test(c) || /\/ 0\)$/.test(c);
+    const box = r => ({ x: g.x(r.left + window.scrollX), y: g.y(r.top + window.scrollY), w: r.width * g.sx, h: r.height * g.sy });
+    const rr = (b, rad) => { ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, Math.min(rad, b.w / 2, b.h / 2)); };
+
+    // 1. Cards & shaded regions
+    note.querySelectorAll('.card, .caveat-box, .op-box, .formula-strip, .live-block').forEach(el => {
+      if (el.closest('.live-version-only') && !document.body.classList.contains('live-rev-mode')) return;
+      if (el.closest('.final-version-only') && document.body.classList.contains('live-rev-mode')) return;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const cs = getComputedStyle(el), b = box(r);
+      const filled = !clear(cs.backgroundColor);
+      const bordered = parseFloat(cs.borderTopWidth) > 0 && !clear(cs.borderTopColor);
+      rr(b, 2);
+      if (filled) { ctx.fillStyle = cs.backgroundColor; ctx.fill(); }
+      if (bordered) { ctx.strokeStyle = cs.borderTopColor; ctx.lineWidth = 0.85; ctx.stroke(); }
+    });
+
+    // 2. Diagram shapes inside SVG blocks
+    note.querySelectorAll('svg.blk-svg').forEach(sv => {
+      const sr = sv.getBoundingClientRect();
+      if (!sr.width || !sr.height) return;
+      sv.querySelectorAll('rect, line').forEach(el => {
+        if (el.closest('defs, marker')) return;
+        const cs = getComputedStyle(el), er = el.getBoundingClientRect(), b = box(er);
+        if (el.tagName === 'line') {
+          ctx.beginPath();
+          ctx.moveTo(b.x, b.y);
+          ctx.lineTo(b.x + b.w, b.y + b.h);
+          ctx.strokeStyle = cs.stroke && cs.stroke !== 'none' ? cs.stroke : '#6A757F';
+          ctx.lineWidth = 0.8;
+          ctx.stroke();
+        } else {
+          rr(b, 1.5);
+          if (cs.fill && cs.fill !== 'none') { ctx.fillStyle = cs.fill; ctx.fill(); }
+          if (cs.stroke && cs.stroke !== 'none') { ctx.strokeStyle = cs.stroke; ctx.lineWidth = 0.75; ctx.stroke(); }
+        }
+      });
+    });
+
+    // 3. Text summary bars
+    note.querySelectorAll('h1, h2, h3, p, .op-t').forEach(el => {
+      if (el.closest('.live-version-only') && !document.body.classList.contains('live-rev-mode')) return;
+      if (el.closest('.final-version-only') && document.body.classList.contains('live-rev-mode')) return;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const b = box(r);
+      const isHead = el.tagName === 'H1' || el.tagName === 'H2';
+      const th = isHead ? 2.4 : 1.3;
+      const lines = isHead ? 1 : Math.min(2, Math.max(1, Math.floor(b.h / 4)));
+      ctx.fillStyle = isHead ? '#1C2329' : '#6A757F';
+      ctx.globalAlpha = isHead ? 0.82 : 0.35;
+      for (let i = 0; i < lines; i++) {
+        const w2 = i === lines - 1 && lines > 1 ? b.w * 0.65 : b.w * 0.9;
+        ctx.beginPath();
+        ctx.roundRect(b.x, b.y + (i + 0.5) * (b.h / lines) - th / 2, Math.max(3, w2), th, th / 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  function drawRail() {
+    const W = svg.clientWidth, H = svg.clientHeight;
+    if (!W || !H) return;
+    const g = geo(), B = 24, TX = W - 46, QX = W - 12, QW = 20, top = TOP, h = g.h;
+    const ny = g.y, ty = t => top + (t / DUR) * h;
+    const miniBox = (el, grow) => {
+      const r = el.getBoundingClientRect(), y0 = ny(r.top + window.scrollY), y1 = ny(r.bottom + window.scrollY);
+      return { x: g.x(r.left + window.scrollX) - grow, y: y0 - grow, w: r.width * g.sx + grow * 2, h: Math.max(3, y1 - y0) + grow * 2 };
+    };
+
+    let s = '';
+    const srcEl = note.querySelector('.src-footer');
+    const end = srcEl ? docTop(srcEl) + srcEl.offsetHeight : g.bot;
+
+    if (!document.body.classList.contains('live-rev-mode')) {
+      sections.forEach((sec, k) => {
+        const y1 = ny(docTop(sec.el) + 12);
+        const y2 = k < sections.length - 1 ? ny(docTop(sections[k + 1].el) + 12) : ny(end);
+        const on = sec.id === activeSec;
+        if (!on) s += `<rect class="r-dim" x="${GUT - 1}" y="${y1}" width="${g.w - GUT - 1}" height="${Math.max(0, y2 - y1)}"/>`;
+        s += `<text class="r-sec${on ? ' on' : ''}" x="${GUT / 2 + 1}" y="${y1 + 11}" text-anchor="middle">${sec.n}</text>`;
+      });
+    }
+
+    s += `<rect class="r-panel" x="0.5" y="${top - 3}" width="${g.w - 1}" height="${h + 6}" rx="7"/>`;
+    // Talk timeline bar
+    s += `<rect class="r-track" data-talk="1" x="${TX - B / 2}" y="${top}" width="${B}" height="${h}" rx="7" style="cursor:pointer"/>`;
+    // Narrow Yellow Question Marker column right next to Talk bar
+    s += `<rect class="r-qtrack" x="${QX - QW / 2}" y="${top}" width="${QW}" height="${h}" rx="6"/>`;
+
+    // Faint segments for inactive sections
+    const visSegs = SEGS.filter(sg => {
+      const liveNode = sg.el.closest('.live-version-only');
+      return document.body.classList.contains('live-rev-mode') ? !!liveNode : !liveNode;
+    });
+    visSegs.forEach((sg, idx) => {
+      const origIdx = SEGS.indexOf(sg);
+      if (sg.sec === activeSec && !document.body.classList.contains('live-rev-mode')) return;
+      s += `<rect class="r-faint r-seg" data-i="${origIdx}" x="${TX - B / 2 + 4}" y="${ty(sg.s)}" width="${B - 8}" height="${Math.max(3, ty(sg.e) - ty(sg.s))}" rx="2"/>`;
+    });
+
+    // Active section connectors + colored segments
+    if (!document.body.classList.contains('live-rev-mode')) {
+      const hovSet = hoverEl ? new Set(visSegs.filter(x => x.el === hoverEl)) : new Set();
+      const act = visSegs.filter(sg => sg.sec === activeSec || hovSet.has(sg));
+      act.forEach(sg => {
+        const r = sg.el.getBoundingClientRect();
+        const y0 = ny(r.top + window.scrollY + r.height / 2);
+        const y1 = ty((sg.s + sg.e) / 2);
+        const hv = hovSet.has(sg);
+        const x0 = g.w + 1, x1 = TX - B / 2 - 2, mid = (x1 - x0) / 2;
+        const b = miniBox(sg.el, 1);
+        s += `<rect class="r-mark ${sg.kind}" x="${g.w - 4}" y="${b.y + 1}" width="3" height="${Math.max(2, b.h - 2)}" rx="1.5"/>`;
+        if (hv) s += `<rect class="r-box ${sg.kind}" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="2.5"/>`;
+        s += `<path class="r-con ${sg.kind}${hv ? ' hov' : ''}" d="M${x0},${y0} C${x0 + mid},${y0} ${x1 - mid},${y1} ${x1},${y1}"/>`;
+      });
+      act.forEach(sg => {
+        const origIdx = SEGS.indexOf(sg);
+        const hv = hovSet.has(sg);
+        const inset = hv ? 1 : 3;
+        s += `<rect class="r-seg ${sg.kind}" data-i="${origIdx}" x="${TX - B / 2 + inset}" y="${ty(sg.s)}" width="${B - inset * 2}" height="${Math.max(5, ty(sg.e) - ty(sg.s))}" rx="2.5"><title>${KIND[sg.kind]} · ${fmt(sg.s)}–${fmt(sg.e)}</title></rect>`;
+      });
+
+      // Viewport frame on minimap
+      const topOffset = cleanMode ? 46 : 86;
+      const f0 = ny(window.scrollY + topOffset), f1 = ny(window.scrollY + window.innerHeight);
+      s += `<rect class="r-frame" x="2" y="${f0}" width="${g.w - 7}" height="${Math.max(10, f1 - f0)}" rx="4"/>`;
+    }
+
+    // Minute ticks inside Talk bar (skip if overlapping an active colored block)
+    const actSegs = !document.body.classList.contains('live-rev-mode')
+      ? visSegs.filter(sg => sg.sec === activeSec)
+      : [];
+    for (let m = 5; m <= 20; m += 5) {
+      const y = ty(m * 60);
+      if (actSegs.some(sg => y > ty(sg.s) - 8 && y < ty(sg.e) + 8)) continue;
+      s += `<text class="r-tlab" x="${TX}" y="${y + 3}" text-anchor="middle">${m}′</text>`;
+    }
+
+    // Yellow question markers in narrow column right beside Talk bar
+    LIVE_QUESTIONS.forEach(q => {
+      const qy = ty(q.t);
+      const isSel = q.id === activeQid;
+      s += `<line class="r-qtie" x1="${TX + B / 2 + 1}" y1="${qy}" x2="${QX - QW / 2}" y2="${qy}"/>`;
+      if (isSel) s += `<circle class="r-qhalo" cx="${QX}" cy="${qy}" r="8"/>`;
+      s += `<circle class="r-qdot" data-qid="${q.id}" cx="${QX}" cy="${qy}" r="5"><title>Live Q&amp;A at ${q.ts}: ${esc(q.q)}</title></circle>`;
+    });
+
+    // Playhead bar on Talk Timeline
+    const py = ty(playTime);
+    s += `<rect class="r-play" x="${TX - B / 2 - 2}" y="${py - 1.5}" width="${B + 4}" height="3" rx="1.5"/>`;
+    segEls.filter(el => el.classList.contains('playing') && el.offsetParent !== null).forEach(el => {
+      const b = miniBox(el, 1);
+      s += `<rect class="r-box now" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="2.5"/>`;
+    });
+
+    svg.innerHTML = s;
+  }
+
+  let miniRaf = 0;
+  function refreshMini() {
+    if (!miniRaf) miniRaf = requestAnimationFrame(() => { miniRaf = 0; drawMini(); drawRail(); });
+  }
+
+  svg.addEventListener('click', e => {
+    const qDot = e.target.closest('[data-qid]');
+    if (qDot) { selectQuestionMarker(qDot.dataset.qid, true); return; }
+
+    const seg = e.target.closest('[data-i]');
+    if (seg) {
+      const sg = SEGS[+seg.dataset.i];
+      sg.el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      playFrom(sg.s);
+      return;
+    }
+
+    if (e.target.closest('[data-talk]')) {
+      const r = svg.getBoundingClientRect();
+      const t = Math.max(0, Math.min(DUR, (e.clientY - r.top - TOP) / Math.max(1, r.height - TOP * 2) * DUR));
+      const hit = SEGS.filter(x => t >= x.s && t < x.e)[0];
+      if (hit) hit.el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      playFrom(t);
+    }
+  });
+
+  /* Minimap click & drag */
+  let grab = null;
+  function miniScroll(e) {
+    const g = geo(), y = e.clientY - svg.getBoundingClientRect().top;
+    window.scrollTo({ top: g.top + (y - TOP) / g.h * (g.bot - g.top) - grab, behavior: 'instant' });
+  }
+  mini.addEventListener('pointerdown', e => {
+    if (e.button) return;
+    const g = geo(), y = e.clientY - svg.getBoundingClientRect().top;
+    grab = window.innerHeight / 2;
+    mini.setPointerCapture(e.pointerId);
+    miniScroll(e);
+  });
+  mini.addEventListener('pointermove', e => { if (grab !== null) miniScroll(e); });
+  ['pointerup', 'pointercancel'].forEach(ev => mini.addEventListener(ev, () => { grab = null; }));
+
+  let gx = null;
+  grip.addEventListener('pointerdown', e => { gx = e.clientX - geo().w; grip.setPointerCapture(e.pointerId); });
+  grip.addEventListener('pointermove', e => { if (gx !== null) { miniW = clampW(e.clientX - gx); refreshMini(); } });
+  ['pointerup', 'pointercancel'].forEach(ev => grip.addEventListener(ev, () => { gx = null; }));
+
+  function updateActiveSec() {
+    const y = window.scrollY + window.innerHeight * 0.48;
+    let cur = sections[0].id;
+    sections.forEach(sec => { if (docTop(sec.el) <= y) cur = sec.id; });
+    if (cur !== activeSec) {
+      activeSec = cur;
+      document.querySelectorAll('#toc a').forEach(a => a.classList.toggle('on', a.dataset.sec === cur));
+    }
+    drawRail();
+  }
+  window.addEventListener('scroll', () => { if (currentView === 'review') updateActiveSec(); }, { passive: true });
+  window.addEventListener('resize', () => { if (currentView === 'review') refreshMini(); });
+
+  /* Initial setup */
+  selectQuestionMarker('q1', false);
+  setView(currentView);
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      if (currentView === 'review') { drawMini(); drawRail(); }
+    });
+  }
+})();
+</script>
+</body>
+</html>
