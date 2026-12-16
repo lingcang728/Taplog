@@ -57,12 +57,17 @@ export class Rail {
   private outlined: HTMLElement | null = null;
   private dragging: number | null = null;
   private stageW = 0;
+  private lensKey = "";
+  private handleKey = "";
+  private lastSvg = "";
 
   constructor(
     private note: HTMLElement,
     private stage: HTMLElement,
     private mini: HTMLCanvasElement,
     private map: SVGSVGElement,
+    private miniLens: HTMLElement,
+    private railHandle: HTMLElement,
     private grip: HTMLElement,
     private data: () => RailData,
     private act: RailActions
@@ -329,21 +334,46 @@ export class Rail {
     }
     d.questions.forEach((q, i) => (out += `<circle class="hit" data-q="${i}" cx="${X - 12}" cy="${at(q.askedAtMs)}" r="8" fill="${C.q}" stroke="#fff" stroke-width="2.5"/>`));
     const [f0, f1] = [g.y(scrollY), g.y(scrollY + innerHeight)];
-    out += `<path d="${smoothPath(1.5, f0, g.w - 3, Math.max(12, f1 - f0), 11)}" fill="${C.ink}" fill-opacity=".07" stroke="${C.ink}" stroke-width="2"/>`;
+    const lh = Math.max(12, f1 - f0);
+    const lw = Math.max(12, g.w - 3);
+    const lk = `${f0.toFixed(2)}:${lw.toFixed(2)}:${lh.toFixed(2)}:${g.lift.toFixed(2)}`;
+    if (lk !== this.lensKey) {
+      this.lensKey = lk;
+      this.miniLens.style.left = "1.5px";
+      this.miniLens.style.top = `${f0}px`;
+      this.miniLens.style.width = `${lw}px`;
+      this.miniLens.style.height = `${lh}px`;
+      this.miniLens.dispatchEvent(new Event("glass-measure"));
+    }
 
     if (d.live) {
       out += `<path d="${sideCapsulePath(X - 5, at(d.now) - 2, BAR + 10, 4)}" fill="${C.rec}"/>`;
+      if (this.handleKey !== "hidden") {
+        this.handleKey = "hidden";
+        this.railHandle.style.display = "none";
+      }
     } else {
-      // A grey capsule lying across the bar, with three grip lines, so it reads as something to drag.
+      // A liquid-glass capsule lying across the bar, with three grip lines, so it reads as something to drag.
       const hy = Math.max(PAD + HANDLE / 2, Math.min(PAD + g.H - HANDLE / 2, this.handle.value));
       const hw = BAR + 12;
       const hx = X - 6;
-      const grey = this.dragging === null ? "#8B979E" : "#69767E";
-      out += `<g class="hit grab" data-bar data-handle><path d="${sideCapsulePath(hx, hy - HANDLE / 2, hw, HANDLE)}" fill="${grey}" stroke="#fff" stroke-width="2"/>`;
-      for (const k of [-3.5, 0, 3.5]) out += `<path d="${sideCapsulePath(hx + hw / 2 - 6, hy + k - 0.6, 12, 1.2)}" fill="#fff"/>`;
-      out += `</g>`;
+      const top = hy - HANDLE / 2;
+      const hk = `${hx.toFixed(2)}:${top.toFixed(2)}:${hw}:${HANDLE}`;
+      this.railHandle.classList.toggle("dragging", this.dragging !== null);
+      if (hk !== this.handleKey) {
+        this.handleKey = hk;
+        this.railHandle.style.display = "flex";
+        this.railHandle.style.left = `${hx}px`;
+        this.railHandle.style.top = `${top}px`;
+        this.railHandle.style.width = `${hw}px`;
+        this.railHandle.style.height = `${HANDLE}px`;
+        this.railHandle.dispatchEvent(new Event("glass-measure"));
+      }
     }
-    this.map.innerHTML = out;
+    if (out !== this.lastSvg) {
+      this.lastSvg = out;
+      this.map.innerHTML = out;
+    }
   }
 
   private listen() {
@@ -361,7 +391,7 @@ export class Rail {
     const timeAt = (e: MouseEvent) =>
       Math.max(0, Math.min(1, (e.clientY - this.map.getBoundingClientRect().top - PAD) / this.geo().H)) * this.data().duration;
 
-    on(this.map as unknown as HTMLElement, "mousemove", (e) => {
+    on(this.stage, "mousemove", (e) => {
       if (this.dragging !== null) return;
       const { spot, q, bar } = pick(e);
       if (spot) this.act.tip(e, T.about[spot.kind as SourceKind](spot.topic), this.colors[spot.kind]);
@@ -448,6 +478,7 @@ export class Rail {
       if (!grab) return;
       if (Math.abs(e.clientY - grab.y) > 2) glide?.stop();
       scrollTo({ top: grab.scroll + (e.clientY - grab.y) * grab.ratio, behavior: "instant" });
+      this.drawMap();
     });
     on(this.mini, "pointerup", () => (grab = null));
 

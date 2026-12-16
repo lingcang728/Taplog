@@ -13,7 +13,7 @@
 .round, .art, .mousetip i, .more-coming i, .bchip button, .pic .x { corner-shape: round; }
 
 /* ---------- Continuous capsules (fixed height = --h) ---------- */
-.pill, .chip, .search, .recset::before, .pop select, .tip, .mousetip, #bar .in, .pickbar, .menu button, .bchip, .meter, .meter i {
+.pill, .chip, .search, .recset::before, .pop select, .tip, .mousetip, #bar .in, .pickbar, .menu button, .bchip, .meter, .meter i, .rail-handle {
   height: var(--h);
   border-radius: calc(var(--h) / 2);
   corner-shape: round;
@@ -157,7 +157,7 @@ body.picking #note [data-b]:hover::after,
   pointer-events: none;
   background: var(--cap-ring-color, var(--main));
   --_ch: calc(var(--h) - 2 * var(--cap-ring-inset, 0px));
-  --_w: var(--stroke-ring);
+  --_w: var(--cap-ring-w, var(--stroke-ring));
   clip-path: shape(
     evenodd
     from calc(var(--_ch) * var(--cap-a)) 0%, hline to calc(100% - var(--_ch) * var(--cap-a)),
@@ -204,6 +204,8 @@ body.picking #note [data-b]:hover::after,
 html { scroll-behavior: smooth; scrollbar-gutter: stable; }
 body { margin: 0; background: #fff; color: var(--ink); font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; padding: 0; }
+/* A press, or a drag on glass, must never select the words on a control. */
+button, [data-glass-host] { -webkit-user-select: none; user-select: none; }
 button:disabled { cursor: default; }
 :focus-visible { outline: var(--stroke-ring) solid var(--main); outline-offset: 2px; }
 [hidden] { display: none !important; }
@@ -219,17 +221,27 @@ svg.i:has(path[d="M21 12a9 9 0 1 1-6.219-8.56"]) { animation: spin 1s linear inf
 .round { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--soft); flex: none; }
 .round:hover { background: var(--soft2); }
 
+/* ---------- Glass: Liquid Glass UI (components/liquid-glass, tokens in tokens.css) ---------- */
+/* Once the glass draws, it draws its own body, in our continuous curvature (lib/glassCorners.ts patches
+   the library's shader), and swells, stretches and casts a shadow past the host's box: the capsule clip
+   would cut that off. Until then the host keeps its clip, so it is never a plain round capsule. */
+[data-glass-host][data-glass-ready] { clip-path: none !important; }
+/* GlassCard's own look before it draws carries a 1px transparent border (Tailwind's `border`): our panels keep their size. */
+:is(.pop, .menu, .hist-pop, #script)[data-glass-host] { border-width: 0; }
+
 /* ---------- Talk list ---------- */
 #home { max-width: 860px; margin: 0 auto; padding: 56px 32px; }
 .top { display: flex; align-items: center; gap: 10px; margin-bottom: 36px; }
 .top h1 { font-size: 30px; line-height: 1.2; margin: 0 auto 0 0; }
 .top > .pill { --h: 46px; }
 /* One grey capsule holds the record button and its settings, so they read as one thing. */
-.recset { --h: 46px; position: relative; isolation: isolate; z-index: 40; display: flex; align-items: center; gap: 3px; height: var(--h); padding: 0 5px; }
+.recset { --h: 46px; position: relative; isolation: isolate; z-index: 40; display: flex; align-items: center; gap: 10px; height: var(--h); padding: 0 5px; }
 .recset::before { content: ""; position: absolute; z-index: -1; inset: 0; background: var(--soft); }
-.recset .rec { padding: 0 20px 0 16px; font-size: 16px; gap: 9px; }
+.recset .rec { padding: 0 17px 0 14px; font-size: 16px; gap: 8px; }
 .recset .round { background: none; } .recset .round:hover, .recset .round[aria-expanded=true] { background: var(--soft2); }
-.modes { display: inline-flex; gap: 6px; }
+.modes { display: inline-flex; margin-left: -6px; }   /* each icon brings its own 6px gap, so it slides in and out with it */
+.modes > span { display: inline-flex; overflow: hidden; }
+.modes > span > svg { margin-left: 6px; }
 .talk { position: relative; display: grid; grid-template-columns: 56px 1fr auto; gap: 20px; align-items: center; text-align: left; padding: var(--pad-talk); margin: 0 calc(-1 * var(--pad-talk)); width: calc(100% + var(--pad-talk) * 2); border-radius: var(--r-talk); cursor: pointer; overflow: hidden; }
 .talk:hover { background: var(--soft); }
 .talk b { font-size: 16px; line-height: 1.4; font-weight: 600; }
@@ -386,7 +398,13 @@ g.playing { background: none !important; outline: var(--stroke-svg) solid var(--
 #stage .hit { pointer-events: auto; cursor: pointer; }
 #stage .grab { cursor: grab; }
 body.scrubbing, body.scrubbing * { cursor: grabbing !important; user-select: none; }
-.grip { position: absolute; top: 0; bottom: 0; width: 12px; margin-left: -6px; cursor: ew-resize; touch-action: none; }
+.grip { position: absolute; top: 0; bottom: 0; width: 12px; margin-left: -6px; cursor: ew-resize; touch-action: none; z-index: 4; }
+.mini-lens { position: absolute; z-index: 2; pointer-events: none; border-radius: 11px; background: rgb(20 33 43 / .07); }
+.rail-handle { position: absolute; z-index: 3; --h: 18px; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 2.3px; background: #8B979E; touch-action: none; }
+.rail-handle.dragging { background: #69767E; }
+.rail-grip-lines { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 2.3px; pointer-events: none; }
+.rail-grip-lines i { display: block; width: 12px; height: 1.2px; border-radius: 1px; background: rgb(20 33 43 / .45); }
+.rail-handle:not([data-glass-ready]) .rail-grip-lines i { background: #fff; }
 .vidbox { overflow: hidden; flex: none; }
 #page > .rail video { width: 100%; aspect-ratio: 16/9; border-radius: var(--r-video); background: #000; display: block; }
 
@@ -413,6 +431,18 @@ body.scrubbing, body.scrubbing * { cursor: grabbing !important; user-select: non
 #bar .in.red, #bar .in.yel { --h: 68px; padding: 0 16px; }
 #bar .in.red { background: var(--rec); } #bar .in.yel { background: var(--q); color: var(--ink); }
 #bar .in.red :is(.big, .big.stop:hover) { background: #fff; color: var(--rec); } #bar .in.yel .round { color: #fff; }
+/* Coloured glass at rest is a touch lighter and more vivid than its flat colour (--glass-lift, --glass-chroma),
+   and keeps it under the pointer: the glass itself answers hover and press with its own light. */
+.pill.rec[data-glass-host] { --fill: var(--rec); }
+#bar .in .round[data-glass-host] { --fill: #2B3A45; }
+#bar .in .round.on[data-glass-host] { --fill: #fff; }
+#bar .in .big[data-glass-host] { --fill: var(--main); }
+#bar .in .big.stop[data-glass-host] { --fill: var(--rec); }
+#bar .in.red .big[data-glass-host] { --fill: #fff; }
+#bar .askb[data-glass-host] { --fill: var(--q); }
+:is(.pill.rec, #bar .in .round, #bar .askb)[data-glass-host] {
+  background: oklch(from var(--fill) calc(l + var(--glass-lift)) calc(c * var(--glass-chroma)) h);
+}
 .alert { flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; font-size: 17px; line-height: 1.3; font-weight: 700; }
 .alert .i { width: 23px; height: 23px; }
 .alert .pill { margin-left: auto; background: #fff; color: var(--ink); font-size: 15px; } .alert .pill .i { width: 1.25em; height: 1.25em; }
@@ -423,10 +453,11 @@ body.scrubbing, body.scrubbing * { cursor: grabbing !important; user-select: non
 .ask-head { position: absolute; top: 20px; right: 30px; z-index: 30; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 #ask .eblur { --fade: var(--soft); }
 #ask .ask-top { bottom: auto; height: var(--ask-top); z-index: 1; }
-.ask-head .round { background: #fff; }
-.ask-head .round:hover { background: var(--soft2); }
-.ask-head .round:disabled { opacity: .4; cursor: default; }
-.ask-head .round:disabled:hover { background: #fff; }
+.ask-head .round { background: rgb(255 255 255 / .62); backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4); box-shadow: inset 0 1px 0 rgb(255 255 255 / .85), 0 2px 10px rgb(20 33 43 / .07); transition: background .18s, transform .18s; }
+.ask-head .round:hover { background: rgb(255 255 255 / .82); }
+.ask-head .round:active { transform: scale(.94); }
+.ask-head .round:disabled { opacity: .45; cursor: default; }
+.ask-head .round:disabled:hover { background: rgb(255 255 255 / .62); }
 .ask-head .popwrap { position: relative; }
 .hist-pop { position: absolute; right: 0; top: calc(100% + 10px); width: 280px; background: #fff; border-radius: var(--r-hist-pop); z-index: 50; transform-origin: top right; overflow: hidden; --r: var(--r-hist-pop); --bw: var(--stroke-thin); --bc: var(--line); }
 .hist-list { max-height: min(60vh, 420px); overflow-y: auto; overscroll-behavior: contain; padding: var(--pad-hist); display: flex; flex-direction: column; gap: 2px; scrollbar-width: none; }

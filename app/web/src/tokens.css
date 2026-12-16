@@ -63,6 +63,27 @@
   --scrim-blur: 10px;   /* behind a confirmation dialog */
   --veil-blur: 8px;     /* behind the drop-a-picture veil */
 
+  /* ---------- Glass: Liquid Glass UI (components/liquid-glass, copied verbatim; see liquid-glass.css) ----------
+     The look, the bend and the feel are the library's own. Only the dark glass's tint is ours. */
+  --glass-dark: var(--ink);   /* tint of the dark clear glass: the bottom bar and the transcript card */
+  --glass-dark-cover: .55;    /* how much of it covers what is behind on the bar (0 clear, 1 solid) */
+  --glass-bar-frost: 1;       /* px of frost behind the bar: just enough that busy text behind it settles */
+  --glass-clear-cover: .24;   /* clear glass on buttons with no fill of their own (an icon alone)… */
+  --glass-clear-shadow: .1;   /* …and its drop shadow, very light */
+  --glass-white-cover: .78;   /* white/neutral glass buttons: stay bright white, not muddy grey */
+  --glass-white-inner: .04;   /* minimal inner shading so white glass never turns grey */
+  --glass-white-shadow: .08;  /* airy shadow on white glass buttons */
+  --glass-card-cover: .8;     /* on the transcript card: lines of small text, so less of the page comes through */
+  /* Coloured glass (buttons) at rest: lighter and clearer than the library's own, which shades it heavily. */
+  --glass-inner: .12;         /* its inner shading just inside the rim (library: 1) */
+  --glass-shadow: .22;        /* its drop shadow (library: 1) */
+  --glass-lift: .05;          /* the colour a little lighter (OKLCH lightness)… */
+  --glass-chroma: 1.12;       /* …and more vivid. A press still lights it well past this. */
+  /* The feel of a press, as factors on the library's own (1 = the library's). */
+  --glass-press-light: .72;   /* how much a press lights the glass */
+  --glass-press-swell: .65;   /* how far hover and press swell it (library: 4% and 8%) */
+  --glass-pace: 1.15;         /* how quickly it swells, settles and fades back */
+
   /* ---------- Continuous-curvature corner system (edit ONLY `--corner-k`) ---------- */
   /* Superellipse parameter K in CSS `corner-shape: superellipse(K)` where |x|^n + |y|^n = 1, n = 2^K.
      1.0 = quarter circle (not continuous), 1.4 = balanced continuous curvature, 2.0 = squircle. */

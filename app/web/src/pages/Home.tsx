@@ -11,6 +11,7 @@ import { dialog } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
 import { type MenuItem, openMenu } from "../ui/Menu";
 import { PageFade } from "../ui/Fade";
+import { Glass } from "../ui/Glass";
 import { Popover } from "../ui/Popover";
 import { ServerDown } from "../ui/ServerDown";
 
@@ -38,7 +39,8 @@ function ModePanel({ mode, setMode }: { mode: Mode; setMode: (m: Mode) => void }
       <p>{T.recSettingsText}</p>
       <div className="tiles">
         {MODES.map(([k, icon]) => (
-          <button key={k} className={`tile ${mode[k] ? "on" : ""}`} aria-pressed={mode[k]} onClick={() => toggle(k)}>
+          <button key={k} className={`tile ${mode[k] ? "on" : ""}`} data-glass-host="" aria-pressed={mode[k]} onClick={() => toggle(k)}>
+            <Glass />
             <Icon n={icon} />
             {T[k]}
           </button>
@@ -460,7 +462,7 @@ export function Home({ onOpen, onRecording, state = "active", talkId = null, ses
             onClick={(e) => {
               e.stopPropagation();
               const r = e.currentTarget.getBoundingClientRect();
-              openMenu(r.right - 184, r.bottom + 6, items(t));
+              openMenu(r.right, r.bottom + 6, items(t), true);
             }}
           >
             <Icon n="ellipsis" />
@@ -475,14 +477,31 @@ export function Home({ onOpen, onRecording, state = "active", talkId = null, ses
       {state === "active" && <PageFade />}
       <header className="top">
         <h1>{T.talks}</h1>
-        <button className="pill" title={T.importWhat} disabled={!!busy} onClick={() => file.current!.click()}>
+        <button className="pill" data-glass-host="" title={T.importWhat} disabled={!!busy} onClick={() => file.current!.click()}>
+          <Glass />
           <Icon n={busy === "import" ? "loader-circle" : "folder-open"} />
           {T.import}
         </button>
         <input ref={file} type="file" accept="audio/*,video/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) importFile(f); }} />
         <div className="recset">
-          <button className="pill rec" disabled={!!busy} onClick={record}>
-            <span className="modes">{MODES.filter(([k]) => mode[k]).map(([k, icon]) => <Icon key={k} n={icon} />)}</span>
+          <button className="pill rec" data-glass-host="" disabled={!!busy} onClick={record}>
+            <Glass />
+            {/* An input added or dropped slides its icon in or out, so the button grows and shrinks smoothly and its glass keeps up. */}
+            <span className="modes">
+              <AnimatePresence initial={false}>
+                {MODES.filter(([k]) => mode[k]).map(([k, icon]) => (
+                  <motion.span
+                    key={k}
+                    initial={{ width: 0, opacity: 0, scale: 0.6 }}
+                    animate={{ width: "auto", opacity: 1, scale: 1 }}
+                    exit={{ width: 0, opacity: 0, scale: 0.6 }}
+                    transition={reduced() ? { duration: 0 } : spring("layout")}
+                  >
+                    <Icon n={icon} />
+                  </motion.span>
+                ))}
+              </AnimatePresence>
+            </span>
             {T.record}
           </button>
           <Popover icon="pencil" label={T.recSettings} cls="pop">

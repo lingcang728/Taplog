@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { animate } from "motion";
 import { reduced, spring } from "../lib/motion";
+import { Glass } from "./Glass";
 
 export interface DialogSpec {
   icon: string;
@@ -61,7 +62,8 @@ export function DialogHost() {
         <p>{d.text}</p>
         <div className="row">
           {d.actions.map((a) => (
-            <button key={a.label} className={`pill only ${a === main ? (d.danger ? "rec" : "main") : "quiet"}`} onClick={() => leave(a.run)}>
+            <button key={a.label} className={`pill only ${a === main ? (d.danger ? "rec" : "main") : "quiet"}`} data-glass-host="" onClick={() => leave(a.run)}>
+              <Glass />
               {a.label}
             </button>
           ))}

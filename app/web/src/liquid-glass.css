@@ -1,0 +1,7 @@
+/* Tailwind CSS v4, only for Liquid Glass UI (components/liquid-glass, copied verbatim from
+   liquidglass.onemorethink.dev, MIT): its files style themselves with Tailwind classes.
+   No preflight, and classes are generated from that folder alone, so the rest of the app's CSS is untouched. */
+@layer theme, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "./components/liquid-glass";

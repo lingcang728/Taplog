@@ -1,5 +1,5 @@
 import { AnimatePresence, animate, motion } from "motion/react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, noServer, watch } from "../api";
 import { collectSpots, type Spot, spotAt } from "../lib/note";
 import { PANE_CLOSE, PANE_OPEN, POP, POP_BACK, reduced, spring } from "../lib/motion";
@@ -18,6 +18,8 @@ import { Note, Script } from "../ui/Note";
 import { Popover } from "../ui/Popover";
 import { ServerDown } from "../ui/ServerDown";
 import { Waves } from "../ui/Waves";
+import { GlassLayer } from "../components/liquid-glass/glass-layer";
+import { darkGlass, Glass } from "../ui/Glass";
 
 const ALERTS: Record<Trouble, [color: "red" | "yel", icon: string, text: string]> = {
   silent: ["red", "mic-off", T.silent],
@@ -85,11 +87,16 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const article = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const bar = useRef<HTMLDivElement>(null);
+  // The bar and the card that rises from it are dark clear glass (Liquid Glass UI); its buttons are tinted glass.
+  const dark = useMemo(() => darkGlass("--glass-dark-cover", "--glass-bar-frost"), []);
+  const card = useMemo(() => darkGlass("--glass-card-cover"), []);
   const lastAuto = useRef(-1000);
   const video = useRef<HTMLVideoElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const mini = useRef<HTMLCanvasElement>(null);
   const map = useRef<SVGSVGElement>(null);
+  const miniLens = useRef<HTMLDivElement>(null);
+  const railHandle = useRef<HTMLDivElement>(null);
   const grip = useRef<HTMLDivElement>(null);
   const rail = useRef<Rail | null>(null);
   const spots = useRef<Spot[]>([]);
@@ -273,7 +280,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     let raf = 0;
     const onScroll = () => (raf ||= requestAnimationFrame(() => ((raf = 0), settle())));
     const start = () => {
-      r = new Rail(article.current!, stage.current!, mini.current!, map.current!, grip.current!, () => railData.current, {
+      r = new Rail(article.current!, stage.current!, mini.current!, map.current!, miniLens.current!, railHandle.current!, grip.current!, () => railData.current, {
         play: (ms, spot) => actions.current.play(ms, spot),
         seek: (ms) => {
           const v = video.current;
@@ -489,7 +496,8 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
       <div id="page">
         <aside className="left">
           <div className="btns">
-            <button className="round" aria-label={T.back} title={T.back} onClick={leave}>
+            <button className="round" data-glass-host="" aria-label={T.back} title={T.back} onClick={leave}>
+              <Glass />
               <Icon n="arrow-left" />
             </button>
             {!recorder && !working && (
@@ -584,7 +592,8 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
                 <div className="tip">
                   <Icon n="mouse-right" />
                   {T.rightClick}
-                  <button className="round" aria-label={T.gotIt} title={T.gotIt} onClick={dropTip}>
+                  <button className="round" data-glass-host="" aria-label={T.gotIt} title={T.gotIt} onClick={dropTip}>
+                    <Glass />
                     <Icon n="x" />
                   </button>
                 </div>
@@ -622,6 +631,50 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
               <canvas ref={mini} role="img" aria-label={T.thumb} />
             </div>
             <svg ref={map} aria-label={T.map} />
+            <div ref={miniLens} className="mini-lens" data-glass-host="">
+              <GlassLayer
+                material="clear"
+                tint={0.04}
+                backdrop="#stage"
+                swell={false}
+                pull={false}
+                except=".mini-lens, .rail-handle"
+                optics={{
+                  tintColor: "#FFFFFF",
+                  refraction: 0.7,
+                  clearBlur: 0.2,
+                  clearBlurEdge: 1.2,
+                  borderColor: "#14212B",
+                  borderAlpha: 0.22,
+                  borderWidth: 1.5,
+                  shadow: 0.24,
+                  inner: 0.16,
+                }}
+              />
+            </div>
+            <div ref={railHandle} className="rail-handle hit grab" data-bar="" data-handle="" data-glass-host="">
+              <GlassLayer
+                material="clear"
+                tint={0.2}
+                pull={false}
+                slack={{ y: 700, fixedWidth: true }}
+                except=".mini-lens, .rail-handle"
+                optics={{
+                  tintColor: "#F4F6F8",
+                  refraction: 0.65,
+                  borderColor: "#14212B",
+                  borderAlpha: 0.16,
+                  borderWidth: 1,
+                  shadow: 0.3,
+                  inner: 0.2,
+                }}
+              />
+              <span className="rail-grip-lines" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+            </div>
             <div ref={grip} className="grip" />
           </div>
           {!recorder && v.talk.status !== "recording" && (
@@ -651,7 +704,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
         {/* The transcript and the microphone list rise from behind the bar, full width, and grow taller. */}
         <AnimatePresence>
           {script && (
-            <Morph id="script" key="script" innerRef={scriptBox} from="under">
+            <Morph id="script" key="script" glass={card} innerRef={scriptBox} from="under">
               {sentences.map((s, i) => (
                 <button key={s.id} className={i === at ? "now" : ""} onClick={() => playAt(s.startMs)}>
                   {s.text}
@@ -660,7 +713,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             </Morph>
           )}
           {mics && (
-            <Morph id="script" key="mics" from="under">
+            <Morph id="script" key="mics" glass={card} from="under">
               {mics.map((m) => (
                 <button key={m.deviceId} onClick={() => (setMics(null), recorder?.changeMic(m.deviceId).catch(() => {}))}>
                   {m.label}
@@ -669,13 +722,16 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             </Morph>
           )}
         </AnimatePresence>
-        <div className={`in ${alert?.[0] ?? ""}`}>
+        <div className={`in ${alert?.[0] ?? ""}`} data-glass-host="">
+          {/* An alert colours the bar: tinted glass in that colour instead of the dark clear glass. */}
+          {alert ? <GlassLayer key="alert" material="tinted" swell={false} pull={false} /> : <GlassLayer key="dark" {...dark} swell={false} pull={false} />}
           {saving ? (
             <span className="round big"><Icon n="loader-circle" /></span>
           ) : live ? (
-            <button className="round big stop" aria-label={T.stop} title={T.stop} onClick={finish}><Icon n="square" /></button>
+            <button className="round big stop" data-glass-host="" aria-label={T.stop} title={T.stop} onClick={finish}><Glass /><Icon n="square" /></button>
           ) : (
-            <button className="round big" aria-label={playing ? T.pause : T.play} title={playing ? T.pause : T.play} onClick={toggle}>
+            <button className="round big" data-glass-host="" aria-label={playing ? T.pause : T.play} title={playing ? T.pause : T.play} onClick={toggle}>
+              <Glass />
               <Icon n={playing ? "pause" : "play"} />
             </button>
           )}
@@ -685,8 +741,8 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             <div className="alert" role="alert">
               <Icon n={alert[1]} />
               <span>{alert[2]}</span>
-              {live && trouble === "silent" && recorder && <button className="pill only" onClick={pickMic}>{T.changeMic}</button>}
-              {failed && v.talk.errorMessage !== "no-speech" && <button className="pill only" onClick={() => api.rewrite(id, false).then(load)}>{T.retry}</button>}
+              {live && trouble === "silent" && recorder && <button className="pill only" data-glass-host="" onClick={pickMic}><Glass />{T.changeMic}</button>}
+              {failed && v.talk.errorMessage !== "no-speech" && <button className="pill only" data-glass-host="" onClick={() => api.rewrite(id, false).then(load)}><Glass />{T.retry}</button>}
             </div>
           ) : waiting ? (
             <span className="cap busy" role="status">
@@ -702,16 +758,19 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             <button className="cap" title={T.transcript} aria-expanded={script} onClick={() => setScript(!script)}>{caption}</button>
           )}
           {!recorder && v.talk.hasVideo && !asking && (
-            <button className={`round ${picture ? "on" : ""}`} aria-label={T.picture} title={T.picture} aria-pressed={picture} onClick={() => setPicture(!picture)}>
+            <button className={`round ${picture ? "on" : ""}`} data-glass-host="" aria-label={T.picture} title={T.picture} aria-pressed={picture} onClick={() => setPicture(!picture)}>
+              <Glass />
               <Icon n="video" />
             </button>
           )}
           {!saving && !alert && (
             <button
               className="pill askb"
+              data-glass-host=""
               aria-pressed={asking}
               onClick={() => (asking ? (setPicking(false), setAsk(false)) : setAsk(true))}
             >
+              <Glass />
               <Icon n={asking ? "x" : "message-circle"} />
               {asking ? T.close : T.ask}
             </button>

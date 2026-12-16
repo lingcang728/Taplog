@@ -36,6 +36,7 @@ import { dialog } from "./Dialog";
 import { EdgeBlur } from "./Fade";
 import { Icon } from "./Icon";
 import { openMenu } from "./Menu";
+import { Glass, MotionCard } from "./Glass";
 
 /*
  * The question panel. assistant-ui (MIT, https://www.assistant-ui.com) runs the conversation: the thread,
@@ -589,7 +590,8 @@ function Composer(props: {
             <Icon n="mouse-pointer-click" />
             <span>{T.pickHint}</span>
             <b>{T.picked(props.quoted.length)}</b>
-            <button type="button" className="pill only main" onClick={() => props.onPick(false)}>
+            <button type="button" className="pill only main" data-glass-host="" onClick={() => props.onPick(false)}>
+              <Glass />
               {T.done}
             </button>
           </motion.div>
@@ -648,11 +650,13 @@ function Composer(props: {
             />
           </div>
           {running ? (
-            <ComposerPrimitive.Cancel className="round go" aria-label={T.stopAnswer} title={T.stopAnswer}>
+            <ComposerPrimitive.Cancel className="round go" data-glass-host="" aria-label={T.stopAnswer} title={T.stopAnswer}>
+              <Glass />
               <Icon n="square" />
             </ComposerPrimitive.Cancel>
           ) : (
-            <ComposerPrimitive.Send className="round go" aria-label={T.send} title={T.send} onPointerDown={captureOrigin}>
+            <ComposerPrimitive.Send className="round go" data-glass-host="" aria-label={T.send} title={T.send} onPointerDown={captureOrigin}>
+              <Glass />
               <Icon n="arrow-up" />
             </ComposerPrimitive.Send>
           )}
@@ -1194,7 +1198,7 @@ export function Ask(props: {
           </button>
           <AnimatePresence>
             {histOpen && (
-              <motion.div
+              <MotionCard
                 className="hist-pop"
                 initial={{ opacity: 0, scale: 0.92, y: -6 }}
                 animate={{ opacity: 1, scale: 1, y: 0, transition: spring(POP) }}
@@ -1220,7 +1224,7 @@ export function Ask(props: {
                     ))
                   )}
                 </div>
-              </motion.div>
+              </MotionCard>
             )}
           </AnimatePresence>
         </div>

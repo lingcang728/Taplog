@@ -3,6 +3,8 @@ import { usePresence } from "motion/react";
 import { type CSSProperties, type ReactNode, type Ref, useImperativeHandle, useLayoutEffect, useRef } from "react";
 import { POP, POP_BACK, reduced, spring, STAGGER } from "../lib/motion";
 import { cornerK } from "../lib/tokens";
+import type { GlassCardProps } from "../components/liquid-glass/glass-card";
+import { Card } from "./Glass";
 
 /** "under": full width from the start, rising out from behind the bar below it and growing taller. */
 export type From = "top" | "bottom" | "center" | "under";
@@ -55,6 +57,7 @@ export function morphIn(box: HTMLElement, inner: HTMLElement, from: From = "top"
     box.style.setProperty("--r", `${rad}px`);
     // From a true capsule (round ends) to the page's continuous-corner token.
     box.style.setProperty("corner-shape", `superellipse(${1 + (K - 1) * q})`);
+    box.dispatchEvent(new Event("glass-measure"));
   };
   shape(0);
   const rise = from === "under" ? h0 + 8 : from === "bottom" ? 10 : from === "top" ? -8 : 10;
@@ -125,6 +128,7 @@ export function Morph({
   innerRef,
   role,
   onContextMenu,
+  glass,
   children,
 }: {
   className?: string;
@@ -136,22 +140,34 @@ export function Morph({
   innerRef?: Ref<HTMLDivElement | null>;
   role?: string;
   onContextMenu?: (e: React.MouseEvent) => void;
+  /** Make the panel a Liquid Glass UI card with these props. */
+  glass?: Omit<GlassCardProps, "children" | "className" | "style">;
   children: ReactNode;
 }) {
   const [present, done] = usePresence();
   const box = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
-  useImperativeHandle(boxRef, () => box.current!);
-  useImperativeHandle(innerRef, () => inner.current!);
+  // The elements never change while the panel is mounted: hand them over once, not on every render.
+  useImperativeHandle(boxRef, () => box.current!, []);
+  useImperativeHandle(innerRef, () => inner.current!, []);
   useLayoutEffect(() => {
     if (present) morphIn(box.current!, inner.current!, from, center);
     else morphOut(box.current!, inner.current!, center, from).then(() => done?.());
   }, [present]);
+  const content = (
+    <div ref={inner} className="morph-in">
+      {children}
+    </div>
+  );
+  if (glass)
+    return (
+      <Card {...glass} ref={box} id={id} className={className} style={style} role={role} onContextMenu={onContextMenu}>
+        {content}
+      </Card>
+    );
   return (
     <div ref={box} id={id} className={className} style={style} role={role} onContextMenu={onContextMenu}>
-      <div ref={inner} className="morph-in">
-        {children}
-      </div>
+      {content}
     </div>
   );
 }
