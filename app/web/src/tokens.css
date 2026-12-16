@@ -45,6 +45,24 @@
   --c3: #5F9E0F;
   --c3-soft: #E8F5D2;
 
+  /* ---------- Materials: blur only where a layer floats over scrolling content ---------- */
+  /* Progressive blur: content first washes toward the surface colour from the very start of the strip, while
+     the blur grows in small steps (blur-max / 32 … / 1) toward the edge. Narrow edges blur less and stop
+     short of solid colour. Notes, the bottom bar and the composer stay opaque. */
+  --blur-max: 10px;      /* bottom edges: under the bottom bar and the composer */
+  --blur-max-top: 5px;   /* top edges, which are narrow */
+  --blur-bright: 2;      /* weight of bright pixels in the blur: values are raised to this power in linear light,
+                            blurred, then taken back. Above 1 the page spreads over dark ink instead of the ink smudging. */
+  --veil-low: .9;        /* how far the bottom edges wash out at the very edge (1 = solid surface colour) */
+  --veil-top: .55;       /* top edges never turn solid, so they never read as a hard white band */
+  --edge-top: 64px;     /* page top, once scrolled */
+  --edge-low: 60px;     /* page bottom: starts a little above the middle of the bottom bar */
+  --ask-top: 84px;      /* question panel top, under its buttons */
+  --ask-low: 32px;      /* question panel bottom: from the composer's bottom, a little above its middle */
+  --scrim: rgb(20 33 43 / .34);
+  --scrim-blur: 10px;   /* behind a confirmation dialog */
+  --veil-blur: 8px;     /* behind the drop-a-picture veil */
+
   /* ---------- Continuous-curvature corner system (edit ONLY `--corner-k`) ---------- */
   /* Superellipse parameter K in CSS `corner-shape: superellipse(K)` where |x|^n + |y|^n = 1, n = 2^K.
      1.0 = quarter circle (not continuous), 1.4 = balanced continuous curvature, 2.0 = squircle. */

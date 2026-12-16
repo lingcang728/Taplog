@@ -33,7 +33,7 @@ import { fmt, saved, T } from "../lib/text";
 import { cssPx } from "../lib/tokens";
 import type { LiveQuestion, ResolvedCitation } from "../types";
 import { dialog } from "./Dialog";
-import { useFade } from "./Fade";
+import { EdgeBlur } from "./Fade";
 import { Icon } from "./Icon";
 import { openMenu } from "./Menu";
 
@@ -576,6 +576,7 @@ function Composer(props: {
   };
   return (
     <div className="composer">
+      <EdgeBlur edge="low" />
       <AnimatePresence initial={false}>
         {props.picking && (
           <motion.div
@@ -747,6 +748,7 @@ export function Ask(props: {
   const [prediction, setPrediction] = useState("");
   const predCache = useRef(new Map<string, string>());
 
+  const panelRef = useRef<HTMLElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const histRef = useRef<HTMLDivElement>(null);
   const dragDepth = useRef(0);
@@ -975,7 +977,16 @@ export function Ask(props: {
     },
   };
 
-  useFade(log);
+  // The conversation runs under the composer and the top buttons, which sit on progressive blurs. Its bottom
+  // padding follows the composer's height, so the last line can still scroll clear of it.
+  useEffect(() => {
+    const el = log.current;
+    const composer = el?.parentElement?.querySelector<HTMLElement>(":scope > .composer");
+    if (!el || !composer) return;
+    const ro = new ResizeObserver(() => el.style.setProperty("--composer-h", `${composer.offsetHeight}px`));
+    ro.observe(composer);
+    return () => ro.disconnect();
+  }, []);
 
   // Smooth spring-damped auto-scroll: when AI streaming wraps a new line, #log glides up smoothly
   // instead of snapping abruptly. Immediately yields if the user scrolls up manually.
@@ -1064,6 +1075,28 @@ export function Ask(props: {
     };
   }, []);
 
+  // Keep wheel scrolling inside #ask from leaking to the background note when over non-scrollable areas or an un-overflowed chat log.
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    const onPanelWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) return;
+      let cur = e.target as HTMLElement | null;
+      while (cur && cur !== panel) {
+        const style = getComputedStyle(cur);
+        const canScrollY = (style.overflowY === "auto" || style.overflowY === "scroll") && cur.scrollHeight > cur.clientHeight;
+        const canScrollX = (style.overflowX === "auto" || style.overflowX === "scroll") && cur.scrollWidth > cur.clientWidth;
+        if ((canScrollY && Math.abs(e.deltaY) >= Math.abs(e.deltaX)) || (canScrollX && Math.abs(e.deltaX) > Math.abs(e.deltaY))) {
+          return;
+        }
+        cur = cur.parentElement;
+      }
+      e.preventDefault();
+    };
+    panel.addEventListener("wheel", onPanelWheel, { passive: false });
+    return () => panel.removeEventListener("wheel", onPanelWheel);
+  }, []);
+
   // Jump cleanly to the bottom when switching chat sessions.
   useLayoutEffect(() => {
     stickBottom.current = true;
@@ -1130,6 +1163,7 @@ export function Ask(props: {
   return (
     <motion.aside
       id="ask"
+      ref={panelRef}
       aria-label={T.ask}
       initial={{ x: "100%" }}
       animate={{ x: 0, transition: spring(PANE_OPEN) }}
@@ -1142,6 +1176,7 @@ export function Ask(props: {
       {/* Drag the left edge to make the panel wider or narrower. */}
       <div className="askgrip" onPointerDown={resize} title={T.resize} />
 
+      <EdgeBlur edge="top" className="ask-top" />
       <div className="ask-head">
         <button type="button" className="round" aria-label={T.newChat} title={T.newChat} disabled={all.length === 0} onClick={newChat}>
           <Icon n="square-pen" />

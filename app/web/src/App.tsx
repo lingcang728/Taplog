@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Recorder } from "./lib/recorder";
 import { DialogHost } from "./ui/Dialog";
+import { EdgeBlurFilters } from "./ui/Fade";
 import { MenuHost } from "./ui/Menu";
 import { Home } from "./pages/Home";
 import { Talk } from "./pages/Talk";
@@ -100,6 +101,7 @@ export default function App() {
       )}
       <MenuHost />
       <DialogHost />
+      <EdgeBlurFilters />
     </>
   );
 }

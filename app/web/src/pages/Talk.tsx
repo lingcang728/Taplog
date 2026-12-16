@@ -152,8 +152,8 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
 
   useEffect(() => {
     if (title.current && document.activeElement !== title.current) title.current.textContent = d?.talk.title ?? "";
-    document.title = d?.talk.title ?? "Traceable Visual Notes";
-    return () => void (document.title = "Traceable Visual Notes");
+    document.title = d?.talk.title ?? "AnchorNote";
+    return () => void (document.title = "AnchorNote");
   }, [d?.talk.title]);
 
   // ---------- recording ----------
@@ -485,7 +485,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const pic = origin(id)?.pic;
   return (
     <>
-      <PageFade bottom={46} />
+      <PageFade />
       <div id="page">
         <aside className="left">
           <div className="btns">
