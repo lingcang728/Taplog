@@ -6,6 +6,8 @@ import { sandboxDocument } from "./runtime-source";
 interface Props {
   blockId: string;
   source: string;
+  /** The source is still streaming in: transient compile/runtime errors are expected until it closes. */
+  drafting?: boolean;
   /** Called once after each source version has produced its first UI tree, so spots can be recollected. */
   onRendered?: (blockId: string) => void;
 }
@@ -18,7 +20,7 @@ interface Props {
  * serializable tree is drawn with React. Only the host's primitives exist;
  * model code never touches the page DOM.
  */
-export function IntelligentBlock({ blockId, source, onRendered }: Props) {
+export function IntelligentBlock({ blockId, source, drafting, onRendered }: Props) {
   const [tree, setTree] = useState<VNode | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -114,7 +116,7 @@ export function IntelligentBlock({ blockId, source, onRendered }: Props) {
 
   return (
     <div className="iu-root">
-      {error ? (
+      {error && !drafting ? (
         <p className="iu-error" role="status">
           界面脚本提示：{error}
         </p>

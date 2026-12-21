@@ -22,6 +22,8 @@ import type {
   TalkPalette,
   TranscriptSentence,
 } from "../types.js";
+import type { LiveDraft } from "./live-notes-agent.js";
+import { lastJsonStringFieldBefore, partialJsonStringFields } from "./stream-json.js";
 import { plainText } from "../types.js";
 
 const SourceSchema = Type.Object({
@@ -138,7 +140,21 @@ export interface RewriteCallbacks {
   onProgress?: (stage: string, pct: number) => void;
   /** The plan, then each finished section, so the page can fill in while the rest is written. */
   onDraft?: (note: NoteDocument) => void;
+  /** A section block's ui source while the model is still writing its tool arguments. */
+  onStream?: (draft: LiveDraft) => void;
+  /** A streamed block was committed (or abandoned): remove its draft. No id = remove all. */
+  onStreamEnd?: (id?: string) => void;
   onStep?: (done: number, total: number) => void;
+}
+
+/** Each block object's id/title/topic/ui from the still-streaming `save_section_blocks` JSON. */
+function partialSectionBlocks(raw: string): Array<{ id?: string; title?: string; topic?: string; ui: string }> {
+  return partialJsonStringFields(raw, "ui").map((f) => ({
+    id: lastJsonStringFieldBefore(raw, "id", f.keyIndex) ?? undefined,
+    title: lastJsonStringFieldBefore(raw, "title", f.keyIndex) ?? undefined,
+    topic: lastJsonStringFieldBefore(raw, "topic", f.keyIndex) ?? undefined,
+    ui: f.value,
+  }));
 }
 
 /** What the rewrite has so far: every section's title, and the blocks of finished sections. */
@@ -187,7 +203,7 @@ export async function runFullRewriteAgent(
 ): Promise<NoteDocument> {
   const t0 = Date.now();
   const modelId = overrideModel || CONFIG.models.rewriteFinal;
-  const { model, apiKey, isMiniMax } = createPiModel(modelId);
+  const { model, apiKey } = createPiModel(modelId);
   const fullRules = loadPrompt("visual-note-rules.md");
   const planSpec = loadPrompt("rewrite-plan.md");
   const sectionSpec = loadPrompt("rewrite-section.md");
@@ -285,7 +301,9 @@ export async function runFullRewriteAgent(
         initialState: {
           systemPrompt: `${fullRules}\n\n---\n\n${planSpec}\n\nCall the tool \`save_talk_plan\` with your complete blueprint.`,
           model,
-          thinkingLevel: isMiniMax ? "low" : "low",
+          // Planning must not spend tens of seconds in invisible reasoning before the first section
+          // can appear; the plan is a small blueprint and streams in fast with thinking off.
+          thinkingLevel: "off",
           tools: [savePlanTool],
         },
         getApiKey: () => apiKey,
@@ -337,9 +355,9 @@ export async function runFullRewriteAgent(
   });
   callbacks.onDraft?.(assemble(ckpt, sentences, "draft"));
 
-  async function buildOneSection(secIdx: number): Promise<void> {
+  async function buildOneSection(secIdx: number): Promise<string[]> {
     const sec = plan.sections[secIdx];
-    if (ckpt.completedSections[sec.id]) return;
+    if (ckpt.completedSections[sec.id]) return [];
 
     const needed = new Set<number>();
     for (const b of sec.blockOutline) {
@@ -351,6 +369,18 @@ export async function runFullRewriteAgent(
       }
     }
     const excerpt = sentences.filter((s) => needed.has(s.id));
+
+    // Drafts emitted while this section's tool arguments stream in; each is removed once it is real.
+    const streamedIds = new Set<string>();
+    const indexIds = new Map<number, string>();
+    const lastSent = new Map<string, { ui: string; at: number }>();
+    const clearStreams = () => {
+      if (!streamedIds.size) return;
+      for (const id of streamedIds) callbacks.onStreamEnd?.(id);
+      streamedIds.clear();
+      indexIds.clear();
+      lastSent.clear();
+    };
 
     for (let attempt = 1; attempt <= 3; attempt++) {
       let saved = false;
@@ -413,14 +443,52 @@ export async function runFullRewriteAgent(
         initialState: {
           systemPrompt: `${fullRules}\n\n---\n\n${sectionSpec}\n\nCall \`save_section_blocks\` to save and validate this section.`,
           model,
-          thinkingLevel: "low",
+          // Sections stream their Intelligent UI in a few seconds with thinking off; thinking first
+          // added ~20 s of invisible reasoning before every block.
+          thinkingLevel: "off",
           tools: [saveSectionTool],
         },
         getApiKey: () => apiKey,
         sessionId: `rewrite-${talkId}-${sec.id}-a${attempt}`,
       });
 
+      let unsubscribe: (() => void) | null = null;
       try {
+        unsubscribe = secAgent.subscribe((event) => {
+          if (event.type !== "message_update") return;
+          const ev = event.assistantMessageEvent;
+          if (ev.type !== "toolcall_delta") return;
+          const item = (ev.partial?.content?.[ev.contentIndex] as any) || null;
+          if (!item || item.type !== "toolCall" || item.name !== "save_section_blocks") return;
+          const blocks = partialSectionBlocks(String(item.partialArgs ?? ""));
+          for (let i = 0; i < blocks.length; i++) {
+            const b = blocks[i];
+            if (!b.ui) continue;
+            const outline = sec.blockOutline[i];
+            const id = b.id || indexIds.get(i) || outline?.id || `${sec.id}-b${i + 1}`;
+            const oldId = indexIds.get(i);
+            if (oldId && oldId !== id) {
+              streamedIds.delete(oldId);
+              lastSent.delete(oldId);
+              callbacks.onStreamEnd?.(oldId);
+            }
+            indexIds.set(i, id);
+            const prev = lastSent.get(id);
+            if (prev && prev.ui === b.ui) continue;
+            const now = Date.now();
+            if (prev && now - prev.at < 80) continue;
+            lastSent.set(id, { ui: b.ui, at: now });
+            streamedIds.add(id);
+            callbacks.onStream?.({
+              op: "add",
+              id,
+              sectionId: sec.id,
+              title: b.title || outline?.title || sec.title,
+              topic: b.topic || undefined,
+              ui: b.ui,
+            });
+          }
+        });
         await secAgent.prompt(
           `TALK THEME & PALETTE:\n${JSON.stringify(
             {
@@ -439,7 +507,7 @@ export async function runFullRewriteAgent(
           )}\n\nTRANSCRIPT EXCERPTS:\n${fmtLines(excerpt)}\n\nCall save_section_blocks now.`
         );
         await secAgent.waitForIdle();
-        if (saved) return;
+        if (saved) return [...streamedIds];
         appendLog(talkId, {
           kind: "rewrite",
           model: modelId,
@@ -449,6 +517,7 @@ export async function runFullRewriteAgent(
             error: secAgent.state.errorMessage || "Section agent did not save valid blocks",
           },
         });
+        clearStreams();
         if (attempt === 3) {
           throw new Error(
             secAgent.state.errorMessage || `Section ${sec.id} failed to save valid blocks`
@@ -461,10 +530,14 @@ export async function runFullRewriteAgent(
           model: modelId,
           detail: { stage: `section:${sec.id}`, attempt, error: err?.message || String(err) },
         });
+        clearStreams();
         if (attempt === 3) throw err;
         await new Promise((r) => setTimeout(r, 1500 * attempt));
+      } finally {
+        unsubscribe?.();
       }
     }
+    return [];
   }
 
   // Two sections at a time so the upstream gateway never drops sockets. A free worker takes the next
@@ -476,10 +549,11 @@ export async function runFullRewriteAgent(
   const worker = async () => {
     while (next < totalSections) {
       const idx = next++;
-      await buildOneSection(idx);
+      const streamed = await buildOneSection(idx);
       doneCount = Object.keys(ckpt.completedSections).length;
       callbacks.onStep?.(doneCount, totalSections);
       callbacks.onDraft?.(assemble(ckpt, sentences, "draft"));
+      for (const id of streamed) callbacks.onStreamEnd?.(id);
       callbacks.onProgress?.(`Generated section ${doneCount}/${totalSections}`, Math.round(20 + (doneCount / totalSections) * 70));
     }
   };

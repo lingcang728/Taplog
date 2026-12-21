@@ -72,6 +72,8 @@ export async function finishTalk(talkId: string, opts: { rewrite?: boolean; mode
         onProgress: (_stage, pct) => progress(pct),
         onStep: (done, total) => step({ step: "sections", done, total }),
         onDraft: (note) => broadcast(talkId, { type: "draft", note, talk: readMeta(talkId) }),
+        onStream: (draft) => broadcast(talkId, { type: "note_stream", ...draft }),
+        onStreamEnd: (id) => broadcast(talkId, id === undefined ? { type: "note_stream_end" } : { type: "note_stream_end", id }),
       });
     } else {
       updateMeta(talkId, { status: "ready", progress: undefined });

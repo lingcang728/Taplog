@@ -59,7 +59,7 @@ const Block = memo(function Block({
         </ul>
       ) : isUi ? (
         <div className="body iu-body">
-          <IntelligentBlock blockId={b.id} source={b.ui!} onRendered={queued ? undefined : onUiRendered} />
+          <IntelligentBlock blockId={b.id} source={b.ui!} drafting={queued} onRendered={queued ? undefined : onUiRendered} />
         </div>
       ) : (
         <div className="body" ref={body} dangerouslySetInnerHTML={{ __html: html }} />
@@ -112,12 +112,16 @@ export const Note = memo(function Note({
   text,
   sentences,
   onUiRendered,
+  drafts,
   draft,
 }: {
   note: NoteDocument;
   text: boolean;
   sentences: TranscriptSentence[];
   onUiRendered?: (blockId: string) => void;
+  /** Blocks whose Intelligent UI source is still streaming in (possibly from several sections at once). */
+  drafts?: LiveDraft[];
+  /** Older single-draft prop, kept for callers that stream one block. */
   draft?: LiveDraft | null;
 }) {
   const p = note.palette;
@@ -129,33 +133,35 @@ export const Note = memo(function Note({
   const seen = useRef<Set<string> | null>(null);
   seen.current ??= new Set(note.blocks.map((b) => b.id));
 
-  const liveDraft = draft && !text ? draft : null;
+  const liveDrafts = !text ? drafts ?? (draft ? [draft] : []) : [];
   const sections = [...note.sections];
-  if (liveDraft && !sections.some((s) => s.id === liveDraft.sectionId)) {
-    sections.push({
-      id: liveDraft.sectionId,
-      title: liveDraft.sectionTitle || liveDraft.title || T.drawingBlock,
-    });
+  for (const d of liveDrafts) {
+    if (!sections.some((s) => s.id === d.sectionId)) {
+      sections.push({
+        id: d.sectionId,
+        title: d.sectionTitle || d.title || T.drawingBlock,
+      });
+    }
   }
 
   return (
     <div className="notebody" style={colors as React.CSSProperties}>
       {sections.map((s) => {
         let blocks = note.blocks.filter((b) => b.section === s.id);
-        let draftingId: string | null = null;
-        if (liveDraft && liveDraft.sectionId === s.id) {
-          draftingId = liveDraft.id;
+        const inSection = liveDrafts.filter((d) => d.sectionId === s.id);
+        const drafting = new Set(inSection.map((d) => d.id));
+        for (const d of inSection) {
           const pseudo: NoteBlock = {
-            id: liveDraft.id,
-            section: liveDraft.sectionId,
-            title: liveDraft.title || T.drawingBlock,
-            topic: liveDraft.topic,
-            ui: liveDraft.ui,
+            id: d.id,
+            section: d.sectionId,
+            title: d.title || T.drawingBlock,
+            topic: d.topic,
+            ui: d.ui,
             plain: [],
             sources: [],
             rev: 1,
           };
-          const at = blocks.findIndex((b) => b.id === liveDraft.id);
+          const at = blocks.findIndex((b) => b.id === d.id);
           blocks = at >= 0 ? blocks.map((b, i) => (i === at ? pseudo : b)) : [...blocks, pseudo];
         }
         const wait = s.pending && !blocks.length;
@@ -173,7 +179,7 @@ export const Note = memo(function Note({
               </div>
             ) : (
               blocks.map((b) => {
-                const queued = draftingId === b.id;
+                const queued = drafting.has(b.id);
                 return (
                   <Block
                     key={b.id}

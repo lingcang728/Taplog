@@ -61,7 +61,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const [mics, setMics] = useState<MediaDeviceInfo[] | null>(null);
   const [text, setText] = useState(false);
   const [oldVersion, setOldVersion] = useState(false);
-  const [draft, setDraft] = useState<LiveDraft | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, LiveDraft>>({});
   const [asking, setAsking] = useState(false);
   // Note blocks quoted into the next question, and whether the note is waiting for them to be picked.
   const [quoted, setQuoted] = useState<string[]>([]);
@@ -83,13 +83,16 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const [tip, setTip] = useState<{ x: number; y: number; text: string; color?: string } | null>(null);
 
   const live = !!recorder && !saving;
-  const note: NoteDocument | null = d && (oldVersion ? d.liveNote : d.frozenNote ?? d.finalNote ?? d.liveNote ?? d.draftNote ?? null);
+  // While a rewrite is in progress, its draft is fresher than the old live note and shows the
+  // pending sections plus every streamed block.
+  const note: NoteDocument | null = d && (oldVersion ? d.liveNote : d.frozenNote ?? d.finalNote ?? d.draftNote ?? d.liveNote ?? null);
   const status = d?.talk.status;
   const working = !recorder && (status === "transcribing" || status === "generating" || status === "recording");
-  const blocks = (note?.blocks.length ?? 0) + (draft ? 1 : 0);
+  const draftList = useMemo(() => Object.values(drafts), [drafts]);
+  const blocks = (note?.blocks.length ?? 0) + draftList.filter((x) => !note?.blocks.some((b) => b.id === x.id)).length;
   // The very first live block can be streaming before any note document exists on disk.
   const shownNote: NoteDocument | null =
-    note ?? (live && draft ? { version: "live", generatedAt: "", sections: [], blocks: [] } : null);
+    note ?? (draftList.length > 0 ? { version: "live", generatedAt: "", sections: [], blocks: [] } : null);
 
   const article = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -128,7 +131,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const onMessage = useCallback((m: any) => {
     if (m.type === "sync" || m.type === "finished") {
       setPct(0);
-      setDraft(null);
+      setDrafts({});
       // If the talk was already preloaded, defer the initial sync refresh until zoomIn finishes
       // so React doesn't re-render the entire note tree mid-animation.
       if (m.type === "sync" && zooming.current && d) {
@@ -144,24 +147,50 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
       setInterim("");
       patch((x) => ({ sentences: [...x.sentences, m.sentence] }));
     } else if (m.type === "note_stream") {
-      setDraft({
+      const id = String(m.id || "");
+      if (!id) return;
+      const next: LiveDraft = {
         op: m.op === "replace" ? "replace" : "add",
-        id: String(m.id || ""),
+        id,
         sectionId: String(m.sectionId || "s1"),
         sectionTitle: m.sectionTitle || undefined,
         title: m.title || undefined,
         topic: m.topic || undefined,
         ui: String(m.ui || ""),
-      });
+      };
+      // Several sections may stream at once (the full-talk rewrite runs two section workers).
+      setDrafts((cur) => ({ ...cur, [id]: next }));
     } else if (m.type === "note_stream_end") {
-      setDraft(null);
+      const id = m.id === undefined || m.id === null ? null : String(m.id);
+      setDrafts((cur) => {
+        if (id === null) return Object.keys(cur).length ? {} : cur;
+        if (!(id in cur)) return cur;
+        const next = { ...cur };
+        delete next[id];
+        return next;
+      });
     } else if (m.type === "note") {
       // Keep following while the reader is at the end, or where the last new block put them.
       const bottom = document.documentElement.scrollHeight - innerHeight - scrollY < 90 || Math.abs(scrollY - lastAuto.current) < 90;
       fresh.current = { id: m.added ?? m.replaced, changed: !!m.replaced, follow: !!m.added && bottom };
-      setDraft(null);
+      setDrafts({});
       patch(() => ({ liveNote: m.note }));
-    } else if (m.type === "draft") patch((x) => ({ draftNote: m.note, talk: m.talk ?? x.talk }));
+    } else if (m.type === "draft") {
+      const done = new Set<string>((m.note?.blocks ?? []).map((b: any) => String(b.id)));
+      setDrafts((cur) => {
+        let changed = false;
+        const next: Record<string, LiveDraft> = {};
+        for (const [key, val] of Object.entries(cur)) {
+          if (done.has(key) || done.has(val.id)) {
+            changed = true;
+            continue;
+          }
+          next[key] = val;
+        }
+        return changed ? next : cur;
+      });
+      patch((x) => ({ draftNote: m.note, talk: m.talk ?? x.talk }));
+    }
     else if (m.type === "question_saved") patch((x) => ({ questions: [...x.questions, m.question] }));
   }, [load]);
 
@@ -636,7 +665,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             {!d && pic && <motion.img key="fly" className="flyimg" src={pic} alt="" exit={{ opacity: 0, transition: { duration: 0.15, ease: "easeOut" } }} />}
           </AnimatePresence>
           {shownNote ? (
-            <Note note={shownNote} text={text} sentences={sentences} onUiRendered={uiRendered} draft={draft} />
+            <Note note={shownNote} text={text} sentences={sentences} onUiRendered={uiRendered} drafts={draftList} />
           ) : !live && sentences.length > 0 ? (
             <Script sentences={sentences} />
           ) : null}

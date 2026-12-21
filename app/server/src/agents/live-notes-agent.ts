@@ -150,8 +150,9 @@ export class LiveNotesController {
     const hasNew = latest.id > this.lastProcessedSentenceId;
     if (!hasNew) return false;
     const elapsedSinceLast = latest.endMs - this.lastRoundTimeMs;
-    // The first block comes early so the page is not empty; later ones cover about 75 seconds each.
-    return elapsedSinceLast >= (this.note.blocks.length ? 75_000 : 45_000);
+    // The first block comes early (about ten seconds in) so a short recording still gets live UI;
+    // later ones cover about 45 seconds each.
+    return elapsedSinceLast >= (this.note.blocks.length ? 45_000 : 10_000);
   }
 
   async runRound(
@@ -340,7 +341,7 @@ export class LiveNotesController {
 
 ---
 # Live Incremental Note Agent Instructions
-You are updating live visual notes about every 75 seconds during a talk.
+You are updating live visual notes about every 45 seconds during a talk.
 - Match the EXACT language of the talk transcript (English talk -> English notes; Chinese talk -> Chinese notes).
 - You MUST call exactly ONE tool: \`add_block\`, \`replace_block\`, or \`skip_round\`.
 - Earlier blocks are immutable unless the speaker explicitly corrects an earlier factual error. If the speaker adds conditions, trade-offs, or caveats later, use \`add_block\` with \`kind: "caveat"\` instead of replacing!
@@ -355,7 +356,9 @@ You are updating live visual notes about every 75 seconds during a talk.
         initialState: {
           systemPrompt,
           model,
-          thinkingLevel: "low",
+          // Thinking only delays the first drawn block: with it off the ui arguments start streaming
+          // in seconds instead of after ~20 s of invisible reasoning.
+          thinkingLevel: "off",
           tools: [addBlockTool, replaceBlockTool, skipTool],
         },
         getApiKey: () => apiKey,
