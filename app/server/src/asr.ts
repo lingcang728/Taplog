@@ -316,7 +316,28 @@ export async function transcribeMediaFile(
         const b = Math.min(totalMs, to + OVERLAP_MS);
         const file = path.join(workDir, `_piece-${tag}-${n}.m4a`);
         made.push(file);
-        await runFfmpeg(["-y", "-ss", String(a / 1000), "-t", String((b - a) / 1000), "-i", audio, "-c", "copy", file]);
+        // Quiet phones/rooms lose speech in file transcription too: normalize each piece (not the
+        // whole file, so the first 30 s piece starts fast) before uploading it.
+        await runFfmpeg([
+          "-y",
+          "-ss",
+          String(a / 1000),
+          "-t",
+          String((b - a) / 1000),
+          "-i",
+          audio,
+          "-af",
+          "highpass=f=100,lowpass=f=7500,loudnorm=I=-16:TP=-1.5:LRA=11",
+          "-ar",
+          "16000",
+          "-ac",
+          "1",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "48k",
+          file,
+        ]);
         let heard: HeardSentence[] = [];
         for (let attempt = 1; ; attempt++) {
           try {

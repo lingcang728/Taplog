@@ -60,10 +60,31 @@ export async function finishTalk(talkId: string, opts: { rewrite?: boolean; mode
       }
       const pumpNotes = () => {
         if (!liveNotes || activeNotes || notesClosed) return;
+        // Check BEFORE creating the task: an async IIFE whose while-loop is skipped runs its
+        // finally synchronously, and assigning that already-resolved promise to activeNotes would
+        // leave a truthy promise forever (the await in the transcription finally would spin).
+        if (!liveNotes.shouldTrigger(latestStable)) return;
         activeNotes = (async () => {
+          let rounds = 0;
           try {
             while (!notesClosed && liveNotes.shouldTrigger(latestStable)) {
-              await liveNotes.runRound(latestStable, false, 120_000).catch(() => {});
+              const started = Date.now();
+              let failed = false;
+              await liveNotes.runRound(latestStable, false, 120_000).catch((err) => {
+                failed = true;
+                console.warn("[live-notes] round failed:", err?.message || err);
+              });
+              rounds++;
+              // A round that failed (or returned early without doing work) must not spin the event loop.
+              if (failed) {
+                await new Promise((r) => setTimeout(r, 1500));
+                break;
+              }
+              if (Date.now() - started < 100) {
+                console.warn("[live-notes] round returned immediately, pausing");
+                await new Promise((r) => setTimeout(r, 200));
+              }
+              if (rounds >= 64) break;
             }
           } finally {
             activeNotes = null;
