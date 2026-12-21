@@ -273,11 +273,11 @@ export async function transcribeMediaFile(
     throw new Error("Missing QIANWEN_API_KEY in app/.env for audio transcription");
   }
   const tag = crypto.randomBytes(3).toString("hex");
-  const audio = path.join(workDir, `_extract-${tag}.m4a`);
-  const made: string[] = [audio];
+  const made: string[] = [];
   try {
-    await runFfmpeg(["-y", "-i", mediaPath, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "aac", "-b:a", "48k", audio]);
-    const totalMs = (await probeMedia(audio)).durationMs;
+    // Cut each piece straight from the original file. Extracting the whole file first delayed a
+    // 2-hour 4K recording by ~40 s before a single word could appear.
+    const totalMs = (await probeMedia(mediaPath)).durationMs;
     const pieces: { from: number; to: number }[] = [];
     for (let at = 0; at < totalMs; ) {
       const len = at === 0 ? FIRST_MS : PIECE_MS;
@@ -325,7 +325,8 @@ export async function transcribeMediaFile(
           "-t",
           String((b - a) / 1000),
           "-i",
-          audio,
+          mediaPath,
+          "-vn",
           "-af",
           "highpass=f=100,lowpass=f=7500,loudnorm=I=-16:TP=-1.5:LRA=11",
           "-ar",

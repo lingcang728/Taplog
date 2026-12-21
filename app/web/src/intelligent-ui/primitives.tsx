@@ -34,7 +34,8 @@ function childrenText(v: VNode): string {
     if (typeof c === "string") out += c;
     else if (typeof c === "number") out += String(c);
   }
-  return out;
+  // Raw inline HTML (e.g. <strong>...</strong>) is forbidden; never show the literal tags.
+  return out.replace(/<\/?[a-zA-Z][^>]*>/g, "");
 }
 
 function cite(p: Record<string, any>): { "data-s"?: string; "data-k"?: string } {

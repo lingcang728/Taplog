@@ -46,9 +46,14 @@ const UI_FORBIDDEN: Array<[RegExp, string]> = [
   [/sessionStorage/i, "Forbidden sessionStorage"],
   [/\beval\s*\(/i, "Forbidden eval()"],
   [/new\s+Function/i, "Forbidden new Function"],
+  [/new\s+Function/i, "Forbidden new Function"],
   [/\bimport\s*\(/i, "Forbidden dynamic import()"],
   [/\bsetTimeout\s*\(/i, "Forbidden setTimeout()"],
   [/\bsetInterval\s*\(/i, "Forbidden setInterval()"],
+  [
+    /<\s*\/?\s*(?:strong|b|i|em|u|mark|br|span|div|p|h[1-6]|ul|ol|li|table|thead|tbody|tr|td|th|a|svg)\b[^>]*>/i,
+    "Forbidden raw HTML tag (use Markdown **bold** or JSX primitives)",
+  ],
 ];
 
 const UI_COLOR_TOKENS = new Set([

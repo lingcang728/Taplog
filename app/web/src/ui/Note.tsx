@@ -165,6 +165,8 @@ export const Note = memo(function Note({
           blocks = at >= 0 ? blocks.map((b, i) => (i === at ? pseudo : b)) : [...blocks, pseudo];
         }
         const wait = s.pending && !blocks.length;
+        const pendingAll = s.pending ? sentences.filter((x) => x.id >= s.pending![0] && x.id <= s.pending![1]) : [];
+        const pendingPreview = pendingAll.slice(0, 4);
         return (
           <section key={s.id} className={`part sec-${s.id}`} data-sec={s.id}>
             {!text && s.sectionCss && <style>{scopeCss(`.sec-${s.id}`, s.sectionCss)}</style>}
@@ -175,7 +177,10 @@ export const Note = memo(function Note({
                   <Icon n="loader-circle" />
                   {T.drawingSection}
                 </p>
-                <Script sentences={sentences.filter((x) => x.id >= s.pending![0] && x.id <= s.pending![1])} />
+                <Script sentences={pendingPreview} />
+                {pendingAll.length > pendingPreview.length ? (
+                  <p className="pending-more">{T.pendingMore(pendingAll.length - pendingPreview.length)}</p>
+                ) : null}
               </div>
             ) : (
               blocks.map((b) => {

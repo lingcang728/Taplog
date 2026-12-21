@@ -20,8 +20,18 @@ function balanceInline(s: string): string {
   return out;
 }
 
+/** Models sometimes slip inline HTML into Text children; turn common tags into Markdown, drop the rest. */
+function softenInlineHtml(raw: unknown): string {
+  return (raw === null || raw === undefined ? "" : String(raw))
+    .replace(/<\s*\/?\s*(?:strong|b)\b[^>]*>/gi, "**")
+    .replace(/<\s*\/?\s*(?:em|i)\b[^>]*>/gi, "*")
+    .replace(/<\s*\/?\s*code\b[^>]*>/gi, "`")
+    .replace(/<\s*br\s*\/?\s*>/gi, "\n")
+    .replace(/<\s*\/?\s*(?:span|div|p|u|mark|small|big|font|h[1-6]|ul|ol|li|a)\b[^>]*>/gi, "");
+}
+
 export function renderInline(raw: unknown): string {
-  let text = balanceInline(esc(raw === null || raw === undefined ? "" : raw));
+  let text = balanceInline(esc(softenInlineHtml(raw)));
   const codes: string[] = [];
 
   text = text.replace(/`([^`]+)`/g, (_m, code: string) => {

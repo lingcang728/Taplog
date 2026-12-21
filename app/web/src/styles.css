@@ -399,6 +399,7 @@ g.playing { background: none !important; outline: var(--stroke-svg) solid var(--
 .pending { background: var(--soft); border-radius: var(--r-blk); padding: 18px 22px 4px; margin-bottom: 32px; }
 .pending .drawing { display: flex; align-items: center; gap: 9px; margin: 0 0 14px; color: var(--main); font-weight: 700; }
 .pending .script p { color: var(--ink2); }
+.pending-more { margin: 0 0 14px; padding: 0 2px; font-size: 13.5px; color: var(--ink2); }
 
 /* ---------- Live transcription + growing note ---------- */
 #page.split { grid-template-columns: minmax(240px, 320px) minmax(0, 1fr) 220px; gap: 32px; max-width: 1440px; }
