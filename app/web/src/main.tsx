@@ -6,24 +6,19 @@ import App from "./App";
 import { tuneGlass } from "./ui/Glass";
 
 /**
- * The liquid-glass WebGL engine is heavy on software renderers (SwiftShader / llvmpipe) and on some
- * GPU drivers: the first glass draw blocked the main thread for ~5 s here. The engine already falls
- * back to plain CSS when WebGL2 is unavailable, so switch to that fallback for software renderers
- * and let anyone force it with ?lite=1 (or turn it off again with ?lite=0).
+ * The liquid-glass WebGL engine is heavy on software renderers (SwiftShader / llvmpipe): the first
+ * draw can block the main thread for seconds. The engine already falls back to plain CSS when
+ * WebGL2 is unavailable, so switch to that fallback only for software renderers, or for one page
+ * load when explicitly asked with ?lite=1. Liquid glass is the normal default.
  */
 function shouldUseLiteGlass(): boolean {
+  let forced: string | null = null;
   try {
-    const q = new URLSearchParams(location.search).get("lite");
-    if (q === "1") {
-      localStorage.setItem("taplog.liteGlass", "1");
-      return true;
-    }
-    if (q === "0") {
-      localStorage.removeItem("taplog.liteGlass");
-      return false;
-    }
-    if (localStorage.getItem("taplog.liteGlass") === "1") return true;
+    forced = new URLSearchParams(location.search).get("lite");
+    if (forced === "0") localStorage.removeItem("taplog.liteGlass");
   } catch {}
+  if (forced === "1") return true;
+  if (forced === "0") return false;
   try {
     const c = document.createElement("canvas");
     const gl = c.getContext("webgl2") as WebGL2RenderingContext | null;

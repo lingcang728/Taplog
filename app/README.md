@@ -12,7 +12,7 @@ You need Node 22 or later, ffmpeg, and Google Chrome.
 
 The interface is in Chinese for now. Open http://127.0.0.1:5173/?lang=en for English; `?lang=zh` switches back. All words are in `web/src/lib/text.ts`.
 
-If the liquid-glass WebGL renderer feels heavy on this computer, open http://127.0.0.1:5173/?lite=1 once: it switches the glass to its built-in plain-CSS fallback and remembers the choice (`?lite=0` turns it back on). Software WebGL renderers (SwiftShader / llvmpipe) switch to the fallback automatically.
+The app uses its liquid-glass WebGL interface by default. If it feels heavy on this computer, add `?lite=1` to fall back to the engine's plain-CSS look for that page load (no persistence). Software WebGL renderers (SwiftShader / llvmpipe) switch to the fallback automatically.
 
 ## Where things are
 

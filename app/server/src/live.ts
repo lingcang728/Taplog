@@ -46,8 +46,12 @@ export class LiveSession {
     this.statePath = path.join(this.dir, "_live.json");
     if (fs.existsSync(this.statePath)) this.s = JSON.parse(fs.readFileSync(this.statePath, "utf8"));
     // Drop bytes written after the last saved position: the browser will send them again.
-    this.fd = fs.openSync(this.raw, "a");
-    fs.ftruncateSync(this.fd, Math.min(this.s.mediaBytes, fs.fstatSync(this.fd).size));
+    this.fd = fs.openSync(this.raw, fs.existsSync(this.raw) ? "r+" : "w+");
+    // On Windows a file opened in append mode ("a") cannot be truncated (EPERM), so open for
+    // random access and keep writes positioned at our saved length in frame().
+    const keepBytes = Math.min(this.s.mediaBytes, fs.fstatSync(this.fd).size);
+    fs.ftruncateSync(this.fd, keepBytes);
+    this.s.mediaBytes = keepBytes;
 
     this.sentences = readTranscript(talkId);
     // Coming back after a restart: what was said but not yet written down is transcribed again at the end.
@@ -130,7 +134,7 @@ export class LiveSession {
     } else if (kind === 2) {
       if (seq !== this.s.media + 1) return;
       try {
-        fs.writeSync(this.fd, data);
+        fs.writeSync(this.fd, data, 0, data.length, this.s.mediaBytes);
       } catch (err: any) {
         appendLog(this.talkId, { kind: "system", detail: { writeError: err?.message } });
         broadcast(this.talkId, { type: "fatal", reason: "disk" });
