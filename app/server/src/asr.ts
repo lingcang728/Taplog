@@ -261,7 +261,13 @@ const AT_ONCE = 4;
 export async function transcribeMediaFile(
   mediaPath: string,
   workDir: string,
-  onPart?: (sentences: TranscriptSentence[], heardMs: number, totalMs: number) => void
+  onPart?: (
+    sentences: TranscriptSentence[],
+    heardMs: number,
+    totalMs: number,
+    /** Sentences from the contiguous prefix of finished pieces, with stable 1..N ids. */
+    stable: TranscriptSentence[]
+  ) => void
 ): Promise<TranscriptSentence[]> {
   if (!CONFIG.qianwenApiKey) {
     throw new Error("Missing QIANWEN_API_KEY in app/.env for audio transcription");
@@ -282,11 +288,22 @@ export async function transcribeMediaFile(
     const got: Omit<TranscriptSentence, "id">[][] = pieces.map(() => []);
     let heardMs = 0;
     const done = new Set<number>();
+    let contiguous = 0;
+    // Finished pieces may come back out of order. Notes need the contiguous prefix only, whose
+    // sequential sentence ids are identical to the final transcript's ids.
+    const stablePrefix = () => {
+      while (contiguous < pieces.length && done.has(contiguous)) contiguous++;
+      return got
+        .slice(0, contiguous)
+        .flat()
+        .sort((a, b) => a.startMs - b.startMs)
+        .map((s, i) => ({ id: i + 1, ...s }));
+    };
     const report = () => {
       const all = got.flat().sort((a, b) => a.startMs - b.startMs).map((s, i) => ({ id: i + 1, ...s }));
       // How much of the talk has been heard so far, counting every finished piece.
       heardMs = [...done].reduce((n, k) => n + pieces[k].to - pieces[k].from, 0);
-      onPart?.(all, heardMs, totalMs);
+      onPart?.(all, heardMs, totalMs, stablePrefix());
       return all;
     };
 

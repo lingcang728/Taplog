@@ -83,12 +83,21 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const [tip, setTip] = useState<{ x: number; y: number; text: string; color?: string } | null>(null);
 
   const live = !!recorder && !saving;
-  // While a rewrite is in progress, its draft is fresher than the old live note and shows the
-  // pending sections plus every streamed block.
-  const note: NoteDocument | null = d && (oldVersion ? d.liveNote : d.frozenNote ?? d.finalNote ?? d.draftNote ?? d.liveNote ?? null);
+  const draftList = useMemo(() => Object.values(drafts), [drafts]);
+  // While the final rewrite is still planning (or before its first section streams), keep showing the
+  // live note built during transcription instead of blank placeholders; switch as soon as there is
+  // something real or a streaming draft to draw.
+  const draftHasContent = !!(d?.draftNote && (d.draftNote.blocks.length > 0 || draftList.length > 0));
+  const note: NoteDocument | null = d
+    ? oldVersion
+      ? d.liveNote
+      : d.frozenNote ?? d.finalNote ?? (draftHasContent ? d.draftNote : d.liveNote ?? d.draftNote) ?? null
+    : null;
   const status = d?.talk.status;
   const working = !recorder && (status === "transcribing" || status === "generating" || status === "recording");
-  const draftList = useMemo(() => Object.values(drafts), [drafts]);
+  // While transcribing / writing / recording, show the transcript on the left and the growing note on the right.
+  const split = live || (!recorder && (status === "transcribing" || status === "generating"));
+  const asrProgress = d?.talk.progress?.step === "asr" ? d.talk.progress : null;
   const blocks = (note?.blocks.length ?? 0) + draftList.filter((x) => !note?.blocks.some((b) => b.id === x.id)).length;
   // The very first live block can be streaming before any note document exists on disk.
   const shownNote: NoteDocument | null =
@@ -96,6 +105,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
 
   const article = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
+  const transcriptList = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   // The bar and the card that rises from it are dark clear glass (Liquid Glass UI); its buttons are tinted glass.
   const dark = useMemo(() => darkGlass("--glass-dark-cover", "--glass-bar-frost"), []);
@@ -388,7 +398,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     if (!note || note.version === "draft" || live || working || text) return;
     const t = setTimeout(() => rail.current && stage.current?.clientWidth && rail.current.thumb().then((b) => b && api.thumb(id, b)).catch(() => {}), 900);
     return () => clearTimeout(t);
-  }, [note, text, d?.sentences.length, live, working, uiEpoch]);
+  }, [note, text, d?.sentences.length, live, working, uiEpoch, split]);
 
   // Opening questions: the panel, the note and the bottom bar all start moving in the same frame, on the
   // same spring. The outline and the overview are pinned where they are and fade out as the note leaves
@@ -515,6 +525,11 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
 
   // ---------- bottom bar ----------
   const sentences = d?.sentences ?? [];
+  useEffect(() => {
+    if (!split) return;
+    const el = transcriptList.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [split, sentences.length, interim]);
   const at = live ? sentences.length - 1 : sentences.findLastIndex((s) => s.startMs <= now);
   const caption = live ? interim || sentences.at(-1)?.text || T.listening : now > 0 ? sentences[at]?.text ?? "" : T.transcript;
   const scriptBox = useRef<HTMLDivElement>(null);
@@ -543,7 +558,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   return (
     <>
       <PageFade />
-      <div id="page">
+      <div id="page" className={split ? "split" : undefined}>
         <aside className="left">
           <div className="btns">
             <button className="round" data-glass-host="" aria-label={T.back} title={T.back} onClick={leave}>
@@ -573,18 +588,60 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
               </Popover>
             )}
           </div>
-          <nav ref={outline} aria-label={T.outline}>
-            {note?.sections.map((s) => (
-              <a
-                key={s.id}
-                href={location.hash}
-                className={s.id === section ? "on" : ""}
-                onClick={(e) => (e.preventDefault(), article.current!.querySelector(`[data-sec="${s.id}"]`)?.scrollIntoView())}
-              >
-                {s.title}
-              </a>
-            ))}
-          </nav>
+          {split ? (
+            <section className="live-transcript" aria-label={T.liveTranscript}>
+              <div className="lt-head">
+                <span className={`lt-bars${status === "transcribing" || live ? " on" : ""}`} aria-hidden="true">
+                  <i /><i /><i /><i /><i />
+                </span>
+                <span className="lt-title">{status === "transcribing" || live ? T.liveTranscript : T.liveTranscriptDone}</span>
+                <span className="lt-count">{T.lineCount(sentences.length)}</span>
+              </div>
+              <div className="lt-list" ref={transcriptList}>
+                {sentences.map((s, i) => (
+                  <div
+                    key={`${s.id}-${s.startMs}`}
+                    className={`lt-line${i === sentences.length - 1 && !(live && interim) ? " latest" : ""}`}
+                  >
+                    <span className="lt-sid">#{s.id}</span>
+                    <span className="lt-text">{s.text}</span>
+                  </div>
+                ))}
+                {live && interim ? (
+                  <div className="lt-line interim latest">
+                    <span className="lt-sid">…</span>
+                    <span className="lt-text">{interim}</span>
+                  </div>
+                ) : null}
+                {!sentences.length && !(live && interim) ? (
+                  <div className="lt-empty">
+                    {status === "transcribing" ? T.transcribing : live ? T.listening : T.noteWaiting}
+                  </div>
+                ) : null}
+              </div>
+              <div className="lt-foot">
+                <span>{status === "transcribing" || live ? T.asrLive : T.asrDone}</span>
+                <span>
+                  {asrProgress
+                    ? `${fmt(asrProgress.done ?? 0)} / ${fmt(asrProgress.total ?? 0)}`
+                    : T.lineCount(sentences.length)}
+                </span>
+              </div>
+            </section>
+          ) : (
+            <nav ref={outline} aria-label={T.outline}>
+              {note?.sections.map((s) => (
+                <a
+                  key={s.id}
+                  href={location.hash}
+                  className={s.id === section ? "on" : ""}
+                  onClick={(e) => (e.preventDefault(), article.current!.querySelector(`[data-sec="${s.id}"]`)?.scrollIntoView())}
+                >
+                  {s.title}
+                </a>
+              ))}
+            </nav>
+          )}
         </aside>
 
         <main
@@ -631,7 +688,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             />
           </div>
           <AnimatePresence initial={false}>
-            {!tipSeen && !recorder && (blocks > 0 || sentences.length > 0) && (
+            {!tipSeen && !recorder && !split && (blocks > 0 || sentences.length > 0) && (
               <motion.div
                 className="tipwrap"
                 initial={{ opacity: 0, height: 0 }}
@@ -664,9 +721,18 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
           <AnimatePresence>
             {!d && pic && <motion.img key="fly" className="flyimg" src={pic} alt="" exit={{ opacity: 0, transition: { duration: 0.15, ease: "easeOut" } }} />}
           </AnimatePresence>
+          {split && !shownNote && !(live && !blocks) ? (
+            <motion.div className="live-note-wait" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={spring(POP)}>
+              <div className="lnw-stack" aria-hidden="true">
+                <i /><i /><i />
+              </div>
+              <p>{sentences.length || interim ? (status === "generating" ? T.notePlanning : T.noteDrawing) : T.noteWaiting}</p>
+              <span>{T.noteStreamHint}</span>
+            </motion.div>
+          ) : null}
           {shownNote ? (
             <Note note={shownNote} text={text} sentences={sentences} onUiRendered={uiRendered} drafts={draftList} />
-          ) : !live && sentences.length > 0 ? (
+          ) : !split && !live && sentences.length > 0 ? (
             <Script sentences={sentences} />
           ) : null}
           {/* While recording, three dots under the last block say the note is still growing. */}

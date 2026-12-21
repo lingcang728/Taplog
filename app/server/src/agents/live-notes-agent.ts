@@ -157,12 +157,19 @@ export class LiveNotesController {
 
   async runRound(
     allSentences: TranscriptSentence[],
-    force = false
+    force = false,
+    /** Cap the new material per block (used while file transcription streams in). */
+    maxNewMs?: number
   ): Promise<void> {
     if (this.running || allSentences.length === 0) return;
     const newSentences = allSentences.filter((s) => s.id > this.lastProcessedSentenceId);
     if (newSentences.length === 0 && !force) return;
-    const chunk = newSentences.length > 0 ? newSentences : allSentences.slice(-10);
+    let chunk = newSentences.length > 0 ? newSentences : allSentences.slice(-10);
+    if (maxNewMs && maxNewMs > 0 && chunk.length > 1) {
+      const from = chunk[0].startMs;
+      const limited = chunk.filter((s) => s.endMs - from <= maxNewMs);
+      chunk = limited.length ? limited : chunk.slice(0, 1);
+    }
     if (chunk.length === 0) return;
     const prevContext = allSentences
       .filter((s) => s.id <= this.lastProcessedSentenceId)

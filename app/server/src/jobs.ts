@@ -1,6 +1,7 @@
 import path from "node:path";
+import { LiveNotesController } from "./agents/live-notes-agent.js";
 import { runFullRewriteAgent } from "./agents/rewrite-agent.js";
-import type { TalkMeta } from "./types.js";
+import type { TalkMeta, TranscriptSentence } from "./types.js";
 import { transcribeMediaFile } from "./asr.js";
 import { broadcast } from "./hub.js";
 import { readMeta, readNote, readTranscript, talkDir, updateMeta, writeNote, writeTranscript } from "./store.js";
@@ -42,14 +43,52 @@ export async function finishTalk(talkId: string, opts: { rewrite?: boolean; mode
       broadcast(talkId, { type: "talk", talk: meta });
       const dir = talkDir(talkId);
       const fresh = sentences.length === 0;
-      const heard = await transcribeMediaFile(path.join(dir, meta.mediaFile), dir, (part, heardMs, totalMs) => {
-        // A new import has nothing else to show, so its words go to the page as they come.
-        if (fresh) {
-          writeTranscript(talkId, part);
-          broadcast(talkId, { type: "transcript", sentences: part });
-        }
-        step({ step: "asr", done: heardMs, total: totalMs });
-      });
+      // A fresh import streams its transcript in while the live-note agent draws blocks from the
+      // contiguous prefix, so the Intelligent UI grows during transcription instead of after it.
+      let liveNotes: LiveNotesController | null = null;
+      let latestStable: TranscriptSentence[] = [];
+      let notesClosed = false;
+      let activeNotes: Promise<void> | null = null;
+      if (fresh && opts.rewrite !== false) {
+        liveNotes = new LiveNotesController(talkId, readNote(talkId, "live"), {
+          onBlockAdded: (note, block) => broadcast(talkId, { type: "note", note, added: block.id }),
+          onBlockReplaced: (note, block) => broadcast(talkId, { type: "note", note, replaced: block.id }),
+          onStream: (draft) => broadcast(talkId, { type: "note_stream", ...draft }),
+          onStreamEnd: () => broadcast(talkId, { type: "note_stream_end" }),
+          onStatus: (status) => broadcast(talkId, { type: "notes_status", status }),
+        });
+      }
+      const pumpNotes = () => {
+        if (!liveNotes || activeNotes || notesClosed) return;
+        activeNotes = (async () => {
+          try {
+            while (!notesClosed && liveNotes.shouldTrigger(latestStable)) {
+              await liveNotes.runRound(latestStable, false, 120_000).catch(() => {});
+            }
+          } finally {
+            activeNotes = null;
+            if (!notesClosed && liveNotes.shouldTrigger(latestStable)) pumpNotes();
+          }
+        })();
+      };
+      let heard: TranscriptSentence[];
+      try {
+        heard = await transcribeMediaFile(path.join(dir, meta.mediaFile), dir, (part, heardMs, totalMs, stable) => {
+          // A new import has nothing else to show, so its words go to the page as they come.
+          if (fresh) {
+            writeTranscript(talkId, part);
+            broadcast(talkId, { type: "transcript", sentences: part });
+          }
+          step({ step: "asr", done: heardMs, total: totalMs });
+          if (liveNotes && stable) {
+            latestStable = stable;
+            pumpNotes();
+          }
+        });
+      } finally {
+        notesClosed = true;
+        while (activeNotes) await activeNotes;
+      }
       const mid = (s: { startMs: number; endMs: number }) => (s.startMs + s.endMs) / 2;
       const added = !sentences.length
         ? heard

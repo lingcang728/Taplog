@@ -400,6 +400,54 @@ g.playing { background: none !important; outline: var(--stroke-svg) solid var(--
 .pending .drawing { display: flex; align-items: center; gap: 9px; margin: 0 0 14px; color: var(--main); font-weight: 700; }
 .pending .script p { color: var(--ink2); }
 
+/* ---------- Live transcription + growing note ---------- */
+#page.split { grid-template-columns: minmax(240px, 320px) minmax(0, 1fr) 220px; gap: 32px; max-width: 1440px; }
+#page.split > .left { display: flex; flex-direction: column; }
+.live-transcript { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; background: var(--soft); border-radius: var(--r-blk); padding: 16px 12px 10px; margin-top: 18px; overflow: hidden; }
+.lt-head { flex: none; display: flex; align-items: center; gap: 9px; padding: 0 4px 10px; }
+.lt-bars { display: inline-flex; align-items: center; gap: 3px; height: 18px; flex: none; }
+.lt-bars i { display: block; width: 3px; height: 6px; border-radius: 2px; background: var(--main); transform-origin: center; }
+.lt-bars i:nth-child(2) { height: 11px; }
+.lt-bars i:nth-child(3) { height: 15px; }
+.lt-bars i:nth-child(4) { height: 9px; }
+.lt-bars i:nth-child(5) { height: 6px; }
+.lt-bars.on i { animation: lt-wave 1.05s ease-in-out infinite; }
+.lt-bars.on i:nth-child(2) { animation-delay: .12s; }
+.lt-bars.on i:nth-child(3) { animation-delay: .24s; }
+.lt-bars.on i:nth-child(4) { animation-delay: .36s; }
+.lt-bars.on i:nth-child(5) { animation-delay: .48s; }
+.lt-title { font-size: 14px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+.lt-count { margin-left: auto; font: 11.5px ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink2); white-space: nowrap; }
+.lt-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 2px 8px; display: flex; flex-direction: column; gap: 5px; scrollbar-width: thin; }
+.lt-line { display: flex; gap: 8px; padding: 8px 9px; border-radius: var(--r-md); font-size: 14px; line-height: 1.55; color: var(--ink2); }
+.lt-line.latest { background: var(--paper); color: var(--ink); font-weight: 600; }
+.lt-line.interim { color: var(--ink2); font-weight: 500; }
+.lt-sid { flex: none; color: var(--main); font: 600 12px ui-monospace, "SF Mono", Menlo, monospace; padding-top: 2px; }
+.lt-text { min-width: 0; overflow-wrap: break-word; }
+.lt-empty { margin: auto 0; padding: 24px 10px; color: var(--ink2); font-size: 14px; text-align: center; line-height: 1.6; }
+.lt-foot { flex: none; display: flex; justify-content: space-between; gap: 8px; padding: 9px 4px 2px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink2); }
+.live-note-wait { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 18vh 0 0; text-align: center; color: var(--ink2); }
+.live-note-wait p { margin: 0; color: var(--ink); font-size: 17px; font-weight: 600; }
+.live-note-wait span { font-size: 13.5px; max-width: 32em; line-height: 1.65; }
+.lnw-stack { width: min(380px, 100%); display: flex; flex-direction: column; gap: 9px; padding: 18px; background: var(--soft); border-radius: var(--r-blk); margin-bottom: 4px; }
+.lnw-stack i { display: block; height: 12px; border-radius: var(--r-sm); background: var(--soft2); animation: lnw-pulse 1.4s ease-in-out infinite; }
+.lnw-stack i:nth-child(2) { width: 78%; animation-delay: .18s; }
+.lnw-stack i:nth-child(3) { width: 56%; animation-delay: .36s; }
+@keyframes lt-wave { 0%, 100% { transform: scaleY(.55); } 50% { transform: scaleY(1.25); } }
+@keyframes lnw-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+@media (max-width: 1120px) {
+  #page.split { grid-template-columns: minmax(0, 1fr) 200px; gap: 16px 32px; }
+  #page.split > .left { position: relative; height: auto; grid-column: 1 / -1; padding: 16px 0 0; }
+  #page.split .live-transcript { max-height: 260px; margin-top: 12px; }
+}
+@media (max-width: 900px) {
+  #page.split { grid-template-columns: minmax(0, 1fr); }
+  #page.split > .rail { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lt-bars.on i, .lnw-stack i { animation: none; }
+}
+
 /* ---------- Overview ---------- */
 #page > .rail { position: sticky; z-index: 11; top: 0; height: 100vh; padding: 24px 0; display: flex; flex-direction: column; gap: 14px; }
 #stage { position: relative; flex: 1; min-height: 160px; }
