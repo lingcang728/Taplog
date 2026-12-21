@@ -54,12 +54,14 @@ import {
   clamp,
   cohesionSoftness,
   getGlassEngine,
+  isGlassEngineReady,
   lerp,
   mixRgb,
   rgbCss,
   smooth,
   stepSpring,
   surfaceColorOf,
+  onGlassEngineChange,
   onGlassTempo,
   tempoOf,
   type GlassTempo,
@@ -466,6 +468,15 @@ export function GlassReveal({ word, shown, keep = false, children }: { word: Rea
 
 /** The roots whose glass is being followed. */
 const followed = new WeakSet<Element>()
+/** Roots whose movement began while the WebGL engine was still compiling; followed once it is ready. */
+const pendingFollow = new Set<Element>()
+function drainPendingFollow() {
+  if (!pendingFollow.size) return
+  for (const root of [...pendingFollow]) {
+    pendingFollow.delete(root)
+    followGlass(root)
+  }
+}
 /**
  * Glass that CSS moves (a button that grows pushes the ones beside it) is told nothing: for as
  * long as anything under `root` moves, every glass host in it is measured at the start of the
@@ -475,7 +486,11 @@ const followed = new WeakSet<Element>()
  */
 export function followGlass(root: Element) {
   const engine = getGlassEngine()
-  if (!engine || followed.has(root)) return
+  if (!engine) {
+    pendingFollow.add(root)
+    return
+  }
+  if (followed.has(root)) return
   followed.add(root)
   const placed = new Map<Element, string>()
   let still = 0
@@ -536,6 +551,9 @@ export function GlassLayer({
   const tuneRef = useRef({ tint, blur, optics, restHeight })
   tuneRef.current = { tint, blur, optics, restHeight }
   const pokeRef = useRef<(() => void) | null>(null)
+  // The WebGL engine compiles its shader off the main thread on browsers that support it; until it is
+  // ready each glass keeps its CSS fallback, then this becomes true and the effect below attaches it.
+  const [engineReady, setEngineReady] = useState(() => !disabled && isGlassEngineReady())
   useEffect(() => pokeRef.current?.(), [droplet, tint, blur, optics, restHeight])
   // A pulse plays when the value changes, never for the one the glass was mounted with.
   const pulseRef = useRef<(() => void) | null>(null)
@@ -555,6 +573,23 @@ export function GlassLayer({
     lastPulse.current = pulse
     pulseRef.current?.()
   }, [pulse])
+
+  useEffect(() => {
+    if (disabled) {
+      setEngineReady(false)
+      return
+    }
+    if (engineReady) return
+    const sync = () => {
+      const ready = !!getGlassEngine()
+      if (ready) drainPendingFollow()
+      return ready
+    }
+    if (sync()) return
+    return onGlassEngineChange(() => {
+      if (sync()) setEngineReady(true)
+    })
+  }, [disabled, engineReady])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -1321,7 +1356,7 @@ export function GlassLayer({
       nodRef.current = null
       unlit()
     }
-  }, [material, backdrop, live, roomX, roomY, fixedWidth, except, trigger, disabled, swell, pull])
+  }, [material, backdrop, live, roomX, roomY, fixedWidth, except, trigger, disabled, swell, pull, engineReady])
 
   return (
     <>

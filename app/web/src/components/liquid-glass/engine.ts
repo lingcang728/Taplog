@@ -1694,25 +1694,51 @@ void main() {
 }
 `
 
-function createEngine(): GlassEngine | null {
+function compileShader(gl: WebGL2RenderingContext, type: number, src: string): WebGLShader | null {
+  const s = gl.createShader(type)
+  if (!s) return null
+  gl.shaderSource(s, src)
+  gl.compileShader(s)
+  return s
+}
+
+type ShaderSeed = {
+  glCanvas: HTMLCanvasElement
+  gl: WebGL2RenderingContext
+  vs: WebGLShader
+  fs: WebGLShader
+  program: WebGLProgram
+  /** KHR_parallel_shader_compile, when the browser can link without blocking the main thread. */
+  parallel: { COMPLETION_STATUS_KHR: number } | null
+}
+
+function openShaderSeed(): ShaderSeed | null {
   const glCanvas = document.createElement('canvas')
   const gl = glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false })
   if (!gl) return null
-  const compile = (type: number, src: string) => {
-    const s = gl.createShader(type)
-    if (!s) return null
-    gl.shaderSource(s, src)
-    gl.compileShader(s)
-    return s
-  }
-  const vs = compile(gl.VERTEX_SHADER, VERTEX)
+  const vs = compileShader(gl, gl.VERTEX_SHADER, VERTEX)
   // PATCH (Group 17): our continuous-curvature corners in place of roundRect (lib/glassCorners.ts).
-  const fs = compile(gl.FRAGMENT_SHADER, withAppCorners(FRAGMENT))
+  const fs = compileShader(gl, gl.FRAGMENT_SHADER, withAppCorners(FRAGMENT))
   const program = gl.createProgram()
   if (!vs || !fs || !program) return null
   gl.attachShader(program, vs)
   gl.attachShader(program, fs)
   gl.linkProgram(program)
+  return {
+    glCanvas,
+    gl,
+    vs,
+    fs,
+    program,
+    parallel: gl.getExtension('KHR_parallel_shader_compile') as { COMPLETION_STATUS_KHR: number } | null,
+  }
+}
+
+function createEngine(seed?: ShaderSeed): GlassEngine | null {
+  const opened = seed ?? openShaderSeed()
+  if (!opened) return null
+  const { glCanvas, gl, vs, fs, program } = opened
+  const compile = (type: number, src: string) => compileShader(gl, type, src)
   // A shader's own status is asked for only when linking fails: every such question waits for
   // the GPU, and a program that linked has answered it.
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
@@ -3583,10 +3609,76 @@ function createEngine(): GlassEngine | null {
 }
 
 let engine: GlassEngine | null | undefined
+let seedWait: { seed: ShaderSeed; timer: number } | null = null
+const engineChanged = new Set<() => void>()
 
-/** The shared engine (created on first use, client only). `null` = no WebGL2: use the CSS look. */
+/** Listen for the shared WebGL engine becoming ready (or failing to link). Returns an unsubscribe. */
+export function onGlassEngineChange(listener: () => void): () => void {
+  engineChanged.add(listener)
+  return () => engineChanged.delete(listener)
+}
+
+/** True once the shared WebGL engine is ready; does not start compiling. */
+export function isGlassEngineReady(): boolean {
+  return typeof window !== 'undefined' && !!engine
+}
+
+function notifyGlassEngine() {
+  for (const listener of [...engineChanged]) listener()
+}
+
+function finishGlassEngine(seed: ShaderSeed, linked: boolean) {
+  if (!linked) {
+    for (const s of [seed.vs, seed.fs]) if (!seed.gl.getShaderParameter(s, seed.gl.COMPILE_STATUS)) console.warn('[liquid-glass] shader failed to compile', seed.gl.getShaderInfoLog(s))
+    engine = null
+  } else {
+    engine = createEngine(seed)
+  }
+  notifyGlassEngine()
+}
+
+function startGlassEngine() {
+  const seed = openShaderSeed()
+  if (!seed) {
+    engine = null
+    notifyGlassEngine()
+    return
+  }
+  if (!seed.parallel) {
+    // No KHR_parallel_shader_compile: link synchronously as before (fast on Metal / GLES).
+    engine = createEngine(seed)
+    notifyGlassEngine()
+    return
+  }
+  // Poll the link instead of blocking on LINK_STATUS: on Windows (Chrome/Edge, ANGLE D3D11) compiling
+  // the glass shader takes seconds in the GPU process, and waiting for it here froze the whole page.
+  const check = () => {
+    if (!seedWait || seedWait.seed !== seed) return
+    let complete = false
+    try {
+      complete = !!seed.gl.getProgramParameter(seed.program, seed.parallel!.COMPLETION_STATUS_KHR)
+    } catch {
+      complete = true
+    }
+    if (!complete) {
+      seedWait.timer = window.setTimeout(check, 16)
+      return
+    }
+    seedWait = null
+    let linked = false
+    try {
+      linked = !!seed.gl.getProgramParameter(seed.program, seed.gl.LINK_STATUS)
+    } catch {
+      linked = false
+    }
+    finishGlassEngine(seed, linked)
+  }
+  seedWait = { seed, timer: window.setTimeout(check, 0) }
+}
+
+/** The shared engine (created on first use, client only). `null` = no WebGL2 or still compiling: CSS look. */
 export function getGlassEngine(): GlassEngine | null {
   if (typeof window === 'undefined') return null
-  if (engine === undefined) engine = createEngine()
-  return engine
+  if (engine === undefined && !seedWait) startGlassEngine()
+  return engine ?? null
 }

@@ -10,30 +10,15 @@ import { CAPSULE, cornerN } from "./tokens";
  *    the same as `capsulePath` in shape.ts and the `clip-path: shape(...)` capsules in styles.css;
  *  - any other rounded box gets superellipse corners with n = 2^--corner-k, as `corner-shape: var(--corner)`;
  *  - a true circle stays a circle.
+ *
+ * The capsule end is an anisotropic superellipse fitted to the token curve (CAP_N = 2.4, CAP_RX = 2 * a;
+ * max field error about 3.5% of the short half-height) and evaluated in the same closed-form pass as the
+ * regular superellipse. Do not turn it back into a per-point capsule loop or a second distance function:
+ * ANGLE's Direct3D 11 shader compiler (Chrome/Edge on Windows) takes minutes and gigabytes on that,
+ * freezing every Windows browser, while this single closed-form function links in seconds. The engine polls
+ * the link asynchronously when KHR_parallel_shader_compile exists (see engine.ts), so even that wait never
+ * blocks the page; macOS (Metal) and Android/iOS (Metal/GLES) compile it quickly.
  */
-
-/** One quarter of the capsule's end, (in from the end, in from the side) in units of the short side. */
-function capsuleQuarter(): [number, number][] {
-  const { a, b, c, d, e, r } = CAPSULE;
-  const pts: [number, number][] = [];
-  // The cubic from the straight side into the arc.
-  for (let i = 0; i <= 12; i++) {
-    const t = i / 12;
-    const m = 1 - t;
-    const u = m * m * m * a + 3 * m * m * t * b + 3 * m * t * t * c + t * t * t * d;
-    const v = t * t * t * e; // the first three control points lie on the side (v = 0)
-    pts.push([u, v]);
-  }
-  // The arc from there to the tip of the end, on the middle line.
-  const cx = d + Math.sqrt(r * r - (0.5 - e) ** 2);
-  const from = Math.atan2(e - 0.5, d - cx);
-  for (let i = 1; i <= 8; i++) {
-    const ang = from + ((-Math.PI - from) * i) / 8;
-    pts.push([cx + r * Math.cos(ang), 0.5 + r * Math.sin(ang)]);
-  }
-  pts[pts.length - 1] = [Math.max(0, pts[pts.length - 1][0]), 0.5];
-  return pts;
-}
 
 const ORIGINAL = `float roundRect(vec2 p, vec2 b, float r) {
   vec2 q = abs(p) - b + r;
@@ -41,56 +26,27 @@ const ORIGINAL = `float roundRect(vec2 p, vec2 b, float r) {
 }`;
 
 function glsl(): string {
-  const cap = capsuleQuarter();
   const f = (x: number) => x.toFixed(5);
   return `// Continuous-curvature corners (app/web/src/lib/glassCorners.ts), in place of quarter circles.
 const float CORNER_N = ${f(cornerN())};
-const float CAP_A = ${f(CAPSULE.a)};
-const int CAP_COUNT = ${cap.length};
-const vec2 CAP[${cap.length}] = vec2[${cap.length}](${cap.map(([u, v]) => `vec2(${f(u)}, ${f(v)})`).join(", ")});
-float circleRect(vec2 p, vec2 b, float r) {
-  vec2 q = abs(p) - b + r;
-  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
-}
-float segDist(vec2 p, vec2 a, vec2 b) {
-  vec2 ab = b - a;
-  return length(p - a - ab * clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-9), 0.0, 1.0));
-}
-// A lying capsule (b.x > b.y): the end's curve as a polyline of the exact curve, signed by which side of it p is.
-float capsuleRect(vec2 p, vec2 b) {
-  float h = 2.0 * b.y;
-  vec2 q = abs(p);
-  vec2 w = vec2(b.x - q.x, b.y - q.y);
-  float side = CAP_A * h;
-  float d = segDist(w, vec2(side, 0.0), vec2(b.x + h, 0.0));
-  float edge = 0.0;
-  for (int i = 0; i < CAP_COUNT - 1; i++) {
-    vec2 a0 = CAP[i] * h;
-    vec2 a1 = CAP[i + 1] * h;
-    d = min(d, segDist(w, a0, a1));
-    if (w.x <= a0.x && w.x >= a1.x) edge = mix(a0.y, a1.y, (a0.x - w.x) / max(a0.x - a1.x, 1e-6));
-  }
-  bool inside = w.x >= side ? w.y > 0.0 : (w.x >= 0.0 && w.y > edge);
-  return inside ? -d : d;
-}
-// Superellipse corners |x|^n + |y|^n = r^n, the distance taken along the field's gradient.
-float superRect(vec2 p, vec2 b, float r) {
-  vec2 q = abs(p) - b + r;
-  if (r > 1e-4 && q.x > 0.0 && q.y > 0.0) {
-    vec2 t = q / r;
-    float k = pow(pow(t.x, CORNER_N) + pow(t.y, CORNER_N), 1.0 / CORNER_N);
-    vec2 g = pow(t / max(k, 1e-6), vec2(CORNER_N - 1.0));
-    return r * (k - 1.0) / max(length(g), 1e-3);
-  }
-  return max(q.x, q.y) - r;
-}
+const float CAP_N = 2.40000;
+const float CAP_RX = ${f(2 * CAPSULE.a)};
 float roundRect(vec2 p, vec2 b, float r) {
   float s = min(b.x, b.y);
-  if (r >= 0.9 * s) {
-    if (abs(b.x - b.y) < 0.02 * s) return circleRect(p, b, r);
-    return b.x > b.y ? capsuleRect(p, b) : capsuleRect(p.yx, b.yx);
+  float circle = (1.0 - step(0.02 * s, abs(b.x - b.y))) * step(0.9 * s, r);
+  float cap = step(0.9 * s, r) * step(0.02 * s, abs(b.x - b.y));
+  float n = mix(mix(CORNER_N, 2.0, circle), CAP_N, cap);
+  vec2 capR = b.x >= b.y ? vec2(min(CAP_RX * s, b.x), s) : vec2(s, min(CAP_RX * s, b.y));
+  vec2 rr = mix(vec2(r), capR, cap);
+  vec2 q = abs(p) - b + rr;
+  if (min(rr.x, rr.y) > 1e-4 && q.x > 0.0 && q.y > 0.0) {
+    vec2 ir = 1.0 / rr;
+    vec2 t = q * ir;
+    float k = pow(pow(t.x, n) + pow(t.y, n), 1.0 / n);
+    vec2 g = pow(t / max(k, 1e-6), vec2(n - 1.0)) * ir;
+    return (k - 1.0) / max(length(g), 1e-9);
   }
-  return superRect(p, b, r);
+  return max(q.x - rr.x, q.y - rr.y);
 }`;
 }
 
