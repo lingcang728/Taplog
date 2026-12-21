@@ -12,7 +12,7 @@ import {
   updateMeta,
   writeNote,
 } from "../store.js";
-import { validateBlock, validateSectionCss } from "../validate.js";
+import { validateBlock } from "../validate.js";
 import type {
   NoteBlock,
   NoteDocument,
@@ -82,14 +82,11 @@ const PlainSchema = Type.Array(
     text: Type.String(),
     s: Type.Array(Type.Number(), { minItems: 2, maxItems: 2, description: "[startSentenceId, endSentenceId]" }),
   }),
-  { minItems: 1, description: "2-4 plain text lines carrying the same facts as html, each with its own sentence range" }
+  { minItems: 1, description: "2-4 plain text lines carrying the same facts as ui, each with its own sentence range" }
 );
 
 const SaveSectionParams = Type.Object({
   sectionId: Type.String(),
-  sectionCss: Type.Optional(
-    Type.String({ description: "Optional custom CSS scoped strictly under .sec-<sectionId>" })
-  ),
   blocks: Type.Array(
     Type.Object({
       id: Type.String(),
@@ -100,9 +97,9 @@ const SaveSectionParams = Type.Object({
             "The idea in 1-4 words (Chinese: at most 8 characters), in the talk's language, e.g. 'all-reduce' or 'data parallelism'. A label, not a sentence.",
         })
       ),
-      html: Type.String({
+      ui: Type.String({
         description:
-          "Diagram-first HTML/CSS/SVG following visual-note-rules.md. Wrap visuals in <figure class='fig' data-visual-type='...' data-visual-relation='...' data-visual-source='...'>.",
+          "Intelligent UI source: Markdown + {{ JS }} + JSX primitives following visual-note-rules.md. Put s='start-end' citations on every visible part.",
       }),
       plain: PlainSchema,
       sources: Type.Array(SourceSchema, { minItems: 1 }),
@@ -133,7 +130,7 @@ interface RewriteCheckpoint {
   };
   completedSections: Record<
     string,
-    { sectionCss: string; blocks: NoteBlock[] }
+    { sectionCss?: string; blocks: NoteBlock[] }
   >;
 }
 
@@ -361,21 +358,21 @@ export async function runFullRewriteAgent(
         name: "save_section_blocks",
         label: `Save section ${sec.id}`,
         description:
-          "Validate and persist all visual blocks and scoped CSS for this section.",
+          "Validate and persist all visual blocks for this section.",
         parameters: SaveSectionParams,
         execute: async (_id, params) => {
-          const errs: string[] = [...validateSectionCss(params.sectionCss)];
+          const errs: string[] = [];
           const built: NoteBlock[] = [];
           for (const b of params.blocks) {
-            if (!b.html || !b.html.trim()) {
-              errs.push(`Block ${b.id}: html must be non-empty visual markup`);
+            if (!b.ui || !b.ui.trim()) {
+              errs.push(`Block ${b.id}: ui must be non-empty Intelligent UI source`);
             }
             const blk: NoteBlock = {
               id: b.id,
               section: sec.id,
               title: b.title,
               topic: b.topic?.trim() || undefined,
-              html: b.html,
+              ui: b.ui,
               plain: b.plain as PlainItem[],
               sources: b.sources as NoteSource[],
               rev: 1,
@@ -399,7 +396,7 @@ export async function runFullRewriteAgent(
             };
           }
           ckpt.completedSections[sec.id] = {
-            sectionCss: params.sectionCss || "",
+            sectionCss: "",
             blocks: built,
           };
           saveCkpt();
@@ -435,7 +432,7 @@ export async function runFullRewriteAgent(
             2
           )}\n\nVALID SENTENCE ID RANGE: 1..${
             sentences.length
-          }\n\nSECTION TO BUILD (scope custom CSS strictly under .sec-${sec.id}):\n${JSON.stringify(
+          }\n\nSECTION TO BUILD:\n${JSON.stringify(
             sec,
             null,
             2

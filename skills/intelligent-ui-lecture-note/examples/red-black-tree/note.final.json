@@ -1,0 +1,208 @@
+{
+  "version": "final",
+  "model": "example",
+  "generatedAt": "2026-12-21T00:00:00.000Z",
+  "title": "红黑树：先染红，再看叔节点",
+  "lead": "红黑树用两条颜色性质把树压得接近平衡：插入先染红再看叔节点，删除黑色节点后修复黑高，三种操作都是 O(log n)。",
+  "colorCues": "内容线索是红黑节点与树形：theme（松青）画树形主线和结论；c1（朱红）固定表示红节点、红红冲突和黑高被破坏；c2（靛蓝）表示插入修正的旋转与变色；c3（紫）留给删除与黑高修复；caveat（橙）只表示后文补充的边界。",
+  "palette": {
+    "theme": "#2f7d6e",
+    "themeSoft": "#dff1ec",
+    "c1": "#c63f4f",
+    "c1Soft": "#fbe6e8",
+    "c2": "#3b6fb0",
+    "c2Soft": "#e3eef9",
+    "c3": "#7b5ea7",
+    "c3Soft": "#efe9f8"
+  },
+  "sections": [
+    {
+      "id": "s1",
+      "title": "红黑树：插入、修正与删除",
+      "sectionCss": ""
+    }
+  ],
+  "blocks": [
+    {
+      "id": "b1",
+      "section": "s1",
+      "title": "红黑树的两条性质",
+      "topic": "两条性质",
+      "ui": "两条性质落在一棵具体的小树上，就是下面这样。\n\n<Card tone=\"soft\" s=\"1-3\">\n  <Svg viewBox=\"0 0 640 380\" label=\"红黑树示例：红节点 10、30 的孩子都是黑，每条根到叶路径都有 2 个黑节点\" s=\"1-3\">\n    <Line x1={320} y1={88} x2={170} y2={188} stroke=\"line\" strokeWidth={2} />\n    <Line x1={320} y1={88} x2={470} y2={188} stroke=\"line\" strokeWidth={2} />\n    <Line x1={170} y1={188} x2={90} y2={278} stroke=\"line\" strokeWidth={2} />\n    <Line x1={170} y1={188} x2={250} y2={278} stroke=\"line\" strokeWidth={2} />\n    <Line x1={470} y1={188} x2={390} y2={278} stroke=\"line\" strokeWidth={2} />\n    <Line x1={470} y1={188} x2={550} y2={278} stroke=\"line\" strokeWidth={2} />\n    <SvgText x={320} y={34} size={18} fill=\"ink2\" anchor=\"middle\" weight={600}>每条根到叶路径：2 个黑节点</SvgText>\n    <Circle cx={320} cy={88} r={28} fill=\"ink\" />\n    <SvgText x={320} y={95} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>20</SvgText>\n    <Circle cx={170} cy={188} r={26} fill=\"c1\" />\n    <SvgText x={170} y={195} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>10</SvgText>\n    <Circle cx={470} cy={188} r={26} fill=\"c1\" />\n    <SvgText x={470} y={195} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>30</SvgText>\n    <Circle cx={90} cy={278} r={24} fill=\"ink\" />\n    <SvgText x={90} y={285} size={17} fill=\"paper\" anchor=\"middle\" weight={600}>5</SvgText>\n    <Circle cx={250} cy={278} r={24} fill=\"ink\" />\n    <SvgText x={250} y={285} size={17} fill=\"paper\" anchor=\"middle\" weight={600}>15</SvgText>\n    <Circle cx={390} cy={278} r={24} fill=\"ink\" />\n    <SvgText x={390} y={285} size={17} fill=\"paper\" anchor=\"middle\" weight={600}>25</SvgText>\n    <Circle cx={550} cy={278} r={24} fill=\"ink\" />\n    <SvgText x={550} y={285} size={17} fill=\"paper\" anchor=\"middle\" weight={600}>35</SvgText>\n    <SvgText x={90} y={332} size={17} fill=\"ink2\" anchor=\"middle\">2 黑</SvgText>\n    <SvgText x={250} y={332} size={17} fill=\"ink2\" anchor=\"middle\">2 黑</SvgText>\n    <SvgText x={390} y={332} size={17} fill=\"ink2\" anchor=\"middle\">2 黑</SvgText>\n    <SvgText x={550} y={332} size={17} fill=\"ink2\" anchor=\"middle\">2 黑</SvgText>\n    <SvgText x={320} y={368} size={17} fill=\"ink2\" anchor=\"middle\">红节点 10、30 的孩子都是黑</SvgText>\n  </Svg>\n  <Table\n    head={[\"性质\", \"约束\", \"示例树\"]}\n    rows={[\n      { cells: [\"无连续红节点\", \"红节点的孩子必须为黑，父节点也必为黑\", \"红节点 10、30 的孩子 5、15、25、35 都是黑\"], s: \"2-2\" },\n      { cells: [\"黑高一致\", \"任一节点到叶的各条路径黑色节点数相同\", \"四条根到叶路径都含 2 个黑节点\"], s: \"3-3\" }\n    ]}\n    s=\"2-3\"\n  />\n</Card>",
+      "plain": [
+        {
+          "text": "红黑树在二叉搜索树的基础上给每个节点加上红或黑两种颜色。",
+          "s": [
+            1,
+            1
+          ]
+        },
+        {
+          "text": "无连续红节点：红节点的孩子必须为黑，父节点也必为黑；示例树根节点 20 为黑，红节点 10、30 的孩子 5、15、25、35 都是黑。",
+          "s": [
+            2,
+            2
+          ]
+        },
+        {
+          "text": "黑高一致：从任一节点到叶的每条路径黑色节点数相同；示例树四条根到叶路径都含 2 个黑节点。",
+          "s": [
+            3,
+            3
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "sentences": [
+            1,
+            3
+          ],
+          "kind": "main"
+        }
+      ],
+      "rev": 1
+    },
+    {
+      "id": "b2",
+      "section": "s1",
+      "title": "插入：一律先染红",
+      "topic": "插入先染红",
+      "ui": "新节点插到树底，先染红还是先染黑，结果不一样。\n\n{{ const [mode, setMode] = useState(\"base\") }}\n{{ const nodeFill = mode === \"red\" ? \"c1\" : mode === \"black\" ? \"ink\" : \"paper\"; const nodeText = mode === \"base\" ? \"muted\" : \"paper\"; const nodeStroke = mode === \"base\" ? \"muted\" : \"none\"; const edgeStroke = mode === \"black\" ? \"c1\" : \"line\"; const edgeDash = mode === \"base\" ? \"6 6\" : \"none\"; const pathValue = mode === \"base\" ? \"—\" : mode === \"black\" ? \"3 黑\" : \"2 黑\"; const pathTone = mode === \"black\" ? \"c1\" : \"theme\"; const statusTone = mode === \"black\" ? \"c1\" : \"theme\"; const pathLabel = mode === \"black\" ? \"20 → 30 → 25：3 黑\" : mode === \"red\" ? \"20 → 30 → 25：2 黑\" : \"25 尚未插入\"; const statusLabel = mode === \"base\" ? \"待插入\" : mode === \"red\" ? \"25 为红\" : \"25 为黑\"; const redVariant = mode === \"red\" ? \"primary\" : \"soft\"; const blackVariant = mode === \"black\" ? \"primary\" : \"soft\"; }}\n\n<Card tone=\"soft\" s=\"4-6\">\n  <Row gap=\"sm\" align=\"center\" s=\"4-6\">\n    <Button variant={redVariant} onClick={() => setMode(\"red\")} s=\"4-4\">插入为红色</Button>\n    <Button variant={blackVariant} onClick={() => setMode(\"black\")} s=\"5-5\">插入为黑色</Button>\n    <Button variant=\"soft\" onClick={() => setMode(\"base\")} disabled={mode === \"base\"} s=\"4-6\">复原</Button>\n  </Row>\n  <Svg viewBox=\"0 0 640 360\" label=\"把 25 以红色或黑色插入 30 的左下，比较两条路径的黑节点数\" s=\"4-6\">\n    <SvgText x={320} y={34} size={18} fill=\"ink2\" anchor=\"middle\" weight={600}>在 30 的左下插入 25</SvgText>\n    <Line x1={320} y1={78} x2={190} y2={184} stroke=\"line\" strokeWidth={2} />\n    <Line x1={320} y1={78} x2={450} y2={184} stroke=\"line\" strokeWidth={2} />\n    <Line x1={450} y1={184} x2={360} y2={278} stroke={edgeStroke} strokeWidth={2} dash={edgeDash} />\n    <Circle cx={320} cy={78} r={28} fill=\"ink\" />\n    <SvgText x={320} y={85} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>20</SvgText>\n    <Circle cx={190} cy={184} r={28} fill=\"ink\" />\n    <SvgText x={190} y={191} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>10</SvgText>\n    <Circle cx={450} cy={184} r={28} fill=\"ink\" />\n    <SvgText x={450} y={191} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>30</SvgText>\n    <Circle cx={360} cy={278} r={28} fill={nodeFill} stroke={nodeStroke} strokeWidth={2} />\n    <SvgText x={360} y={285} size={18} fill={nodeText} anchor=\"middle\" weight={600}>25</SvgText>\n    <SvgText x={470} y={338} size={17} fill={pathTone} anchor=\"middle\">${pathLabel}</SvgText>\n  </Svg>\n  <Row gap=\"md\" s=\"4-6\">\n    <Stat label=\"路径 20 → 10\" value=\"2 黑\" tone=\"ink\" s=\"4-4\" />\n    <Stat label=\"路径 20 → 30 → 25\" value={pathValue} tone={pathTone} s=\"5-6\" />\n    <Stat label=\"当前状态\" value={statusLabel} tone={statusTone} s=\"4-6\" />\n  </Row>\n  <When show={mode === \"base\"}>\n    <Text tone=\"muted\" s=\"4-6\">基准树每条根到叶路径都含 **2 个黑节点**。点上面按钮，切换 25 的插入颜色。</Text>\n  </When>\n  <When show={mode === \"red\"}>\n    <Text tone=\"theme\" s=\"4-6\">以**红色**插入：父节点 30 是黑色，没有红红相邻；所有路径仍是 **2 个黑节点**，不需要修正。</Text>\n  </When>\n  <When show={mode === \"black\"}>\n    <Text tone=\"c1\" s=\"5-5\">以**黑色**插入：路径 20 → 30 → 25 变成 **3 个黑节点**，其余路径仍是 2 个，黑高一致被破坏。</Text>\n  </When>\n</Card>",
+      "plain": [
+        {
+          "text": "新节点总是先以红色插入。",
+          "s": [
+            4,
+            4
+          ]
+        },
+        {
+          "text": "基准树每条根到叶路径都含 2 个黑节点；把 25 插到 30 的左下，插成红色时各路径仍是 2 个黑节点，父节点 30 为黑，没有红红相邻，不需要修正。",
+          "s": [
+            4,
+            6
+          ]
+        },
+        {
+          "text": "同一位置插成黑色时，路径 20 → 30 → 25 变成 3 个黑节点，其余路径仍是 2 个，黑高一致被破坏。",
+          "s": [
+            5,
+            5
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "sentences": [
+            4,
+            6
+          ],
+          "kind": "main"
+        }
+      ],
+      "rev": 1
+    },
+    {
+      "id": "b3",
+      "section": "s1",
+      "title": "插入修正：先看叔节点 S 的颜色",
+      "topic": "插入修正",
+      "ui": "下面把三种插入修正情形放在一起对照。\n\n{{ const [step, setStep] = useState(0) }}\n\n<Stack gap=\"md\">\n  <Card tone=\"soft\" s=\"7-11\">\n    <Row gap=\"sm\" align=\"center\" s=\"7-11\">\n      <Badge tone=\"theme\" s=\"7-11\">第 ${step + 1} / 3 步</Badge>\n      <Button variant=\"soft\" onClick={() => setStep(Math.max(0, step - 1))} disabled={step === 0} s=\"7-11\">上一步</Button>\n      <Button variant=\"primary\" onClick={() => setStep(Math.min(2, step + 1))} disabled={step === 2} s=\"7-11\">下一步</Button>\n      <Button variant=\"soft\" onClick={() => setStep(0)} disabled={step === 0} s=\"7-11\">回到开始</Button>\n    </Row>\n    <When show={step === 0}>\n      <Stack gap=\"sm\">\n        <Svg viewBox=\"0 0 640 300\" label=\"外侧情形：叔节点 S 为黑，X 在 P 外侧，绕 G 单旋后 P 升为新根并染黑，X 和 G 染红\" s=\"8-8\">\n          <SvgText x={150} y={32} size={17} fill=\"ink2\" anchor=\"middle\" weight={600}>修正前 · 外侧</SvgText>\n          <SvgText x={490} y={32} size={17} fill=\"ink2\" anchor=\"middle\" weight={600}>修正后</SvgText>\n          <Line x1={150} y1={78} x2={96} y2={156} stroke=\"line\" strokeWidth={2} />\n          <Line x1={150} y1={78} x2={204} y2={156} stroke=\"line\" strokeWidth={2} />\n          <Line x1={96} y1={156} x2={58} y2={228} stroke=\"line\" strokeWidth={2} />\n          <Line x1={96} y1={156} x2={132} y2={228} stroke=\"line\" strokeWidth={2} />\n          <Line x1={490} y1={78} x2={426} y2={156} stroke=\"line\" strokeWidth={2} />\n          <Line x1={490} y1={78} x2={554} y2={156} stroke=\"line\" strokeWidth={2} />\n          <Arrow x1={276} y1={130} x2={364} y2={130} stroke=\"c2\" strokeWidth={2} />\n          <Circle cx={150} cy={78} r={24} fill=\"ink\" />\n          <SvgText x={150} y={84} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>G</SvgText>\n          <Circle cx={96} cy={156} r={24} fill=\"c1\" />\n          <SvgText x={96} y={162} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>P</SvgText>\n          <Circle cx={204} cy={156} r={24} fill=\"ink\" />\n          <SvgText x={204} y={162} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>S</SvgText>\n          <Circle cx={58} cy={228} r={22} fill=\"c1\" />\n          <SvgText x={58} y={234} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>X</SvgText>\n          <Circle cx={132} cy={228} r={20} fill=\"soft2\" stroke=\"line\" strokeWidth={1} />\n          <SvgText x={132} y={234} size={16} fill=\"muted\" anchor=\"middle\">c</SvgText>\n          <Circle cx={490} cy={78} r={24} fill=\"ink\" />\n          <SvgText x={490} y={84} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>P</SvgText>\n          <Circle cx={426} cy={156} r={22} fill=\"c1\" />\n          <SvgText x={426} y={162} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>X</SvgText>\n          <Circle cx={554} cy={156} r={24} fill=\"c1\" />\n          <SvgText x={554} y={162} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>G</SvgText>\n          <SvgText x={320} y={110} size={16} fill=\"c2\" anchor=\"middle\" weight={600}>绕 G 单旋</SvgText>\n          <SvgText x={320} y={178} size={16} fill=\"ink2\" anchor=\"middle\">P 染黑</SvgText>\n          <SvgText x={320} y={200} size={16} fill=\"ink2\" anchor=\"middle\">X、G 染红</SvgText>\n        </Svg>\n        <Text s=\"8-8\">S 为黑、X 在 P 外侧：绕 G 单旋，P 升为新根并染黑，X 和 G 染红。</Text>\n      </Stack>\n    </When>\n    <When show={step === 1}>\n      <Stack gap=\"sm\">\n        <Svg viewBox=\"0 0 640 300\" label=\"内侧情形：叔节点 S 为黑，X 在 P 内侧，先绕 P 再绕 G 双旋后 X 升为新根并染黑，P 和 G 染红\" s=\"9-9\">\n          <SvgText x={150} y={32} size={17} fill=\"ink2\" anchor=\"middle\" weight={600}>修正前 · 内侧</SvgText>\n          <SvgText x={490} y={32} size={17} fill=\"ink2\" anchor=\"middle\" weight={600}>修正后</SvgText>\n          <Line x1={150} y1={78} x2={96} y2={156} stroke=\"line\" strokeWidth={2} />\n          <Line x1={150} y1={78} x2={204} y2={156} stroke=\"line\" strokeWidth={2} />\n          <Line x1={96} y1={156} x2={58} y2={228} stroke=\"line\" strokeWidth={2} />\n          <Line x1={96} y1={156} x2={132} y2={228} stroke=\"line\" strokeWidth={2} />\n          <Line x1={490} y1={78} x2={426} y2={156} stroke=\"line\" strokeWidth={2} />\n          <Line x1={490} y1={78} x2={554} y2={156} stroke=\"line\" strokeWidth={2} />\n          <Arrow x1={276} y1={130} x2={364} y2={130} stroke=\"c2\" strokeWidth={2} />\n          <Circle cx={150} cy={78} r={24} fill=\"ink\" />\n          <SvgText x={150} y={84} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>G</SvgText>\n          <Circle cx={96} cy={156} r={24} fill=\"c1\" />\n          <SvgText x={96} y={162} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>P</SvgText>\n          <Circle cx={204} cy={156} r={24} fill=\"ink\" />\n          <SvgText x={204} y={162} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>S</SvgText>\n          <Circle cx={58} cy={228} r={20} fill=\"soft2\" stroke=\"line\" strokeWidth={1} />\n          <SvgText x={58} y={234} size={16} fill=\"muted\" anchor=\"middle\">a</SvgText>\n          <Circle cx={132} cy={228} r={22} fill=\"c1\" />\n          <SvgText x={132} y={234} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>X</SvgText>\n          <Circle cx={490} cy={78} r={24} fill=\"ink\" />\n          <SvgText x={490} y={84} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>X</SvgText>\n          <Circle cx={426} cy={156} r={24} fill=\"c1\" />\n          <SvgText x={426} y={162} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>P</SvgText>\n          <Circle cx={554} cy={156} r={24} fill=\"c1\" />\n          <SvgText x={554} y={162} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>G</SvgText>\n          <SvgText x={320} y={110} size={16} fill=\"c2\" anchor=\"middle\" weight={600}>先绕 P，再绕 G</SvgText>\n          <SvgText x={320} y={178} size={16} fill=\"ink2\" anchor=\"middle\">X 染黑</SvgText>\n          <SvgText x={320} y={200} size={16} fill=\"ink2\" anchor=\"middle\">P、G 染红</SvgText>\n        </Svg>\n        <Text s=\"9-9\">S 为黑、X 在 P 内侧：先绕 P 再绕 G 双旋，X 升为新根并染黑，P 和 G 染红。</Text>\n      </Stack>\n    </When>\n    <When show={step === 2}>\n      <Stack gap=\"sm\">\n        <Svg viewBox=\"0 0 640 300\" label=\"叔节点 S 为红：只变色不旋转，P 和 S 染黑、G 染红，冲突可能上移到 G 的父节点\" s=\"10-11\">\n          <SvgText x={150} y={32} size={17} fill=\"ink2\" anchor=\"middle\" weight={600}>修正前 · S 为红</SvgText>\n          <SvgText x={490} y={32} size={17} fill=\"ink2\" anchor=\"middle\" weight={600}>修正后</SvgText>\n          <Line x1={150} y1={78} x2={96} y2={156} stroke=\"line\" strokeWidth={2} />\n          <Line x1={150} y1={78} x2={204} y2={156} stroke=\"line\" strokeWidth={2} />\n          <Line x1={96} y1={156} x2={58} y2={228} stroke=\"line\" strokeWidth={2} />\n          <Line x1={96} y1={156} x2={132} y2={228} stroke=\"line\" strokeWidth={2} />\n          <Line x1={490} y1={78} x2={436} y2={156} stroke=\"line\" strokeWidth={2} />\n          <Line x1={490} y1={78} x2={544} y2={156} stroke=\"line\" strokeWidth={2} />\n          <Line x1={436} y1={156} x2={402} y2={228} stroke=\"line\" strokeWidth={2} />\n          <Line x1={436} y1={156} x2={470} y2={228} stroke=\"line\" strokeWidth={2} />\n          <Arrow x1={276} y1={130} x2={364} y2={130} stroke=\"c2\" strokeWidth={2} />\n          <Circle cx={150} cy={78} r={24} fill=\"ink\" />\n          <SvgText x={150} y={84} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>G</SvgText>\n          <Circle cx={96} cy={156} r={24} fill=\"c1\" />\n          <SvgText x={96} y={162} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>P</SvgText>\n          <Circle cx={204} cy={156} r={24} fill=\"c1\" />\n          <SvgText x={204} y={162} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>S</SvgText>\n          <Circle cx={58} cy={228} r={22} fill=\"c1\" />\n          <SvgText x={58} y={234} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>X</SvgText>\n          <Circle cx={132} cy={228} r={20} fill=\"soft2\" stroke=\"line\" strokeWidth={1} />\n          <SvgText x={132} y={234} size={16} fill=\"muted\" anchor=\"middle\">c</SvgText>\n          <Circle cx={490} cy={78} r={24} fill=\"c1\" />\n          <SvgText x={490} y={84} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>G</SvgText>\n          <Circle cx={436} cy={156} r={24} fill=\"ink\" />\n          <SvgText x={436} y={162} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>P</SvgText>\n          <Circle cx={544} cy={156} r={24} fill=\"ink\" />\n          <SvgText x={544} y={162} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>S</SvgText>\n          <Circle cx={402} cy={228} r={22} fill=\"c1\" />\n          <SvgText x={402} y={234} size={18} fill=\"paper\" anchor=\"middle\" weight={600}>X</SvgText>\n          <Circle cx={470} cy={228} r={20} fill=\"soft2\" stroke=\"line\" strokeWidth={1} />\n          <SvgText x={470} y={234} size={16} fill=\"muted\" anchor=\"middle\">c</SvgText>\n          <SvgText x={320} y={110} size={16} fill=\"c2\" anchor=\"middle\" weight={600}>只变色</SvgText>\n          <SvgText x={320} y={178} size={16} fill=\"ink2\" anchor=\"middle\">P、S 染黑</SvgText>\n          <SvgText x={320} y={200} size={16} fill=\"ink2\" anchor=\"middle\">G 染红</SvgText>\n        </Svg>\n        <Text s=\"10-11\">S 为红：只变色不旋转，P、S 染黑，G 染红；G 变红后若父也是红，冲突上移，逐层重复到根。</Text>\n      </Stack>\n    </When>\n  </Card>\n  <Table\n    head={[\"情形\", \"叔节点 S\", \"动作\", \"结果\"]}\n    rows={[\n      { cells: [\"X 在 P 外侧\", \"黑\", \"绕 G 单旋：P 染黑升为新根，X、G 染红\", \"一轮旋转定型\"], s: \"8-8\" },\n      { cells: [\"X 在 P 内侧\", \"黑\", \"先绕 P 再绕 G 双旋：X 染黑升为新根，P、G 染红\", \"一轮旋转定型\"], s: \"9-9\" },\n      { cells: [\"任意一侧\", \"红\", \"只变色：P、S 染黑，G 染红\", \"冲突上移，沿祖先链重复到根\"], s: \"10-11\" }\n    ]}\n    s=\"8-11\"\n  />\n  <Card tone=\"caveat\" s=\"18-18\" k=\"caveat\">\n    <Text s=\"18-18\" k=\"caveat\">**后来补充**：叔节点 S 不存在（空）时按黑色处理；X 在 P 的左右两侧互为镜像，做法对称。</Text>\n  </Card>\n</Stack>",
+      "plain": [
+        {
+          "text": "只有父节点 P 为红才需要修正，此时祖父 G 必为黑；修正只靠旋转和变色两种动作。",
+          "s": [
+            7,
+            7
+          ]
+        },
+        {
+          "text": "S 为黑且 X 在 P 外侧：绕 G 单旋，P 染黑升为新根，X、G 染红；X 在内侧：先绕 P 再绕 G 双旋，X 染黑升为新根，P、G 染红。",
+          "s": [
+            8,
+            9
+          ]
+        },
+        {
+          "text": "S 为红：只变色不旋转，P、S 染黑，G 染红；G 变红后若父也红，冲突上移，沿祖先链逐层重复到根。",
+          "s": [
+            10,
+            11
+          ]
+        },
+        {
+          "text": "后来补充：叔节点 S 不存在（空）时按黑色处理；X 在 P 的左右两侧互为镜像。",
+          "s": [
+            18,
+            18
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "sentences": [
+            7,
+            11
+          ],
+          "kind": "main"
+        },
+        {
+          "sentences": [
+            18,
+            18
+          ],
+          "kind": "caveat"
+        }
+      ],
+      "rev": 1
+    },
+    {
+      "id": "b4",
+      "section": "s1",
+      "title": "删除：黑色节点摘除后修复黑高",
+      "topic": "删除与高度",
+      "ui": "删除可能发生在树的任何位置，摘掉黑色节点后还要修复黑高。\n\n<Stack gap=\"md\">\n  <Card tone=\"soft\" s=\"12-16\">\n    <Code\n      lines={[\n        \"找到逻辑删除点 v：包含待删值的节点\",\n        \"找结构删除点 u：右子树最小节点（或左子树最大节点）\",\n        \"把 u 的键复制进 v，再物理摘除 u\",\n        \"若 u 是黑色：到附近找红节点\",\n        \"找到 → 旋转染色，就地解决；找不到 → 失衡上移一层\"\n      ]}\n      highlight={[4, 5]}\n      s=\"12-15\"\n    />\n    <Divider s=\"12-16\" />\n    <Table\n      head={[\"情形\", \"动作\", \"结果\"]}\n      rows={[\n        { cells: [\"结构点是红色（如删 85）\", \"直接摘除\", \"各路径黑节点数不变，无需修复\"], s: \"13-13\" },\n        { cells: [\"摘除黑色节点，附近找到红节点\", \"旋转 + 染色\", \"就地解决（删 40 用双旋；删 60 单旋后把新根染黑）\"], s: \"14-16\" },\n        { cells: [\"附近找不到可用红节点\", \"不旋转，失衡上移一层\", \"父节点成为新失衡点，传到根结束\"], s: \"15-15\" }\n      ]}\n      s=\"13-16\"\n    />\n  </Card>\n  <Card tone=\"theme\" s=\"17-17\">\n    <Row gap=\"md\" align=\"center\" s=\"17-17\">\n      <Icon name=\"git-branch\" size=\"big\" tone=\"theme\" s=\"17-17\" />\n      <Stack gap=\"sm\">\n        <Text size=\"lg\" s=\"17-17\">两条性质把树高限制在 **2·log₂n + 1** 以内。</Text>\n        <Text tone=\"muted\" s=\"17-17\">查找、插入、删除三种操作都在对数时间内完成：**O(log n)**。</Text>\n      </Stack>\n    </Row>\n  </Card>\n</Stack>",
+      "plain": [
+        {
+          "text": "删除时先用右子树的最小节点（或左子树的最大节点）接替待删值，再物理摘除结构删除点。",
+          "s": [
+            12,
+            12
+          ]
+        },
+        {
+          "text": "结构删除点是红色（如删 85）时直接摘除，各路径黑节点数不变，无需修复。",
+          "s": [
+            13,
+            13
+          ]
+        },
+        {
+          "text": "摘除黑色节点后该处黑高少 1：附近找到红节点就旋转染色、就地解决（删 40 用双旋，删 60 单旋后把新根染黑）；找不到就上移一层，传到根结束。",
+          "s": [
+            14,
+            16
+          ]
+        },
+        {
+          "text": "两条性质把树高限制在 2·log₂n + 1 以内，所以查找、插入、删除都是 O(log n)。",
+          "s": [
+            17,
+            17
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "sentences": [
+            12,
+            17
+          ],
+          "kind": "main"
+        }
+      ],
+      "rev": 1
+    }
+  ]
+}

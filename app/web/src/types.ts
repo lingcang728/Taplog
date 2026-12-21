@@ -53,12 +53,26 @@ export interface NoteBlock {
   title: string;
   /** The idea in a few words, for labels on the talk bar. Older notes may not have it. */
   topic?: string;
-  html: string;
+  /** Legacy free-form HTML block (older live/final notes). */
+  html?: string;
+  /** Intelligent UI source: Markdown + JS blocks + JSX primitives. Preferred when present. */
+  ui?: string;
   plain: PlainItem[];
   sources: NoteSource[];
   rev: number;
   updatedReason?: string;
   fallbackTextOnly?: boolean;
+}
+
+/** A live-notes block that is still streaming in over WebSocket before it is validated and saved. */
+export interface LiveDraft {
+  op: "add" | "replace";
+  id: string;
+  sectionId: string;
+  sectionTitle?: string;
+  title?: string;
+  topic?: string;
+  ui: string;
 }
 
 export interface TalkPalette {

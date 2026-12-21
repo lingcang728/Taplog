@@ -26,6 +26,102 @@ function styleErrors(css: string): string[] {
 
 const EMOJI_RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
 
+const UI_MAX_LENGTH = 12000;
+
+const UI_FORBIDDEN: Array<[RegExp, string]> = [
+  [/<script/i, "Forbidden <script> tag"],
+  [/<style/i, "Forbidden <style> tag (use JSX primitives and palette tokens)"],
+  [/<iframe/i, "Forbidden <iframe> tag"],
+  [/<object/i, "Forbidden <object> tag"],
+  [/<embed/i, "Forbidden <embed> tag"],
+  [/<img/i, "Forbidden <img> tag"],
+  [/https?:\/\//i, "Forbidden external URL"],
+  [/document\s*\./i, "Forbidden access to document"],
+  [/window\s*\./i, "Forbidden access to window"],
+  [/globalThis/i, "Forbidden access to globalThis"],
+  [/\bfetch\s*\(/i, "Forbidden fetch() call"],
+  [/XMLHttpRequest/i, "Forbidden XMLHttpRequest"],
+  [/WebSocket/i, "Forbidden WebSocket"],
+  [/localStorage/i, "Forbidden localStorage"],
+  [/sessionStorage/i, "Forbidden sessionStorage"],
+  [/\beval\s*\(/i, "Forbidden eval()"],
+  [/new\s+Function/i, "Forbidden new Function"],
+  [/\bimport\s*\(/i, "Forbidden dynamic import()"],
+  [/\bsetTimeout\s*\(/i, "Forbidden setTimeout()"],
+  [/\bsetInterval\s*\(/i, "Forbidden setInterval()"],
+];
+
+const UI_COLOR_TOKENS = new Set([
+  "none",
+  "currentColor",
+  "ink",
+  "ink2",
+  "muted",
+  "paper",
+  "soft",
+  "soft2",
+  "line",
+  "theme",
+  "themeSoft",
+  "c1",
+  "c1Soft",
+  "c2",
+  "c2Soft",
+  "c3",
+  "c3Soft",
+  "caveat",
+  "caveatSoft",
+  "again",
+  "againSoft",
+  "example",
+  "exampleSoft",
+]);
+
+/** Validates an Intelligent UI block: Markdown + {{ JS }} + JSX primitives with s="start-end" citations. */
+export function validateUi(ui: string, validSentenceIds?: Set<number>): string[] {
+  const errors: string[] = [];
+  if (ui.length > UI_MAX_LENGTH) {
+    errors.push(`ui is too long (${ui.length} chars, max ${UI_MAX_LENGTH}); split it into smaller blocks`);
+  }
+
+  for (const [re, msg] of UI_FORBIDDEN) {
+    if (re.test(ui)) errors.push(msg);
+  }
+
+  if (!/<[A-Z][A-Za-z0-9]*\b/.test(ui)) {
+    errors.push("ui must use at least one JSX primitive tag (e.g. <Card>, <Text>, <Table>)");
+  }
+
+  const citations: Array<{ s: number; e: number }> = [];
+  for (const m of ui.matchAll(/\bs\s*=\s*["'](\d+)(?:\s*-\s*(\d+))?["']/g)) {
+    citations.push({ s: Number(m[1]), e: Number(m[2] ?? m[1]) });
+  }
+  for (const m of ui.matchAll(/\bs\s*:\s*["'](\d+)(?:\s*-\s*(\d+))?["']/g)) {
+    citations.push({ s: Number(m[1]), e: Number(m[2] ?? m[1]) });
+  }
+  if (citations.length === 0) {
+    errors.push('No s="start-end" citations in ui. Put s="start-end" on every visible part; Table rows use { cells: [...], s: "..." }');
+  }
+  for (const c of citations) {
+    errors.push(...checkRange(c.s, c.e, validSentenceIds, "ui s"));
+  }
+
+  if (/["']#[0-9a-fA-F]{3,8}["']/.test(ui)) {
+    errors.push("Forbidden hex color; use palette tokens (ink, ink2, muted, paper, soft, soft2, line, theme, themeSoft, c1-c3, caveat, again, example and their Soft variants)");
+  }
+
+  for (const m of ui.matchAll(/(?<![-\w])(?:fill|stroke)\s*=\s*["']([^"']+)["']/g)) {
+    const token = m[1].trim();
+    if (!UI_COLOR_TOKENS.has(token)) {
+      errors.push(`Unknown color token "${token}" for fill/stroke (use palette tokens)`);
+    }
+  }
+
+  if (EMOJI_RE.test(ui)) errors.push("Forbidden emoji character");
+
+  return errors;
+}
+
 export function validateBlock(
   block: Partial<NoteBlock> | null | undefined,
   validSentenceIds?: Set<number>
@@ -66,8 +162,11 @@ export function validateBlock(
     }
   }
 
+  const ui = typeof block.ui === "string" ? block.ui : "";
   const html = typeof block.html === "string" ? block.html : "";
-  if (html) {
+  if (ui.trim()) {
+    errors.push(...validateUi(ui, validSentenceIds));
+  } else if (html.trim()) {
     if (/<script\b/i.test(html)) errors.push("Forbidden <script> tag");
     if (/<iframe\b|<object\b|<embed\b/i.test(html)) errors.push("Forbidden embedded tag");
     if (/\son[a-z]+\s*=/i.test(html)) errors.push("Forbidden inline on* event handler");
@@ -92,6 +191,8 @@ export function validateBlock(
     if (/<svg\b/i.test(html) && !/viewBox\s*=/i.test(html)) {
       errors.push("SVG must specify viewBox");
     }
+  } else {
+    errors.push("Missing visual content: ui is required");
   }
 
   return errors;

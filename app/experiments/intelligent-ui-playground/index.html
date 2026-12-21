@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Intelligent UI Playground</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">iu</span>
+        <span class="brand-copy">
+          <strong>Intelligent UI</strong>
+          <span>playground</span>
+        </span>
+      </div>
+      <nav class="scenario-tabs" id="scenarioTabs" aria-label="示例场景"></nav>
+      <div class="top-note" title="模型代码在隔离的 sandbox iframe 中执行">
+        <span class="live-dot" id="sandboxDot"></span>
+        <span>sandboxed runtime</span>
+      </div>
+    </header>
+
+    <section class="pipeline" aria-label="响应管线">
+      <div class="pipeline-step" id="stepStream">
+        <span class="step-dot"></span>
+        <span class="step-name">流式源</span>
+        <span class="step-metric" id="mStream">0 字符</span>
+      </div>
+      <span class="pipeline-arrow" aria-hidden="true">→</span>
+      <div class="pipeline-step" id="stepCompile">
+        <span class="step-dot"></span>
+        <span class="step-name">编译器</span>
+        <span class="step-metric" id="mCompile">0 块</span>
+      </div>
+      <span class="pipeline-arrow" aria-hidden="true">→</span>
+      <div class="pipeline-step" id="stepRuntime">
+        <span class="step-dot"></span>
+        <span class="step-name">沙箱运行时</span>
+        <span class="step-metric" id="mRuntime">0 错误 · iframe</span>
+      </div>
+      <span class="pipeline-arrow" aria-hidden="true">→</span>
+      <div class="pipeline-step" id="stepRender">
+        <span class="step-dot"></span>
+        <span class="step-name">DOM 渲染器</span>
+        <span class="step-metric" id="mRender">首屏 --</span>
+      </div>
+    </section>
+
+    <main class="stage">
+      <section class="pane source-pane" aria-label="模型输出源">
+        <div class="pane-head source-head">
+          <div class="seg" role="tablist" aria-label="源码模式">
+            <button class="seg-btn is-active" id="tabStream" type="button" role="tab" aria-selected="true">流式源码</button>
+            <button class="seg-btn" id="tabEdit" type="button" role="tab" aria-selected="false">自己写</button>
+          </div>
+          <div class="source-controls" id="streamControls">
+            <label class="speed-wrap">
+              <span>速度</span>
+              <select id="speedSelect" aria-label="播放速度">
+                <option value="slow">慢</option>
+                <option value="normal" selected>中</option>
+                <option value="fast">快</option>
+              </select>
+            </label>
+            <button class="ctl-btn" id="pauseBtn" type="button">暂停</button>
+            <button class="ctl-btn" id="replayBtn" type="button">重播</button>
+          </div>
+          <div class="source-controls" id="editControls" hidden>
+            <button class="ctl-btn ctl-primary" id="runCustomBtn" type="button">流式运行</button>
+          </div>
+        </div>
+        <div class="source-body" id="sourceBody">
+          <pre class="source-view" id="sourceView" tabindex="0" aria-label="模型流式输出"></pre>
+          <textarea class="source-editor" id="sourceEditor" spellcheck="false" aria-label="编辑响应源码" hidden></textarea>
+        </div>
+        <div class="source-foot">
+          <span class="source-hint" id="sourceHint">格式：Markdown + {{ JS }} + JSX 原语 + ${插值}</span>
+          <span class="source-progress"><span class="source-progress-fill" id="progressBar"></span></span>
+        </div>
+      </section>
+
+      <section class="pane answer-pane" aria-label="渲染后的回答">
+        <div class="pane-head answer-head">
+          <div class="answer-title">
+            <span class="answer-label">回答预览</span>
+            <span class="answer-sub" id="answerSub">Intelligent UI</span>
+          </div>
+          <div class="status-pill is-idle" id="statusPill">
+            <span class="pill-dot"></span>
+            <span id="statusText">等待开始</span>
+          </div>
+        </div>
+        <div class="answer-scroll" id="answerScroll">
+          <div class="response-sheet">
+            <div class="response-meta">
+              <span class="meta-mark" aria-hidden="true">iu</span>
+              <span class="meta-name">为这个问题现场生成的界面</span>
+              <span class="meta-badge" id="metaState">live</span>
+            </div>
+            <div class="response-body" id="renderRoot"></div>
+            <div class="error-bar" id="errorBar" role="alert" hidden></div>
+          </div>
+          <p class="answer-note">流式输出时就可以拖动滑块、勾选清单或点击按钮，状态会跨更新保留。</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="compiler.js"></script>
+  <script src="runtime-src.js"></script>
+  <script src="renderer.js"></script>
+  <script src="scenarios.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

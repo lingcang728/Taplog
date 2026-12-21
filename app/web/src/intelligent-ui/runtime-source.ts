@@ -1,0 +1,229 @@
+/*
+ * Sandbox runtime source for lecture-note blocks.
+ *
+ * runtimeMain is serialized with Function.prototype.toString() and embedded in
+ * a hidden iframe (sandbox="allow-scripts", opaque origin, CSP default-src
+ * 'none'). It executes the compiled program for one note block, owns its hook
+ * state and handlers, and posts a serializable UI tree back to the page.
+ *
+ * Keep this function self-contained: it may only use browser globals available
+ * inside the iframe.
+ */
+export function runtimeMain(): void {
+  var stateStore: any[] = [];
+  var handlers: Record<string, Record<string, (...args: any[]) => void>> = Object.create(null);
+  var currentProgram: string | null = null;
+  var counter = 0;
+  var hookIndex = 0;
+  var running = false;
+  var pendingRun = false;
+  var rerunScheduled = false;
+
+  function post(msg: unknown): void {
+    parent.postMessage(msg, "*");
+  }
+
+  function deny(name: string): () => never {
+    return function () {
+      throw new Error(name + " blocked by the sandbox");
+    };
+  }
+
+  try {
+    Object.defineProperty(window, "fetch", { value: deny("fetch"), writable: false, configurable: false });
+  } catch (e) {}
+  try {
+    Object.defineProperty(window, "XMLHttpRequest", {
+      value: function () {
+        throw new Error("XMLHttpRequest blocked by the sandbox");
+      },
+      writable: false,
+      configurable: false,
+    });
+  } catch (e) {}
+  try {
+    Object.defineProperty(window, "WebSocket", {
+      value: function () {
+        throw new Error("WebSocket blocked by the sandbox");
+      },
+      writable: false,
+      configurable: false,
+    });
+  } catch (e) {}
+
+  function h(tag: string, props: Record<string, any> | null): any {
+    var children = Array.prototype.slice.call(arguments, 2);
+    var vid = "n" + counter++;
+    var p: Record<string, any> = {};
+    var hs: Record<string, (...args: any[]) => void> | null = null;
+    if (props) {
+      for (var k in props) {
+        if (!Object.prototype.hasOwnProperty.call(props, k)) continue;
+        var v = props[k];
+        if (typeof v === "function") {
+          if (!hs) hs = {};
+          hs[k] = v;
+        } else if (v !== undefined && typeof v !== "symbol") {
+          p[k] = v;
+        }
+      }
+    }
+    if (hs) handlers[vid] = hs;
+
+    var flat: any[] = [];
+    (function push(list: any[]): void {
+      for (var i = 0; i < list.length; i++) {
+        var c = list[i];
+        if (c === null || c === undefined || c === false || c === true) continue;
+        if (Array.isArray(c)) push(c);
+        else if (typeof c === "object") flat.push(c);
+        else flat.push(String(c));
+      }
+    })(children);
+
+    var node: any = { t: tag, p: p, c: flat, v: vid };
+    if (hs) node.e = Object.keys(hs);
+    return node;
+  }
+
+  function useState(initial: any): [any, (next: any) => void] {
+    var idx = hookIndex++;
+    if (!(idx in stateStore)) {
+      stateStore[idx] = typeof initial === "function" ? initial() : initial;
+    }
+    var idxRef = idx;
+    function set(next: any): void {
+      var prev = stateStore[idxRef];
+      var value = typeof next === "function" ? next(prev) : next;
+      if (Object.is(prev, value)) return;
+      stateStore[idxRef] = value;
+      scheduleRerun();
+    }
+    return [stateStore[idx], set];
+  }
+
+  function __join(): string {
+    var out = "";
+    for (var i = 0; i < arguments.length; i++) {
+      var x = arguments[i];
+      out += x === null || x === undefined ? "" : String(x);
+    }
+    return out;
+  }
+
+  function scheduleRerun(): void {
+    if (rerunScheduled) return;
+    rerunScheduled = true;
+    queueMicrotask(function () {
+      rerunScheduled = false;
+      if (currentProgram) run(currentProgram);
+    });
+  }
+
+  var blockedFetch = deny("fetch");
+  var BlockedXHR = function () {
+    throw new Error("XMLHttpRequest blocked by the sandbox");
+  };
+  var BlockedWS = function () {
+    throw new Error("WebSocket blocked by the sandbox");
+  };
+  var blockedStorage = {
+    getItem: deny("localStorage"),
+    setItem: deny("localStorage"),
+    removeItem: deny("localStorage"),
+    clear: deny("localStorage"),
+  };
+
+  var ARG_NAMES = ["h", "useState", "__join", "fetch", "XMLHttpRequest", "WebSocket", "localStorage"];
+
+  function run(code: string): void {
+    currentProgram = code;
+    if (running) {
+      pendingRun = true;
+      return;
+    }
+    doRun();
+  }
+
+  function doRun(): void {
+    running = true;
+    pendingRun = false;
+    try {
+      counter = 0;
+      hookIndex = 0;
+      for (var k in handlers) delete handlers[k];
+
+      var factory: any;
+      try {
+        factory = new Function(
+          ARG_NAMES.join(","),
+          '"use strict"; return (' + currentProgram + ");"
+        );
+      } catch (e: any) {
+        post({ type: "runtime-error", phase: "eval", message: String((e && e.message) || e) });
+        return;
+      }
+
+      var tree: any;
+      try {
+        tree = factory(
+          h,
+          useState,
+          __join,
+          blockedFetch,
+          BlockedXHR,
+          BlockedWS,
+          blockedStorage
+        );
+      } catch (e: any) {
+        post({ type: "runtime-error", phase: "run", message: String((e && e.message) || e) });
+        return;
+      }
+      post({ type: "tree", tree: tree });
+    } finally {
+      running = false;
+      if (pendingRun) {
+        pendingRun = false;
+        doRun();
+      }
+    }
+  }
+
+  window.addEventListener("message", function (e: MessageEvent) {
+    var msg = e.data;
+    if (!msg || typeof msg !== "object") return;
+
+    if (msg.type === "program") {
+      run(String(msg.code));
+      return;
+    }
+
+    if (msg.type === "event") {
+      var hs = handlers[msg.vid];
+      if (!hs) return;
+      var fn = hs[msg.event];
+      if (typeof fn !== "function") return;
+      try {
+        fn.apply(null, msg.args || []);
+      } catch (err: any) {
+        post({ type: "runtime-error", phase: "event", message: String((err && err.message) || err) });
+      }
+    }
+  });
+
+  post({ type: "ready" });
+}
+
+export const runtimeSource = "(" + runtimeMain.toString() + ")();";
+
+export function sandboxDocument(): string {
+  const csp =
+    "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'";
+  return (
+    '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' +
+    csp +
+    '"></head><body><script>' +
+    runtimeSource +
+    "<\/script></body></html>"
+  );
+}

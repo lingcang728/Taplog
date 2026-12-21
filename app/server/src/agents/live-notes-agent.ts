@@ -12,6 +12,7 @@ import type {
   TranscriptSentence,
 } from "../types.js";
 import { plainText } from "../types.js";
+import { partialJsonStringField } from "./stream-json.js";
 
 const SourceSchema = Type.Object({
   sentences: Type.Array(Type.Number(), {
@@ -32,7 +33,7 @@ const PlainSchema = Type.Array(
     text: Type.String(),
     s: Type.Array(Type.Number(), { minItems: 2, maxItems: 2, description: "[startSentenceId, endSentenceId]" }),
   }),
-  { minItems: 1, description: "2-4 plain text lines carrying the same facts as html, each with its own sentence range" }
+  { minItems: 1, description: "2-4 plain text lines carrying the same facts as ui, each with its own sentence range" }
 );
 
 const AddBlockParams = Type.Object({
@@ -49,9 +50,9 @@ const AddBlockParams = Type.Object({
         "The idea in 1-4 words (Chinese: at most 8 characters), in the talk's language, e.g. 'all-reduce' or 'data parallelism'. A label, not a sentence.",
     })
   ),
-  html: Type.String({
+  ui: Type.String({
     description:
-      "Clean HTML/CSS visual block (tables, side-by-side comparison, bars, code diff, or concise SVG with viewBox). Follow visual-note-rules strictly.",
+      "Intelligent UI source: Markdown + {{ JS }} + JSX primitives; s='start-end' citations on every visible part.",
   }),
   plain: PlainSchema,
   sources: Type.Array(SourceSchema, { minItems: 1 }),
@@ -74,7 +75,10 @@ const ReplaceBlockParams = Type.Object({
         "The idea in 1-4 words (Chinese: at most 8 characters), in the talk's language, e.g. 'all-reduce' or 'data parallelism'. A label, not a sentence.",
     })
   ),
-  html: Type.String(),
+  ui: Type.String({
+    description:
+      "Intelligent UI source: Markdown + {{ JS }} + JSX primitives; s='start-end' citations on every visible part.",
+  }),
   plain: PlainSchema,
   sources: Type.Array(SourceSchema, { minItems: 1 }),
 });
@@ -83,9 +87,22 @@ const SkipRoundParams = Type.Object({
   reason: Type.String(),
 });
 
+export interface LiveDraft {
+  op: "add" | "replace";
+  id: string;
+  sectionId: string;
+  sectionTitle?: string;
+  title: string;
+  topic?: string;
+  ui: string;
+}
+
 export interface LiveNotesEvents {
   onBlockAdded?: (note: NoteDocument, block: NoteBlock) => void;
   onBlockReplaced?: (note: NoteDocument, block: NoteBlock, reason: string) => void;
+  /** A block's ui source is still streaming in from the model (not validated/saved yet). */
+  onStream?: (draft: LiveDraft) => void;
+  onStreamEnd?: () => void;
   onStatus?: (status: "idle" | "generating" | "error", detail?: string) => void;
 }
 
@@ -182,7 +199,7 @@ export class LiveNotesController {
           section: secId,
           title: params.title,
           topic: params.topic?.trim() || undefined,
-          html: params.html,
+          ui: params.ui,
           plain: params.plain as PlainItem[],
           sources: params.sources as NoteSource[],
           rev: 1,
@@ -193,7 +210,7 @@ export class LiveNotesController {
             content: [
               {
                 type: "text",
-                text: `Validation failed: ${errs.join("; ")}. Fix these issues and call add_block again (or omit invalid SVG/styles).`,
+                text: `Validation failed: ${errs.join("; ")}. Fix these issues and call add_block again.`,
               },
             ],
             details: { ok: false, errs },
@@ -254,7 +271,7 @@ export class LiveNotesController {
           section: oldBlock.section,
           title: params.title,
           topic: params.topic?.trim() || undefined,
-          html: params.html,
+          ui: params.ui,
           plain: params.plain as PlainItem[],
           sources: params.sources as NoteSource[],
           rev: (oldBlock.rev || 1) + 1,
@@ -330,9 +347,9 @@ You are updating live visual notes about every 75 seconds during a talk.
 - Only write numbers the speaker said. Never fill a chart with a guessed value such as 100%.
 - Keep one block small enough to see at a glance: one figure, and a title of at most about 8 words without a colon.
 - Give every block a \`topic\`: the idea in 1-4 words (Chinese: at most 8 characters), such as "all-reduce". The talk bar shows it, so a later mention of the same idea should use the same topic.
-- Put the block's own CSS in one <style> at the start of html, with class names of its own. Do not redefine the colour variables.
-- Put data-s="start-end" on every paragraph, card, step and table row, as section 7 of the rules says.`;
+- Write each block's \`ui\` in Intelligent UI format (see visual-note-rules.md): top-level Markdown + \`{{ JS }}\` blocks + JSX primitives. Never write raw HTML, CSS, \`<style>\` tags, or custom SVG markup. Put \`s="start-end"\` on every visible part (paragraphs, cards, steps, Svg, Code, and each Table row as \`{ cells: [...], s: "..." }\`); use \`k="caveat"\` for later qualifications. Use palette tone/color tokens, not hex colors.`;
 
+    let unsubscribe: (() => void) | null = null;
     try {
       const agent = new Agent({
         initialState: {
@@ -343,6 +360,58 @@ You are updating live visual notes about every 75 seconds during a talk.
         },
         getApiKey: () => apiKey,
         sessionId: `live-${this.talkId}`,
+      });
+
+      // Compile and draw a block while the model is still writing its tool arguments.
+      let lastStreamAt = 0;
+      unsubscribe = agent.subscribe((event) => {
+        if (event.type !== "message_update") return;
+        const ev = event.assistantMessageEvent;
+        if (ev.type !== "toolcall_delta") return;
+        const item = (ev.partial?.content?.[ev.contentIndex] as any) || null;
+        if (!item || item.type !== "toolCall") return;
+        const toolName = String(item.name || "");
+        if (toolName !== "add_block" && toolName !== "replace_block") return;
+        const raw = String(item.partialArgs ?? "");
+        const ui = partialJsonStringField(raw, "ui");
+        if (ui === null) return;
+        const now = Date.now();
+        if (now - lastStreamAt < 40) return;
+        lastStreamAt = now;
+        const title = partialJsonStringField(raw, "title") ?? "";
+        const topic = partialJsonStringField(raw, "topic") ?? undefined;
+        if (toolName === "replace_block") {
+          const target = partialJsonStringField(raw, "targetBlockId");
+          if (!target) return;
+          const old = this.note.blocks.find((b) => b.id === target);
+          if (!old) return;
+          this.events.onStream?.({
+            op: "replace",
+            id: target,
+            sectionId: old.section,
+            title: title || old.title,
+            topic: topic || old.topic,
+            ui,
+          });
+        } else {
+          const parsedSection = partialJsonStringField(raw, "sectionId") ?? undefined;
+          const newSectionTitle = partialJsonStringField(raw, "newSectionTitle") ?? undefined;
+          let secId = parsedSection;
+          if (newSectionTitle || !secId || !this.note.sections.some((s) => s.id === secId)) {
+            if (newSectionTitle || this.note.sections.length === 0) secId = `s${this.note.sections.length + 1}`;
+            else secId = this.note.sections[this.note.sections.length - 1].id;
+          }
+          const sectionTitle = newSectionTitle || (this.note.sections.length === 0 ? title : undefined);
+          this.events.onStream?.({
+            op: "add",
+            id: `b${this.note.blocks.length + 1}`,
+            sectionId: secId || "s1",
+            sectionTitle,
+            title,
+            topic,
+            ui,
+          });
+        }
       });
 
       const outline = {
@@ -387,6 +456,8 @@ You are updating live visual notes about every 75 seconds during a talk.
         detail: { op: "error", error: err?.message || String(err) },
       });
     } finally {
+      unsubscribe?.();
+      this.events.onStreamEnd?.();
       this.running = false;
     }
   }

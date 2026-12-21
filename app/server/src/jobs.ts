@@ -13,8 +13,12 @@ function renumberLiveNote(talkId: string, ids: Map<number, number>): void {
   const note = readNote(talkId, "live");
   if (!note || [...ids].every(([a, b]) => a === b)) return;
   const at = (n: number) => ids.get(n) ?? n;
+  const remap = (x: string, y?: string) => (y === undefined ? `${at(+x)}` : `${at(+x)}-${at(+y)}`);
   for (const b of note.blocks) {
     b.html = b.html?.replace(/data-s="(\d+)-(\d+)"/g, (_, x, y) => `data-s="${at(+x)}-${at(+y)}"`);
+    b.ui = b.ui
+      ?.replace(/\bs\s*=\s*(["'])(\d+)(?:-(\d+))?\1/g, (_, q, x, y) => `s=${q}${remap(x, y)}${q}`)
+      .replace(/\bs\s*:\s*(["'])(\d+)(?:-(\d+))?\1/g, (_, q, x, y) => `s: ${q}${remap(x, y)}${q}`);
     for (const s of b.sources) s.sentences = [at(s.sentences[0]), at(s.sentences[1])];
     for (const p of b.plain) if (typeof p !== "string" && p.s) p.s = [at(p.s[0]), at(p.s[1])];
   }

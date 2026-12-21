@@ -10,7 +10,7 @@ import { stepShare, stepText } from "../lib/progress";
 import { Rail, type RailData } from "../lib/rail";
 import { RecError, type Recorder, type Stopped, type Trouble } from "../lib/recorder";
 import { fmt, saved, T } from "../lib/text";
-import type { NoteDocument, TalkDetailResponse } from "../types";
+import type { LiveDraft, NoteDocument, TalkDetailResponse } from "../types";
 import { Ask } from "../ui/Ask";
 import { dialog } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
@@ -61,6 +61,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const [mics, setMics] = useState<MediaDeviceInfo[] | null>(null);
   const [text, setText] = useState(false);
   const [oldVersion, setOldVersion] = useState(false);
+  const [draft, setDraft] = useState<LiveDraft | null>(null);
   const [asking, setAsking] = useState(false);
   // Note blocks quoted into the next question, and whether the note is waiting for them to be picked.
   const [quoted, setQuoted] = useState<string[]>([]);
@@ -76,13 +77,19 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     return saved.get("rightClick", false) || (shown.length >= 3 && !shown.includes(id));
   });
   const [layout, setLayout] = useState(false);
+  const [uiEpoch, setUiEpoch] = useState(0);
+  // Intelligent UI blocks draw asynchronously from their sandbox; recount their cited spots when they land.
+  const uiRendered = useCallback(() => setUiEpoch((n) => n + 1), []);
   const [tip, setTip] = useState<{ x: number; y: number; text: string; color?: string } | null>(null);
 
   const live = !!recorder && !saving;
   const note: NoteDocument | null = d && (oldVersion ? d.liveNote : d.frozenNote ?? d.finalNote ?? d.liveNote ?? d.draftNote ?? null);
   const status = d?.talk.status;
   const working = !recorder && (status === "transcribing" || status === "generating" || status === "recording");
-  const blocks = note?.blocks.length ?? 0;
+  const blocks = (note?.blocks.length ?? 0) + (draft ? 1 : 0);
+  // The very first live block can be streaming before any note document exists on disk.
+  const shownNote: NoteDocument | null =
+    note ?? (live && draft ? { version: "live", generatedAt: "", sections: [], blocks: [] } : null);
 
   const article = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -121,6 +128,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const onMessage = useCallback((m: any) => {
     if (m.type === "sync" || m.type === "finished") {
       setPct(0);
+      setDraft(null);
       // If the talk was already preloaded, defer the initial sync refresh until zoomIn finishes
       // so React doesn't re-render the entire note tree mid-animation.
       if (m.type === "sync" && zooming.current && d) {
@@ -135,10 +143,23 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     else if (m.type === "sentence") {
       setInterim("");
       patch((x) => ({ sentences: [...x.sentences, m.sentence] }));
+    } else if (m.type === "note_stream") {
+      setDraft({
+        op: m.op === "replace" ? "replace" : "add",
+        id: String(m.id || ""),
+        sectionId: String(m.sectionId || "s1"),
+        sectionTitle: m.sectionTitle || undefined,
+        title: m.title || undefined,
+        topic: m.topic || undefined,
+        ui: String(m.ui || ""),
+      });
+    } else if (m.type === "note_stream_end") {
+      setDraft(null);
     } else if (m.type === "note") {
       // Keep following while the reader is at the end, or where the last new block put them.
       const bottom = document.documentElement.scrollHeight - innerHeight - scrollY < 90 || Math.abs(scrollY - lastAuto.current) < 90;
       fresh.current = { id: m.added ?? m.replaced, changed: !!m.replaced, follow: !!m.added && bottom };
+      setDraft(null);
       patch(() => ({ liveNote: m.note }));
     } else if (m.type === "draft") patch((x) => ({ draftNote: m.note, talk: m.talk ?? x.talk }));
     else if (m.type === "question_saved") patch((x) => ({ questions: [...x.questions, m.question] }));
@@ -255,7 +276,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
       lit.current = el;
     }
     rail.current?.drawMap();
-  }, [now, live, note, text, d?.questions]);
+  }, [now, live, note, text, d?.questions, uiEpoch]);
 
   // ---------- layout ----------
   const settle = useCallback(() => {
@@ -338,7 +359,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     if (!note || note.version === "draft" || live || working || text) return;
     const t = setTimeout(() => rail.current && stage.current?.clientWidth && rail.current.thumb().then((b) => b && api.thumb(id, b)).catch(() => {}), 900);
     return () => clearTimeout(t);
-  }, [note, text, d?.sentences.length, live, working]);
+  }, [note, text, d?.sentences.length, live, working, uiEpoch]);
 
   // Opening questions: the panel, the note and the bottom bar all start moving in the same frame, on the
   // same spring. The outline and the overview are pinned where they are and fade out as the note leaves
@@ -614,7 +635,11 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
           <AnimatePresence>
             {!d && pic && <motion.img key="fly" className="flyimg" src={pic} alt="" exit={{ opacity: 0, transition: { duration: 0.15, ease: "easeOut" } }} />}
           </AnimatePresence>
-          {note ? <Note note={note} text={text} sentences={sentences} /> : !live && sentences.length > 0 && <Script sentences={sentences} />}
+          {shownNote ? (
+            <Note note={shownNote} text={text} sentences={sentences} onUiRendered={uiRendered} draft={draft} />
+          ) : !live && sentences.length > 0 ? (
+            <Script sentences={sentences} />
+          ) : null}
           {/* While recording, three dots under the last block say the note is still growing. */}
           <AnimatePresence>
             {live && blocks > 0 && (

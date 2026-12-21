@@ -66,7 +66,10 @@ export interface NoteBlock {
   title: string;
   /** The idea in a few words, for labels on the talk bar. */
   topic?: string;
-  html: string;
+  /** Intelligent UI source (Markdown + {{ JS }} + JSX primitives). New blocks only carry this. */
+  ui?: string;
+  /** Legacy free-form HTML block, kept so older notes still load. */
+  html?: string;
   plain: PlainItem[];
   sources: NoteSource[];
   rev: number;

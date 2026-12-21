@@ -57,6 +57,8 @@ export class LiveSession {
     this.notes = new LiveNotesController(talkId, readNote(talkId, "live"), {
       onBlockAdded: (note, block) => broadcast(talkId, { type: "note", note, added: block.id }),
       onBlockReplaced: (note, block) => broadcast(talkId, { type: "note", note, replaced: block.id }),
+      onStream: (draft) => broadcast(talkId, { type: "note_stream", ...draft }),
+      onStreamEnd: () => broadcast(talkId, { type: "note_stream_end" }),
       onStatus: (status) => broadcast(talkId, { type: "notes_status", status }),
     });
     this.asr = new RealtimeAsrSession(

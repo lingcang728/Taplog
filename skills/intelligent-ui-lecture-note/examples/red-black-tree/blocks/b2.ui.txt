@@ -1,0 +1,41 @@
+新节点插到树底，先染红还是先染黑，结果不一样。
+
+{{ const [mode, setMode] = useState("base") }}
+{{ const nodeFill = mode === "red" ? "c1" : mode === "black" ? "ink" : "paper"; const nodeText = mode === "base" ? "muted" : "paper"; const nodeStroke = mode === "base" ? "muted" : "none"; const edgeStroke = mode === "black" ? "c1" : "line"; const edgeDash = mode === "base" ? "6 6" : "none"; const pathValue = mode === "base" ? "—" : mode === "black" ? "3 黑" : "2 黑"; const pathTone = mode === "black" ? "c1" : "theme"; const statusTone = mode === "black" ? "c1" : "theme"; const pathLabel = mode === "black" ? "20 → 30 → 25：3 黑" : mode === "red" ? "20 → 30 → 25：2 黑" : "25 尚未插入"; const statusLabel = mode === "base" ? "待插入" : mode === "red" ? "25 为红" : "25 为黑"; const redVariant = mode === "red" ? "primary" : "soft"; const blackVariant = mode === "black" ? "primary" : "soft"; }}
+
+<Card tone="soft" s="4-6">
+  <Row gap="sm" align="center" s="4-6">
+    <Button variant={redVariant} onClick={() => setMode("red")} s="4-4">插入为红色</Button>
+    <Button variant={blackVariant} onClick={() => setMode("black")} s="5-5">插入为黑色</Button>
+    <Button variant="soft" onClick={() => setMode("base")} disabled={mode === "base"} s="4-6">复原</Button>
+  </Row>
+  <Svg viewBox="0 0 640 360" label="把 25 以红色或黑色插入 30 的左下，比较两条路径的黑节点数" s="4-6">
+    <SvgText x={320} y={34} size={18} fill="ink2" anchor="middle" weight={600}>在 30 的左下插入 25</SvgText>
+    <Line x1={320} y1={78} x2={190} y2={184} stroke="line" strokeWidth={2} />
+    <Line x1={320} y1={78} x2={450} y2={184} stroke="line" strokeWidth={2} />
+    <Line x1={450} y1={184} x2={360} y2={278} stroke={edgeStroke} strokeWidth={2} dash={edgeDash} />
+    <Circle cx={320} cy={78} r={28} fill="ink" />
+    <SvgText x={320} y={85} size={18} fill="paper" anchor="middle" weight={600}>20</SvgText>
+    <Circle cx={190} cy={184} r={28} fill="ink" />
+    <SvgText x={190} y={191} size={18} fill="paper" anchor="middle" weight={600}>10</SvgText>
+    <Circle cx={450} cy={184} r={28} fill="ink" />
+    <SvgText x={450} y={191} size={18} fill="paper" anchor="middle" weight={600}>30</SvgText>
+    <Circle cx={360} cy={278} r={28} fill={nodeFill} stroke={nodeStroke} strokeWidth={2} />
+    <SvgText x={360} y={285} size={18} fill={nodeText} anchor="middle" weight={600}>25</SvgText>
+    <SvgText x={470} y={338} size={17} fill={pathTone} anchor="middle">${pathLabel}</SvgText>
+  </Svg>
+  <Row gap="md" s="4-6">
+    <Stat label="路径 20 → 10" value="2 黑" tone="ink" s="4-4" />
+    <Stat label="路径 20 → 30 → 25" value={pathValue} tone={pathTone} s="5-6" />
+    <Stat label="当前状态" value={statusLabel} tone={statusTone} s="4-6" />
+  </Row>
+  <When show={mode === "base"}>
+    <Text tone="muted" s="4-6">基准树每条根到叶路径都含 **2 个黑节点**。点上面按钮，切换 25 的插入颜色。</Text>
+  </When>
+  <When show={mode === "red"}>
+    <Text tone="theme" s="4-6">以**红色**插入：父节点 30 是黑色，没有红红相邻；所有路径仍是 **2 个黑节点**，不需要修正。</Text>
+  </When>
+  <When show={mode === "black"}>
+    <Text tone="c1" s="5-5">以**黑色**插入：路径 20 → 30 → 25 变成 **3 个黑节点**，其余路径仍是 2 个，黑高一致被破坏。</Text>
+  </When>
+</Card>
