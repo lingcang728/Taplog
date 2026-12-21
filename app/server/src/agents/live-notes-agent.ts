@@ -323,12 +323,28 @@ export class LiveNotesController {
       },
     };
 
+    let skipRefused = false;
     const skipTool: AgentTool<typeof SkipRoundParams> = {
       name: "skip_round",
       label: "Skip filler segment",
-      description: "Call when the new transcript segment has no substantive technical content.",
+      description:
+        "Only call when the new transcript is pure silence/noise or a lone greeting/thanks with no event, request, fact, observation or question. Never skip casual conversation, app/device tests, troubleshooting or non-technical talk.",
       parameters: SkipRoundParams,
       execute: async (_id, params) => {
+        // The live note must not stay empty because the speaker is chatting or testing an app
+        // instead of giving a technical lecture: force one real block first.
+        if (this.note.blocks.length === 0 && !skipRefused) {
+          skipRefused = true;
+          return {
+            content: [
+              {
+                type: "text",
+                text: "The live note is still empty. Do not call skip_round yet: call add_block to capture what was just said (what happened, what was requested, what was observed or what failed).",
+              },
+            ],
+            details: { ok: false },
+          };
+        }
         mutated = true;
         appendLog(this.talkId, {
           kind: "live_note",
@@ -349,8 +365,9 @@ export class LiveNotesController {
 ---
 # Live Incremental Note Agent Instructions
 You are updating live visual notes about every 45 seconds during a talk.
-- Match the EXACT language of the talk transcript (English talk -> English notes; Chinese talk -> Chinese notes).
+- Speak the same language as the talk transcript (English talk -> English notes; Chinese talk -> Chinese notes).
 - You MUST call exactly ONE tool: \`add_block\`, \`replace_block\`, or \`skip_round\`.
+- Draw the actual content of whatever is being said. It does not have to be a technical lecture: a conversation, an app/device test, observations, failures, requests, or a question all become blocks too. Only skip a segment that is pure silence/noise or a lone greeting with nothing to record.
 - Earlier blocks are immutable unless the speaker explicitly corrects an earlier factual error. If the speaker adds conditions, trade-offs, or caveats later, use \`add_block\` with \`kind: "caveat"\` instead of replacing!
 - Only write numbers the speaker said. Never fill a chart with a guessed value such as 100%.
 - Keep one block small enough to see at a glance: one figure, and a title of at most about 8 words without a colon.

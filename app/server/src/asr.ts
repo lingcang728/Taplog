@@ -367,6 +367,84 @@ interface Chunk {
 }
 
 /**
+ * Quieter, noise-floor-heavy microphones (e.g. a phone on a desk) made the raw streaming ASR
+ * hear fragments like "这个M。然后。". Before sending 16 kHz PCM to the service, remove rumble
+ * and hiss (100 Hz high-pass + 7.5 kHz low-pass) and level speech with a gentle automatic gain
+ * (target about −18 dBFS RMS, capped at +20 dB). Same length out as in, so timestamps do not change.
+ */
+class PcmNormalizer {
+  private hx1 = 0;
+  private hx2 = 0;
+  private hy1 = 0;
+  private hy2 = 0;
+  private lx1 = 0;
+  private lx2 = 0;
+  private ly1 = 0;
+  private ly2 = 0;
+  private gain = 1;
+
+  // RBJ biquads at 16 kHz, Q = 0.7071.
+  private readonly hp = (() => {
+    const w = (2 * Math.PI * 100) / 16000;
+    const c = Math.cos(w);
+    const a = Math.sin(w) / (2 * 0.7071);
+    const a0 = 1 + a;
+    return [(1 + c) / 2 / a0, -(1 + c) / a0, (1 + c) / 2 / a0, (-2 * c) / a0, (1 - a) / a0];
+  })();
+  private readonly lp = (() => {
+    const w = (2 * Math.PI * 7500) / 16000;
+    const c = Math.cos(w);
+    const a = Math.sin(w) / (2 * 0.7071);
+    const a0 = 1 + a;
+    return [(1 - c) / 2 / a0, (1 - c) / a0, (1 - c) / 2 / a0, (-2 * c) / a0, (1 - a) / a0];
+  })();
+
+  process(pcm: Buffer): Buffer {
+    const n = Math.floor(pcm.length / 2);
+    if (n === 0) return Buffer.alloc(0);
+    const x = new Float32Array(n);
+    const [hb0, hb1, hb2, ha1, ha2] = this.hp;
+    const [lb0, lb1, lb2, la1, la2] = this.lp;
+    let { hx1, hx2, hy1, hy2, lx1, lx2, ly1, ly2 } = this;
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      const v = pcm.readInt16LE(i * 2) / 32768;
+      const h = hb0 * v + hb1 * hx1 + hb2 * hx2 - ha1 * hy1 - ha2 * hy2;
+      hx2 = hx1;
+      hx1 = v;
+      hy2 = hy1;
+      hy1 = h;
+      const l = lb0 * h + lb1 * lx1 + lb2 * lx2 - la1 * ly1 - la2 * ly2;
+      lx2 = lx1;
+      lx1 = h;
+      ly2 = ly1;
+      ly1 = l;
+      x[i] = l;
+      sum += l * l;
+    }
+    this.hx1 = hx1;
+    this.hx2 = hx2;
+    this.hy1 = hy1;
+    this.hy2 = hy2;
+    this.lx1 = lx1;
+    this.lx2 = lx2;
+    this.ly1 = ly1;
+    this.ly2 = ly2;
+
+    const rms = Math.sqrt(sum / n);
+    const desired = rms < 10 ** (-48 / 20) ? 1 : Math.min(10, Math.max(0.5, 10 ** (-18 / 20) / Math.max(rms, 1e-9)));
+    this.gain += (desired - this.gain) * (desired > this.gain ? 0.25 : 0.1);
+    const gain = this.gain;
+    const out = Buffer.allocUnsafe(n * 2);
+    for (let i = 0; i < n; i++) {
+      const v = Math.max(-1, Math.min(1, Math.tanh(x[i] * gain)));
+      out.writeInt16LE(Math.round(v * 32767), i * 2);
+    }
+    return out;
+  }
+}
+
+/**
  * Streaming recognition that survives dropped connections.
  *
  * Every chunk stays in `queue` until a finished sentence covers it. After a reconnect the queue is
@@ -384,6 +462,7 @@ export class RealtimeAsrSession {
   private receivedMs: number;
   private confirmedMs: number;
   private queue: Chunk[] = [];
+  private normalizer = new PcmNormalizer();
   private nextId: number;
   private problem: AsrProblem | undefined;
   private pump: NodeJS.Timeout | null = null;
@@ -534,8 +613,10 @@ export class RealtimeAsrSession {
 
   push(pcm: Buffer): void {
     if (this.stopped || this.problem === "nokey") return;
-    this.queue.push({ pcm, startMs: this.receivedMs, sent: false });
-    this.receivedMs += pcm.length / BYTES_PER_MS;
+    const audio = this.normalizer.process(pcm);
+    if (audio.length === 0) return;
+    this.queue.push({ pcm: audio, startMs: this.receivedMs, sent: false });
+    this.receivedMs += audio.length / BYTES_PER_MS;
   }
 
   /** Finishes recognition. Returns where untranscribed speech starts, or null when all of it was heard. */
