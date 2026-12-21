@@ -2,7 +2,7 @@ import { Agent, type AgentTool } from "@mariozechner/pi-agent-core";
 import { Type } from "@sinclair/typebox";
 import { CONFIG, createPiModel, loadPrompt } from "../config.js";
 import { appendLog, fmtMs, resolveNoteTimestamps, writeNote } from "../store.js";
-import { validateBlock } from "../validate.js";
+import { sanitizeUiSource, validateBlock } from "../validate.js";
 import type {
   NoteBlock,
   NoteDocument,
@@ -102,7 +102,7 @@ export interface LiveNotesEvents {
   onBlockReplaced?: (note: NoteDocument, block: NoteBlock, reason: string) => void;
   /** A block's ui source is still streaming in from the model (not validated/saved yet). */
   onStream?: (draft: LiveDraft) => void;
-  onStreamEnd?: () => void;
+  onStreamEnd?: (id?: string) => void;
   onStatus?: (status: "idle" | "generating" | "error", detail?: string) => void;
 }
 
@@ -110,11 +110,13 @@ export class LiveNotesController {
   private talkId: string;
   private events: LiveNotesEvents;
   private note: NoteDocument;
-  private running = false;
+  private active = 0;
   private lastProcessedSentenceId = 0;
   private lastRoundTimeMs = 0;
   private failures = 0;
   private retryAt = 0;
+  private blockSeq = 0;
+  private sectionSeq = 0;
 
   constructor(talkId: string, existingNote: NoteDocument | null, events: LiveNotesEvents) {
     this.talkId = talkId;
@@ -128,6 +130,8 @@ export class LiveNotesController {
     };
     if (existingNote) {
       for (const b of existingNote.blocks) {
+        const bm = /^b(\d+)$/.exec(b.id);
+        if (bm) this.blockSeq = Math.max(this.blockSeq, Number(bm[1]));
         for (const src of b.sources) {
           if (src.sentences[1] > this.lastProcessedSentenceId) {
             this.lastProcessedSentenceId = src.sentences[1];
@@ -137,15 +141,29 @@ export class LiveNotesController {
           }
         }
       }
+      for (const s of existingNote.sections) {
+        const sm = /^s(\d+)$/.exec(s.id);
+        if (sm) this.sectionSeq = Math.max(this.sectionSeq, Number(sm[1]));
+        if (s.title) this.sectionTitles.add(s.title.trim());
+      }
     }
   }
+  private sectionTitles = new Set<string>();
 
   getNote(): NoteDocument {
     return this.note;
   }
 
+  hasPending(sentences: TranscriptSentence[]): boolean {
+    return sentences.length > 0 && sentences[sentences.length - 1].id > this.lastProcessedSentenceId;
+  }
+
+  async waitForIdle(): Promise<void> {
+    while (this.active > 0) await new Promise((r) => setTimeout(r, 60));
+  }
+
   shouldTrigger(sentences: TranscriptSentence[]): boolean {
-    if (this.running || sentences.length === 0 || Date.now() < this.retryAt) return false;
+    if (this.active >= 2 || sentences.length === 0 || Date.now() < this.retryAt) return false;
     const latest = sentences[sentences.length - 1];
     const hasNew = latest.id > this.lastProcessedSentenceId;
     if (!hasNew) return false;
@@ -161,7 +179,7 @@ export class LiveNotesController {
     /** Cap the new material per block (used while file transcription streams in). */
     maxNewMs?: number
   ): Promise<void> {
-    if (this.running || allSentences.length === 0) return;
+    if (allSentences.length === 0) return;
     const newSentences = allSentences.filter((s) => s.id > this.lastProcessedSentenceId);
     if (newSentences.length === 0 && !force) return;
     let chunk = newSentences.length > 0 ? newSentences : allSentences.slice(-10);
@@ -175,7 +193,14 @@ export class LiveNotesController {
       .filter((s) => s.id <= this.lastProcessedSentenceId)
       .slice(-4);
 
-    this.running = true;
+    // Claim this chunk immediately so another parallel worker takes the next one instead of the
+    // same text (duplicate cards), and reserve its block id up front.
+    this.active++;
+    const reservedId = `b${++this.blockSeq}`;
+    const lastChunk = chunk[chunk.length - 1];
+    this.lastProcessedSentenceId = Math.max(this.lastProcessedSentenceId, lastChunk.id);
+    this.lastRoundTimeMs = Math.max(this.lastRoundTimeMs, lastChunk.endMs);
+
     this.events.onStatus?.("generating", `Processing ${chunk.length} new sentences...`);
     const t0 = Date.now();
     const validIds = new Set(allSentences.map((s) => s.id));
@@ -193,21 +218,23 @@ export class LiveNotesController {
         "Append a new visual note block to the live notes. Use this for new concepts, examples, OR later caveats/qualifications (kind='caveat').",
       parameters: AddBlockParams,
       execute: async (_id, params) => {
-        const nextId = `b${this.note.blocks.length + 1}`;
+        const nextId = reservedId;
+        const cleanSectionTitle = (params.newSectionTitle || "").trim();
         let secId = params.sectionId;
-        if (params.newSectionTitle || !secId || !this.note.sections.some((s) => s.id === secId)) {
-          if (params.newSectionTitle || this.note.sections.length === 0) {
-            secId = `s${this.note.sections.length + 1}`;
-          } else {
-            secId = this.note.sections[this.note.sections.length - 1].id;
-          }
+        if (cleanSectionTitle) {
+          const same = this.note.sections.find((s) => s.title.trim() === cleanSectionTitle);
+          secId = same ? same.id : `s${++this.sectionSeq}`;
+        } else if (!secId || !this.note.sections.some((s) => s.id === secId)) {
+          if (this.note.sections.length === 0) secId = `s${++this.sectionSeq}`;
+          else secId = this.note.sections[this.note.sections.length - 1].id;
         }
+        const cleanUi = sanitizeUiSource(params.ui);
         const candidate: NoteBlock = {
           id: nextId,
-          section: secId,
+          section: secId!,
           title: params.title,
           topic: params.topic?.trim() || undefined,
-          ui: params.ui,
+          ui: cleanUi,
           plain: params.plain as PlainItem[],
           sources: params.sources as NoteSource[],
           rev: 1,
@@ -226,10 +253,11 @@ export class LiveNotesController {
         }
         if (!this.note.sections.some((s) => s.id === secId)) {
           const sec: NoteSection = {
-            id: secId,
-            title: params.newSectionTitle || params.title,
+            id: secId!,
+            title: cleanSectionTitle || params.title,
           };
           this.note.sections.push(sec);
+          this.sectionTitles.add(sec.title.trim());
         }
         this.note.blocks.push(candidate);
         this.note.generatedAt = new Date().toISOString();
@@ -279,7 +307,7 @@ export class LiveNotesController {
           section: oldBlock.section,
           title: params.title,
           topic: params.topic?.trim() || undefined,
-          ui: params.ui,
+          ui: sanitizeUiSource(params.ui),
           plain: params.plain as PlainItem[],
           sources: params.sources as NoteSource[],
           rev: (oldBlock.rev || 1) + 1,
@@ -375,6 +403,7 @@ You are updating live visual notes about every 45 seconds during a talk.
 - Write each block's \`ui\` in Intelligent UI format (see visual-note-rules.md): top-level Markdown + \`{{ JS }}\` blocks + JSX primitives. Never write raw HTML, CSS, \`<style>\` tags, or custom SVG markup. Put \`s="start-end"\` on every visible part (paragraphs, cards, steps, Svg, Code, and each Table row as \`{ cells: [...], s: "..." }\`); use \`k="caveat"\` for later qualifications. Use palette tone/color tokens, not hex colors.`;
 
     let unsubscribe: (() => void) | null = null;
+    let streamDraftId = reservedId;
     try {
       const agent = new Agent({
         initialState: {
@@ -412,6 +441,7 @@ You are updating live visual notes about every 45 seconds during a talk.
           if (!target) return;
           const old = this.note.blocks.find((b) => b.id === target);
           if (!old) return;
+          streamDraftId = target;
           this.events.onStream?.({
             op: "replace",
             id: target,
@@ -431,7 +461,7 @@ You are updating live visual notes about every 45 seconds during a talk.
           const sectionTitle = newSectionTitle || (this.note.sections.length === 0 ? title : undefined);
           this.events.onStream?.({
             op: "add",
-            id: `b${this.note.blocks.length + 1}`,
+            id: reservedId,
             sectionId: secId || "s1",
             sectionTitle,
             title,
@@ -468,8 +498,6 @@ You are updating live visual notes about every 45 seconds during a talk.
         throw new Error(agent.state.errorMessage);
       }
 
-      this.lastProcessedSentenceId = chunk[chunk.length - 1].id;
-      this.lastRoundTimeMs = chunk[chunk.length - 1].endMs;
       this.failures = 0;
       this.events.onStatus?.("idle", mutated ? "Updated" : "No changes");
     } catch (err: any) {
@@ -484,8 +512,8 @@ You are updating live visual notes about every 45 seconds during a talk.
       });
     } finally {
       unsubscribe?.();
-      this.events.onStreamEnd?.();
-      this.running = false;
+      this.events.onStreamEnd?.(streamDraftId);
+      this.active = Math.max(0, this.active - 1);
     }
   }
 }

@@ -48,49 +48,29 @@ export async function finishTalk(talkId: string, opts: { rewrite?: boolean; mode
       let liveNotes: LiveNotesController | null = null;
       let latestStable: TranscriptSentence[] = [];
       let notesClosed = false;
-      let activeNotes: Promise<void> | null = null;
+      const workers = new Set<Promise<void>>();
       if (fresh && opts.rewrite !== false) {
         liveNotes = new LiveNotesController(talkId, readNote(talkId, "live"), {
           onBlockAdded: (note, block) => broadcast(talkId, { type: "note", note, added: block.id }),
           onBlockReplaced: (note, block) => broadcast(talkId, { type: "note", note, replaced: block.id }),
           onStream: (draft) => broadcast(talkId, { type: "note_stream", ...draft }),
-          onStreamEnd: () => broadcast(talkId, { type: "note_stream_end" }),
+          onStreamEnd: (id) => broadcast(talkId, id === undefined ? { type: "note_stream_end" } : { type: "note_stream_end", id }),
           onStatus: (status) => broadcast(talkId, { type: "notes_status", status }),
         });
       }
+      const chunkMs = Math.min(240_000, Math.max(45_000, Math.round((meta.durationMs || 120_000) / 20)));
       const pumpNotes = () => {
-        if (!liveNotes || activeNotes || notesClosed) return;
-        // Check BEFORE creating the task: an async IIFE whose while-loop is skipped runs its
-        // finally synchronously, and assigning that already-resolved promise to activeNotes would
-        // leave a truthy promise forever (the await in the transcription finally would spin).
-        if (!liveNotes.shouldTrigger(latestStable)) return;
-        activeNotes = (async () => {
-          let rounds = 0;
-          try {
-            while (!notesClosed && liveNotes.shouldTrigger(latestStable)) {
-              const started = Date.now();
-              let failed = false;
-              await liveNotes.runRound(latestStable, false, 120_000).catch((err) => {
-                failed = true;
-                console.warn("[live-notes] round failed:", err?.message || err);
-              });
-              rounds++;
-              // A round that failed (or returned early without doing work) must not spin the event loop.
-              if (failed) {
-                await new Promise((r) => setTimeout(r, 1500));
-                break;
-              }
-              if (Date.now() - started < 100) {
-                console.warn("[live-notes] round returned immediately, pausing");
-                await new Promise((r) => setTimeout(r, 200));
-              }
-              if (rounds >= 64) break;
-            }
-          } finally {
-            activeNotes = null;
-            if (!notesClosed && liveNotes.shouldTrigger(latestStable)) pumpNotes();
-          }
-        })();
+        if (!liveNotes || notesClosed) return;
+        while (workers.size < 2 && liveNotes.shouldTrigger(latestStable)) {
+          const p = liveNotes
+            .runRound(latestStable, false, chunkMs)
+            .catch((err) => console.warn("[live-notes] round failed:", err?.message || err))
+            .finally(() => {
+              workers.delete(p);
+              if (!notesClosed) pumpNotes();
+            });
+          workers.add(p);
+        }
       };
       let heard: TranscriptSentence[];
       try {
@@ -108,7 +88,7 @@ export async function finishTalk(talkId: string, opts: { rewrite?: boolean; mode
         });
       } finally {
         notesClosed = true;
-        while (activeNotes) await activeNotes;
+        while (workers.size) await Promise.all([...workers]);
       }
       const mid = (s: { startMs: number; endMs: number }) => (s.startMs + s.endMs) / 2;
       const added = !sentences.length

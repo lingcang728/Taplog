@@ -1,41 +1,27 @@
 import { motion } from "motion/react";
-import { memo, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useRef } from "react";
 import { ARRIVE, spring } from "../lib/motion";
-import { isLate, plain, prepare, roundCorners, scopeCss, takeStyles } from "../lib/note";
+import { isLate } from "../lib/note";
 import { fmt, T } from "../lib/text";
 import type { LiveDraft, NoteBlock, NoteDocument, TranscriptSentence } from "../types";
 import { Icon } from "./Icon";
 import { IntelligentBlock } from "../intelligent-ui/IntelligentBlock";
 
 /** A new piece of the note unrolls downward from a short strip as it rises into place. */
-// The clip reaches a little past the block, so highlights that hang over its edges are never cut,
-// and is dropped once the block is in place.
 const enter = { opacity: 0, y: 24, clipPath: "inset(-20px -20px 88% -20px round 30px)" };
 const shown = { opacity: 1, y: 0, clipPath: "inset(-20px -20px -6% -20px round 0px)", transitionEnd: { clipPath: "none" } };
 
 const Block = memo(function Block({
   b,
-  text,
   fresh,
   queued,
   onUiRendered,
 }: {
   b: NoteBlock;
-  text: boolean;
   fresh: boolean;
   queued?: boolean;
   onUiRendered?: (blockId: string) => void;
 }) {
-  const isUi = !text && !!b.ui;
-  const { html, css } = useMemo(() => {
-    if (b.ui && !text) return { html: "", css: "" };
-    const parts = takeStyles(b.html || "");
-    return { html: prepare(parts.html), css: scopeCss(`[data-b="${b.id}"]`, parts.css) };
-  }, [b.html, b.ui, b.id, text]);
-  const body = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (body.current) roundCorners(body.current);
-  }, [html, text]);
   return (
     <motion.div
       className={`blk ${isLate(b) ? "late" : ""}`}
@@ -44,26 +30,15 @@ const Block = memo(function Block({
       animate={shown}
       transition={spring(ARRIVE)}
     >
-      {!text && css && <style>{css}</style>}
       <div className="blk-title">
         <h3>{b.title}</h3>
         {queued && <span className="draft-tag">{T.drawingBlock}</span>}
       </div>
-      {text || (!isUi && !html) ? (
-        <ul className="plain">
-          {b.plain.map(plain).map((p, i) => (
-            <li key={i} data-s={p.s?.join("-")}>
-              {p.text}
-            </li>
-          ))}
-        </ul>
-      ) : isUi ? (
+      {b.ui ? (
         <div className="body iu-body">
-          <IntelligentBlock blockId={b.id} source={b.ui!} drafting={queued} onRendered={queued ? undefined : onUiRendered} />
+          <IntelligentBlock blockId={b.id} source={b.ui} drafting={queued} onRendered={queued ? undefined : onUiRendered} />
         </div>
-      ) : (
-        <div className="body" ref={body} dangerouslySetInnerHTML={{ __html: html }} />
-      )}
+      ) : null}
     </motion.div>
   );
 });
@@ -81,10 +56,7 @@ function paragraphs(list: TranscriptSentence[]) {
   return out;
 }
 
-/**
- * The words heard so far, before there is any note. Right-click a paragraph to hear it.
- * Paragraphs that arrive after the page opened slide in.
- */
+/** The words heard so far, before there is any note. Right-click a paragraph to hear it. */
 export function Script({ sentences }: { sentences: TranscriptSentence[] }) {
   const first = useRef<Set<number> | null>(null);
   const paras = paragraphs(sentences);
@@ -109,20 +81,15 @@ export function Script({ sentences }: { sentences: TranscriptSentence[] }) {
 
 export const Note = memo(function Note({
   note,
-  text,
   sentences,
   onUiRendered,
   drafts,
-  draft,
 }: {
   note: NoteDocument;
-  text: boolean;
   sentences: TranscriptSentence[];
   onUiRendered?: (blockId: string) => void;
   /** Blocks whose Intelligent UI source is still streaming in (possibly from several sections at once). */
   drafts?: LiveDraft[];
-  /** Older single-draft prop, kept for callers that stream one block. */
-  draft?: LiveDraft | null;
 }) {
   const p = note.palette;
   const colors = p && {
@@ -133,7 +100,7 @@ export const Note = memo(function Note({
   const seen = useRef<Set<string> | null>(null);
   seen.current ??= new Set(note.blocks.map((b) => b.id));
 
-  const liveDrafts = !text ? drafts ?? (draft ? [draft] : []) : [];
+  const liveDrafts = drafts ?? [];
   const sections = [...note.sections];
   for (const d of liveDrafts) {
     if (!sections.some((s) => s.id === d.sectionId)) {
@@ -169,7 +136,6 @@ export const Note = memo(function Note({
         const pendingPreview = pendingAll.slice(0, 4);
         return (
           <section key={s.id} className={`part sec-${s.id}`} data-sec={s.id}>
-            {!text && s.sectionCss && <style>{scopeCss(`.sec-${s.id}`, s.sectionCss)}</style>}
             <h2>{s.title}</h2>
             {wait ? (
               <div className="pending">
@@ -183,19 +149,15 @@ export const Note = memo(function Note({
                 ) : null}
               </div>
             ) : (
-              blocks.map((b) => {
-                const queued = drafting.has(b.id);
-                return (
-                  <Block
-                    key={b.id}
-                    b={b}
-                    text={text}
-                    fresh={!seen.current!.has(b.id)}
-                    queued={queued}
-                    onUiRendered={onUiRendered}
-                  />
-                );
-              })
+              blocks.map((b) => (
+                <Block
+                  key={b.id}
+                  b={b}
+                  fresh={!seen.current!.has(b.id)}
+                  queued={drafting.has(b.id)}
+                  onUiRendered={onUiRendered}
+                />
+              ))
             )}
           </section>
         );

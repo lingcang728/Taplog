@@ -50,11 +50,23 @@ const UI_FORBIDDEN: Array<[RegExp, string]> = [
   [/\bimport\s*\(/i, "Forbidden dynamic import()"],
   [/\bsetTimeout\s*\(/i, "Forbidden setTimeout()"],
   [/\bsetInterval\s*\(/i, "Forbidden setInterval()"],
-  [
-    /<\s*\/?\s*(?:strong|b|i|em|u|mark|br|span|div|p|h[1-6]|ul|ol|li|table|thead|tbody|tr|td|th|a|svg)\b[^>]*>/i,
-    "Forbidden raw HTML tag (use Markdown **bold** or JSX primitives)",
-  ],
 ];
+
+/**
+ * Models often slip inline HTML into Intelligent UI children. Clean it up instead of rejecting the
+ * whole block (rejecting caused endless retry loops and hung generation on long talks).
+ */
+export function sanitizeUiSource(ui: string): string {
+  return String(ui || "")
+    .replace(/<\s*\/?\s*(?:strong|b)\b[^>]*>/gi, "**")
+    .replace(/<\s*\/?\s*(?:em|i)\b[^>]*>/gi, "*")
+    .replace(/<\s*\/?\s*code\b[^>]*>/gi, "`")
+    .replace(/<\s*br\s*\/?\s*>/gi, "\n")
+    .replace(
+      /<\s*\/?\s*(?:span|div|p|u|mark|small|big|font|h[1-6]|ul|ol|li|a|table|thead|tbody|tr|td|th|svg|path|rect|circle|line)\b[^>]*>/gi,
+      ""
+    );
+}
 
 const UI_COLOR_TOKENS = new Set([
   "none",

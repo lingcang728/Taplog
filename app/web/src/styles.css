@@ -400,6 +400,8 @@ g.playing { background: none !important; outline: var(--stroke-svg) solid var(--
 .pending .drawing { display: flex; align-items: center; gap: 9px; margin: 0 0 14px; color: var(--main); font-weight: 700; }
 .pending .script p { color: var(--ink2); }
 .pending-more { margin: 0 0 14px; padding: 0 2px; font-size: 13.5px; color: var(--ink2); }
+.new-cards { position: fixed; z-index: 45; left: 50%; bottom: 86px; translate: -50% 0; --h: 42px; display: inline-flex; align-items: center; gap: 7px; padding: 0 16px 0 10px; font-weight: 700; color: var(--ink); background: var(--main-soft); }
+.new-cards .i { width: 16px; height: 16px; }
 
 /* ---------- Live transcription + growing note ---------- */
 #page.split { grid-template-columns: minmax(240px, 320px) minmax(0, 1fr) 220px; gap: 32px; max-width: 1440px; }

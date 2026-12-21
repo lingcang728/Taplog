@@ -116,11 +116,6 @@ export function IntelligentBlock({ blockId, source, drafting, onRendered }: Prop
 
   return (
     <div className="iu-root">
-      {error && !drafting ? (
-        <p className="iu-error" role="status">
-          界面脚本提示：{error}
-        </p>
-      ) : null}
       {tree ? <Tree v={tree} fire={fire} /> : null}
     </div>
   );

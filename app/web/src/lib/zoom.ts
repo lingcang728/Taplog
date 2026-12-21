@@ -1,6 +1,5 @@
 import { animate } from "motion";
 import { api } from "../api";
-import { prepare, takeStyles } from "./note";
 import type { TalkDetailResponse } from "../types";
 import { ARRIVE, reduced, spring, springSamples, type Token, type Tune } from "./motion";
 import { cssPx, equivRoundRadius } from "./tokens";
@@ -37,16 +36,9 @@ export function preload(id: string, fresh = 0): Promise<TalkDetailResponse | nul
 /** The page shows this at once, then the live connection brings it up to date. */
 export const takeLoaded = (id: string) => loaded.get(id) ?? null;
 
-const idle = (fn: () => void) => ("requestIdleCallback" in window ? requestIdleCallback(fn, { timeout: 2000 }) : setTimeout(fn, 50));
-function warm(d: TalkDetailResponse) {
-  const note = d.frozenNote ?? d.finalNote ?? d.liveNote ?? d.draftNote;
-  const blocks = [...(note?.blocks ?? [])];
-  const step = () => {
-    const t = performance.now();
-    while (blocks.length && performance.now() - t < 8) prepare(takeStyles(blocks.shift()!.html || "").html);
-    if (blocks.length) idle(step);
-  };
-  idle(step);
+const idle = (_fn: () => void) => {};
+function warm(_d: TalkDetailResponse) {
+  // Intelligent UI cards are compiled in their own sandbox as they mount; nothing legacy to pre-clean.
 }
 
 const rand = (min: number, max: number) => min + Math.random() * (max - min);

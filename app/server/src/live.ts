@@ -62,7 +62,7 @@ export class LiveSession {
       onBlockAdded: (note, block) => broadcast(talkId, { type: "note", note, added: block.id }),
       onBlockReplaced: (note, block) => broadcast(talkId, { type: "note", note, replaced: block.id }),
       onStream: (draft) => broadcast(talkId, { type: "note_stream", ...draft }),
-      onStreamEnd: () => broadcast(talkId, { type: "note_stream_end" }),
+      onStreamEnd: (id) => broadcast(talkId, id === undefined ? { type: "note_stream_end" } : { type: "note_stream_end", id }),
       onStatus: (status) => broadcast(talkId, { type: "notes_status", status }),
     });
     this.asr = new RealtimeAsrSession(
@@ -167,6 +167,7 @@ export class LiveSession {
     fs.closeSync(this.fd);
     if (gap !== null && durationMs - gap >= 1000) updateMeta(this.talkId, { gaps: [...(readMeta(this.talkId)?.gaps ?? []), [gap, null]] });
     await keepMedia(this.talkId);
+    await this.notes.waitForIdle();
     sessions.delete(this.talkId);
     await finishTalk(this.talkId);
   }

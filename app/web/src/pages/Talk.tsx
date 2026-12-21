@@ -59,9 +59,8 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const [trouble, setTrouble] = useState<Trouble | null>(null);
   const [interim, setInterim] = useState("");
   const [mics, setMics] = useState<MediaDeviceInfo[] | null>(null);
-  const [text, setText] = useState(false);
-  const [oldVersion, setOldVersion] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, LiveDraft>>({});
+  const [newCards, setNewCards] = useState(0);
   const [asking, setAsking] = useState(false);
   // Note blocks quoted into the next question, and whether the note is waiting for them to be picked.
   const [quoted, setQuoted] = useState<string[]>([]);
@@ -84,15 +83,8 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
 
   const live = !!recorder && !saving;
   const draftList = useMemo(() => Object.values(drafts), [drafts]);
-  // While the final rewrite is still planning (or before its first section streams), keep showing the
-  // live note built during transcription instead of blank placeholders; switch as soon as there is
-  // something real or a streaming draft to draw.
-  const draftHasContent = !!(d?.draftNote && (d.draftNote.blocks.length > 0 || draftList.length > 0));
-  const note: NoteDocument | null = d
-    ? oldVersion
-      ? d.liveNote
-      : d.frozenNote ?? d.finalNote ?? (draftHasContent ? d.draftNote : d.liveNote ?? d.draftNote) ?? null
-    : null;
+  // One note only: the Intelligent UI cards generated from the talk (live cards are the final note).
+  const note: NoteDocument | null = d ? d.finalNote ?? d.liveNote ?? null : null;
   const status = d?.talk.status;
   const working = !recorder && (status === "transcribing" || status === "generating" || status === "recording");
   // While transcribing / writing / recording, show the transcript on the left and the growing note on the right.
@@ -110,7 +102,6 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   // The bar and the card that rises from it are dark clear glass (Liquid Glass UI); its buttons are tinted glass.
   const dark = useMemo(() => darkGlass("--glass-dark-cover", "--glass-bar-frost"), []);
   const card = useMemo(() => darkGlass("--glass-card-cover"), []);
-  const lastAuto = useRef(-1000);
   const video = useRef<HTMLVideoElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const mini = useRef<HTMLCanvasElement>(null);
@@ -180,29 +171,30 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
         return next;
       });
     } else if (m.type === "note") {
-      // Keep following while the reader is at the end, or where the last new block put them.
-      const bottom = document.documentElement.scrollHeight - innerHeight - scrollY < 90 || Math.abs(scrollY - lastAuto.current) < 90;
+      // In cards mode, follow the newest dealt card only while the reader is already at the bottom.
+      // If they scrolled up to read, keep their place and show a "new cards" button instead.
+      const bottom = document.documentElement.scrollHeight - innerHeight - scrollY < 160;
       fresh.current = { id: m.added ?? m.replaced, changed: !!m.replaced, follow: !!m.added && bottom };
+      if (m.added && !bottom) setNewCards((n) => n + 1);
       setDrafts({});
-      patch(() => ({ liveNote: m.note }));
+      patch((x) => ({
+        liveNote: m.note,
+        finalNote: x.talk.status === "ready" ? m.note : x.finalNote,
+      }));
     } else if (m.type === "draft") {
-      const done = new Set<string>((m.note?.blocks ?? []).map((b: any) => String(b.id)));
-      setDrafts((cur) => {
-        let changed = false;
-        const next: Record<string, LiveDraft> = {};
-        for (const [key, val] of Object.entries(cur)) {
-          if (done.has(key) || done.has(val.id)) {
-            changed = true;
-            continue;
-          }
-          next[key] = val;
-        }
-        return changed ? next : cur;
-      });
-      patch((x) => ({ draftNote: m.note, talk: m.talk ?? x.talk }));
+      // legacy event from old talks; ignored in the single Intelligent UI pipeline
     }
     else if (m.type === "question_saved") patch((x) => ({ questions: [...x.questions, m.question] }));
   }, [load]);
+
+  // Clear the "new cards" badge as soon as the reader reaches the bottom themselves.
+  useEffect(() => {
+    const onScroll = () => {
+      if (document.documentElement.scrollHeight - innerHeight - scrollY < 160) setNewCards(0);
+    };
+    addEventListener("scroll", onScroll, { passive: true });
+    return () => removeEventListener("scroll", onScroll);
+  }, []);
 
   useEffect(() => {
     if (!recorder) {
@@ -315,7 +307,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
       lit.current = el;
     }
     rail.current?.drawMap();
-  }, [now, live, note, text, d?.questions, uiEpoch]);
+  }, [now, live, note, d?.questions, uiEpoch]);
 
   // ---------- layout ----------
   const settle = useCallback(() => {
@@ -386,19 +378,14 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
       const quiet = matchMedia("(prefers-reduced-motion: reduce)").matches;
       // New blocks move in by themselves (see Note); a block the model rewrote flashes once.
       if (f.changed && !quiet) el.animate([{ background: "var(--q-soft)" }, { background: "var(--q-soft)", offset: 0.8 }, {}], 2500);
-      if (f.follow) {
-        const end = document.documentElement.scrollHeight - innerHeight;
-        const tall = el.offsetHeight > innerHeight - 160;
-        lastAuto.current = d!.liveNote?.blocks.length === 1 ? 0 : tall ? Math.min(end, scrollY + el.getBoundingClientRect().top - 40) : end;
-        scrollTo({ top: lastAuto.current });
-      }
+      if (f.follow) scrollTo({ top: document.documentElement.scrollHeight, behavior: quiet ? "instant" : "smooth" });
     }
     settle();
     rail.current?.refresh();
-    if (!note || note.version === "draft" || live || working || text) return;
+    if (!note || live || working) return;
     const t = setTimeout(() => rail.current && stage.current?.clientWidth && rail.current.thumb().then((b) => b && api.thumb(id, b)).catch(() => {}), 900);
     return () => clearTimeout(t);
-  }, [note, text, d?.sentences.length, live, working, uiEpoch, split]);
+  }, [note, d?.sentences.length, live, working, uiEpoch, split]);
 
   // Opening questions: the panel, the note and the bottom bar all start moving in the same frame, on the
   // same spring. The outline and the overview are pinned where they are and fade out as the note leaves
@@ -576,9 +563,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
                   );
                   return (
                     <>
-                      {note && item(text ? "images" : "text", text ? T.seePictures : T.seeText, () => setText(!text))}
-                      {v.liveNote && v.finalNote && item("history", oldVersion ? T.seeFinal : T.seeLive, () => setOldVersion(!oldVersion))}
-                      {v.finalNote && !v.frozenNote && item("refresh-cw", T.again, () =>
+                      {v.finalNote && item("refresh-cw", T.again, () =>
                         dialog({ icon: "refresh-cw", calm: true, title: T.againAsk, text: T.againWhat, actions: [{ label: T.cancel }, { label: T.again, run: () => api.rewrite(id, true) }] }))}
                       {item("trash-2", T.del, () =>
                         dialog({ icon: "trash-2", danger: true, title: T.delAsk, text: T.delWhat, actions: [{ label: T.cancel }, { label: T.del, run: () => api.remove(id).then(onBack) }] }), "del")}
@@ -731,7 +716,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             </motion.div>
           ) : null}
           {shownNote ? (
-            <Note note={shownNote} text={text} sentences={sentences} onUiRendered={uiRendered} drafts={draftList} />
+            <Note note={shownNote} sentences={sentences} onUiRendered={uiRendered} drafts={draftList} />
           ) : !split && !live && sentences.length > 0 ? (
             <Script sentences={sentences} />
           ) : null}
@@ -898,6 +883,27 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
         </div>
       </div>
 
+      <AnimatePresence>
+        {newCards > 0 && (
+          <motion.button
+            key="new-cards"
+            className="pill new-cards"
+            data-glass-host=""
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            transition={spring(POP)}
+            onClick={() => {
+              setNewCards(0);
+              scrollTo({ top: document.documentElement.scrollHeight, behavior: reduced() ? "instant" : "smooth" });
+            }}
+          >
+            <Glass />
+            {T.newCards(newCards)}
+            <Icon n="arrow-down" />
+          </motion.button>
+        )}
+      </AnimatePresence>
       <AnimatePresence>
         {asking && (
           <Ask

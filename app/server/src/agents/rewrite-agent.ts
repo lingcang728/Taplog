@@ -12,7 +12,7 @@ import {
   updateMeta,
   writeNote,
 } from "../store.js";
-import { validateBlock } from "../validate.js";
+import { sanitizeUiSource, validateBlock } from "../validate.js";
 import type {
   NoteBlock,
   NoteDocument,
@@ -394,7 +394,8 @@ export async function runFullRewriteAgent(
           const errs: string[] = [];
           const built: NoteBlock[] = [];
           for (const b of params.blocks) {
-            if (!b.ui || !b.ui.trim()) {
+            const cleanUi = sanitizeUiSource(b.ui || "");
+            if (!cleanUi.trim()) {
               errs.push(`Block ${b.id}: ui must be non-empty Intelligent UI source`);
             }
             const blk: NoteBlock = {
@@ -402,7 +403,7 @@ export async function runFullRewriteAgent(
               section: sec.id,
               title: b.title,
               topic: b.topic?.trim() || undefined,
-              ui: b.ui,
+              ui: cleanUi,
               plain: b.plain as PlainItem[],
               sources: b.sources as NoteSource[],
               rev: 1,
