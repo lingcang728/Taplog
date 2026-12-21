@@ -396,10 +396,14 @@ g.playing { background: none !important; outline: var(--stroke-svg) solid var(--
 /* Before the notes are written: what was said, as plain paragraphs. */
 .script p { margin: 0 0 16px; line-height: 1.75; }
 .script time { color: var(--main); font-weight: 700; font-size: 13.5px; margin-right: 10px; font-variant-numeric: tabular-nums; }
-.pending { background: var(--soft); border-radius: var(--r-blk); padding: 18px 22px 4px; margin-bottom: 32px; }
-.pending .drawing { display: flex; align-items: center; gap: 9px; margin: 0 0 14px; color: var(--main); font-weight: 700; }
+.pending { background: var(--soft); border-radius: var(--r-blk); padding: 16px 18px 14px; margin-bottom: 32px; }
+.pending .drawing { display: flex; align-items: center; gap: 9px; margin: 0 0 11px; color: var(--main); font-weight: 700; }
 .pending .script p { color: var(--ink2); }
-.pending-more { margin: 0 0 14px; padding: 0 2px; font-size: 13.5px; color: var(--ink2); }
+.pending-bars { display: flex; flex-direction: column; gap: 7px; }
+.pending-bars i { display: block; height: 10px; width: 100%; border-radius: var(--r-sm); background: var(--soft2); }
+.pending-bars i:nth-child(2) { width: 78%; }
+.pending-bars i:nth-child(3) { width: 54%; }
+.pending-more { margin: 10px 0 0; padding: 0 2px; font-size: 13px; color: var(--ink2); }
 .new-cards { position: fixed; z-index: 45; left: 50%; bottom: 86px; translate: -50% 0; --h: 42px; display: inline-flex; align-items: center; gap: 7px; padding: 0 16px 0 10px; font-weight: 700; color: var(--ink); background: var(--main-soft); }
 .new-cards .i { width: 16px; height: 16px; }
 
@@ -424,6 +428,8 @@ g.playing { background: none !important; outline: var(--stroke-svg) solid var(--
 .lt-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 2px 8px; display: flex; flex-direction: column; gap: 5px; scrollbar-width: thin; }
 .lt-line { display: flex; gap: 8px; padding: 8px 9px; border-radius: var(--r-md); font-size: 14px; line-height: 1.55; color: var(--ink2); }
 .lt-line.latest { background: var(--paper); color: var(--ink); font-weight: 600; }
+.lt-line.used { background: var(--main-soft); color: var(--ink); }
+.lt-line.linked { background: var(--paper); color: var(--ink); }
 .lt-line.interim { color: var(--ink2); font-weight: 500; }
 .lt-sid { flex: none; color: var(--main); font: 600 12px ui-monospace, "SF Mono", Menlo, monospace; padding-top: 2px; }
 .lt-text { min-width: 0; overflow-wrap: break-word; }

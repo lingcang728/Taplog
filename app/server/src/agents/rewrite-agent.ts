@@ -487,6 +487,7 @@ export async function runFullRewriteAgent(
               title: b.title || outline?.title || sec.title,
               topic: b.topic || undefined,
               ui: b.ui,
+              sources: outline?.sources,
             });
           }
         });
@@ -553,6 +554,8 @@ export async function runFullRewriteAgent(
       const streamed = await buildOneSection(idx);
       doneCount = Object.keys(ckpt.completedSections).length;
       callbacks.onStep?.(doneCount, totalSections);
+      // Publish the committed blocks with the same ids as their streaming drafts first, then end the
+      // drafts, so a block swaps in place instead of disappearing and popping back in.
       callbacks.onDraft?.(assemble(ckpt, sentences, "draft"));
       for (const id of streamed) callbacks.onStreamEnd?.(id);
       callbacks.onProgress?.(`Generated section ${doneCount}/${totalSections}`, Math.round(20 + (doneCount / totalSections) * 70));

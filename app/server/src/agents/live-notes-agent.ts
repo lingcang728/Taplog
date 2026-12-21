@@ -95,6 +95,8 @@ export interface LiveDraft {
   title: string;
   topic?: string;
   ui: string;
+  /** Where this streaming block comes from, so the right-hand overview can connect it live. */
+  sources?: NoteSource[];
 }
 
 export interface LiveNotesEvents {
@@ -449,6 +451,7 @@ You are updating live visual notes about every 45 seconds during a talk.
             title: title || old.title,
             topic: topic || old.topic,
             ui,
+            sources: old.sources,
           });
         } else {
           const parsedSection = partialJsonStringField(raw, "sectionId") ?? undefined;
@@ -467,6 +470,7 @@ You are updating live visual notes about every 45 seconds during a talk.
             title,
             topic,
             ui,
+            sources: [{ sentences: [chunk[0].id, chunk[chunk.length - 1].id], kind: "main" }],
           });
         }
       });

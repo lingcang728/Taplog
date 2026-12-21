@@ -93,17 +93,87 @@ function tone(v: unknown, fallback: string): string {
   return v ? String(v) : fallback;
 }
 
+const SVG_PRIMS = new Set(["Rect", "Circle", "Line", "Path", "Arrow", "SvgText"]);
+
+/** Models occasionally put SvgText/Arrow directly at the top level without a <Svg> wrapper. */
+function implicitSvg(run: VNode[]) {
+  let maxX = 0;
+  let maxY = 0;
+  const bump = (x: number, y: number) => {
+    if (Number.isFinite(x)) maxX = Math.max(maxX, x);
+    if (Number.isFinite(y)) maxY = Math.max(maxY, y);
+  };
+  for (const v of run) {
+    const p = v.p || {};
+    const n = (k: string, d = 0) => num(p[k], d);
+    switch (v.t) {
+      case "Rect":
+        bump(n("x") + n("width"), n("y") + n("height"));
+        break;
+      case "Circle":
+        bump(n("cx") + n("r"), n("cy") + n("r"));
+        break;
+      case "Line":
+      case "Arrow":
+        bump(Math.max(n("x1"), n("x2")), Math.max(n("y1"), n("y2")));
+        break;
+      case "SvgText": {
+        const size = Math.max(16, n("size", 16));
+        const text = childrenText(v);
+        const x = n("x");
+        const width = p.anchor === "middle" ? text.length * size * 0.55 : p.anchor === "end" ? 0 : text.length * size * 0.6;
+        bump(x + width, n("y") + size * 0.4);
+        break;
+      }
+      case "Path":
+        for (const m of String(p.d || "").matchAll(/-?\d+(?:\.\d+)?/g)) {
+          const x = Number(m[0]);
+          maxX = Math.max(maxX, x);
+        }
+        break;
+    }
+  }
+  const width = Math.max(640, Math.ceil(maxX + 24));
+  const height = Math.max(140, Math.ceil(maxY + 24));
+  return { width, height };
+}
+
 function renderChildren(v: VNode, fire: Fire): ReactNode {
   const out: ReactNode[] = [];
   const kids = v.c || [];
+  let svgRun: VNode[] = [];
+  const flushSvg = () => {
+    if (!svgRun.length) return;
+    const run = svgRun;
+    svgRun = [];
+    const { width, height } = implicitSvg(run);
+    out.push(
+      <figure className="iu-figure is-bare" key={"svg" + out.length}>
+        <svg className="iu-svg" viewBox={`0 0 ${width} ${height}`} role="img">
+          {run.map((c, i) => (
+            <SvgShape key={c.v || "s" + i} v={c} />
+          ))}
+        </svg>
+      </figure>
+    );
+  };
   for (let i = 0; i < kids.length; i++) {
     const c = kids[i];
     if (typeof c === "string") {
-      if (c.trim()) out.push(c);
+      if (c.trim()) {
+        flushSvg();
+        out.push(c);
+      }
       continue;
     }
+    if (SVG_PRIMS.has(c.t)) {
+      svgRun.push(c);
+      continue;
+    }
+    flushSvg();
     out.push(<Tree key={c.v || "n" + i} v={c} fire={fire} />);
   }
+  flushSvg();
   return out;
 }
 
@@ -544,11 +614,15 @@ export function Tree({ v, fire }: { v: VNode; fire: Fire }) {
         />
       );
 
-    default:
-      return (
-        <div className="iu-unknown" {...cite(p)}>
-          Unsupported component &lt;{v.t}&gt;
-        </div>
-      );
+    default: {
+      // Unknown tags never become a visible "Unsupported component" error banner: keep whatever
+      // children the model wrote so the note still reads normally.
+      const text = childrenText(v);
+      const child = renderChildren(v, fire);
+      const hasChild = Array.isArray(child) && child.length > 0;
+      if (hasChild) return <div className="iu-stack iu-gap-md" {...cite(p)}>{child}</div>;
+      if (text.trim()) return <p className="iu-text iu-size-md iu-tone-ink" {...cite(p)}>{text}</p>;
+      return null;
+    }
   }
 }

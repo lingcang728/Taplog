@@ -73,6 +73,8 @@ export interface LiveDraft {
   title?: string;
   topic?: string;
   ui: string;
+  /** Where this streaming block comes from, for the live overview connection. */
+  sources?: NoteSource[];
 }
 
 export interface TalkPalette {

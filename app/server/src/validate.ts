@@ -57,15 +57,24 @@ const UI_FORBIDDEN: Array<[RegExp, string]> = [
  * whole block (rejecting caused endless retry loops and hung generation on long talks).
  */
 export function sanitizeUiSource(ui: string): string {
-  return String(ui || "")
-    .replace(/<\s*\/?\s*(?:strong|b)\b[^>]*>/gi, "**")
-    .replace(/<\s*\/?\s*(?:em|i)\b[^>]*>/gi, "*")
-    .replace(/<\s*\/?\s*code\b[^>]*>/gi, "`")
-    .replace(/<\s*br\s*\/?\s*>/gi, "\n")
-    .replace(
-      /<\s*\/?\s*(?:span|div|p|u|mark|small|big|font|h[1-6]|ul|ol|li|a|table|thead|tbody|tr|td|th|svg|path|rect|circle|line)\b[^>]*>/gi,
-      ""
-    );
+  let src = String(ui || "");
+  // Models sometimes wrap a JS block or JSX in a Markdown code fence. Unwrap only those fences;
+  // real code samples stay Markdown code blocks.
+  src = src.replace(/```[A-Za-z0-9_-]*[ \t]*\r?\n([\s\S]*?)\r?\n```/g, (whole, body: string) => {
+    const t = body.trim();
+    return t.startsWith("{{") || /^<[A-Z]/.test(t) ? body : whole;
+  });
+  const lower = "(?:span|div|p|u|mark|small|big|font|h[1-6]|ul|ol|li|a|table|thead|tbody|tr|td|th|svg|path|rect|circle|line|polyline|polygon|ellipse|g|text|tspan)";
+  return (
+    src
+      .replace(/<\s*\/?\s*(?:strong|b)\b[^>]*>/gi, "**")
+      .replace(/<\s*\/?\s*(?:em|i)\b[^>]*>/gi, "*")
+      .replace(/<\s*\/?\s*code\b[^>]*>/gi, "`")
+      .replace(/<\s*br\s*\/?\s*>/gi, "\n")
+      // Only raw HTML/SVG tags are lowercase. JSX primitives (<Svg>, <Rect>, <Path>, <SvgText>...)
+      // are PascalCase and MUST survive: a case-insensitive match used to strip them out of the UI.
+      .replace(new RegExp(`<\\s*\\/?\\s*${lower}\\b[^>]*>`, "g"), "")
+  );
 }
 
 const UI_COLOR_TOKENS = new Set([

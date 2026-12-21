@@ -38,6 +38,7 @@
 - **JS 块**：以行首 `{{` 开始、以 `}}` 结束，**闭合 `}}` 才执行**。可写标准 JS，并可使用 `useState(初始值)`；`useState` 按调用顺序保存状态，调用顺序必须稳定。JS 块里不要用带 `${}` 的模板字符串（文本拼接用 `+`，或在 JSX 文本里用 `${表达式}`）。变量/函数可在后续 JSX 中引用。
 - **JSX 块**：`<Tag attr="字符串" expr={表达式}>子内容文本</Tag>` 或自闭合 `<Tag ... />`。属性只有 `"字符串"` 或 `{表达式}`（可放箭头函数）；**JSX 文本内可用 `${expr}` 插值**。只能使用下方原语表里的 Tag，大小写准确。条件显示用 `When`，不要依赖 JSX 三元表达式或 `.map`；需要逐项时写多个原语。
 - **禁止**在 `ui` 里写原始 HTML/SVG 标签（`<div>`、`<span>`、`<p>`、`<h1>`、`<strong>`、`<style>`、`<script>`、`<svg>`、`<path>`、`<img>`、`<iframe>` 等）、`style=`、`class=`/`className=`、`id=`、内联事件属性字符串、`<strong>` 等 HTML 粗体（粗体用 `**…**`）。不存在 `Html`、`Image` 原语。
+   - 不要用 Markdown 代码围栏包裹 `{{ ... }}` 或 JSX 原语：`{{ ... }}` 和 JSX 原语直接从行首开始写。`SvgText`、`Rect`、`Circle`、`Line`、`Path`、`Arrow` 必须全部写在 `<Svg>...</Svg>` 里面，不能直接放在顶层或 `Stack` 里。
 - 所有原语（含 `Svg` 子图元、`Table` 每一行）都可加出处属性 `s="start-end"` 与可选 `k="again" | "caveat" | "example"`；渲染器映射为 `data-s` / `data-k`。
 
 ### 3. 原语表（精确 props，不得改名或自创）

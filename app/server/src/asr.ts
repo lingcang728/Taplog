@@ -247,10 +247,10 @@ async function transcribeOne(audioOut: string): Promise<HeardSentence[]> {
     return ((json.transcripts?.[0]?.sentences || []) as HeardSentence[]).filter((s) => s.text && s.text.trim());
 }
 
-const FIRST_MS = 30_000;
-const PIECE_MS = 120_000;
-const OVERLAP_MS = 4_000;
-const AT_ONCE = 4;
+const FIRST_MS = 15_000;
+const PIECE_MS = 30_000;
+const OVERLAP_MS = 3_000;
+const AT_ONCE = 6;
 
 /**
  * Transcribe a recording or an imported file in pieces, several at a time, and hand over what is heard

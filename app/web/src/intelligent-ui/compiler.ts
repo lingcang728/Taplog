@@ -294,8 +294,16 @@ function readMarkdownChunk(src: string, start: number): { text: string; end: num
   return { text: src.slice(start, i), end: i };
 }
 
+/** Older saved notes sometimes had a JS block or JSX wrapped in a Markdown code fence. */
+function unwrapFencedBlocks(src: string): string {
+  return src.replace(/```[A-Za-z0-9_-]*[ \t]*\r?\n([\s\S]*?)\r?\n```/g, (whole, body: string) => {
+    const t = body.trim();
+    return t.startsWith("{{") || /^<[A-Z]/.test(t) ? body : whole;
+  });
+}
+
 export function compile(source: string): CompileResult {
-  const src = String(source || "");
+  const src = unwrapFencedBlocks(String(source || ""));
   const jsBlocks: string[] = [];
   const items: string[] = [];
   const blocks: CompileBlocks = { markdown: 0, jsx: 0, js: 0 };

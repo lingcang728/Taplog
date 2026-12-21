@@ -47,6 +47,9 @@ interface Line {
 export class Rail {
   private width = saved.get("railWidth", 124);
   private pending = 0;
+  private pendingMini = 0;
+  private miniTimer = 0;
+  private lastMini = 0;
   private ticking = 0;
   private last = 0;
   private colors: Record<string, string> = {};
@@ -72,8 +75,7 @@ export class Rail {
     private data: () => RailData,
     private act: RailActions
   ) {
-    const css = getComputedStyle(document.documentElement);
-    for (const k of ["main", "again", "caveat", "example", "q", "ink", "rec", "track"]) this.colors[k] = css.getPropertyValue(`--${k}`).trim();
+    this.syncColors();
     // The note changing size means a new miniature; the column changing height (the video opening)
     // only moves it, which is cheap enough to do on every frame of the animation.
     const noteSeen = new ResizeObserver(() => this.refresh());
@@ -86,16 +88,52 @@ export class Rail {
 
   destroy() {
     cancelAnimationFrame(this.pending);
-    cancelAnimationFrame(this.ticking);
+    cancelAnimationFrame(this.pendingMini);
+    clearTimeout(this.miniTimer);
     this.off.forEach((f) => f());
   }
 
+  /** Read the live palette from the note itself so the rail never keeps stale colours. */
+  private syncColors() {
+    const root = this.note.querySelector<HTMLElement>(".notebody") ?? this.note;
+    const css = getComputedStyle(root);
+    const val = (k: string) => css.getPropertyValue(k).trim();
+    const theme = val("--theme") || val("--main");
+    // The main kind follows the talk palette; caveat/again/example keep their semantic tokens.
+    this.colors.main = theme;
+    this.colors.again = val("--again");
+    this.colors.caveat = val("--caveat");
+    this.colors.example = val("--example");
+    this.colors.q = val("--q");
+    this.colors.ink = val("--ink");
+    this.colors.rec = val("--rec");
+    this.colors.track = val("--track");
+  }
+
   refresh() {
+    this.syncColors();
     if (!this.pending)
       this.pending = requestAnimationFrame(() => {
         this.pending = 0;
-        this.drawMini();
         this.drawMap();
+      });
+    // The miniature is expensive to paint; while a block streams we only need it a few times a second.
+    if (!this.pendingMini)
+      this.pendingMini = requestAnimationFrame(() => {
+        this.pendingMini = 0;
+        const wait = Math.max(0, 110 - (performance.now() - this.lastMini));
+        const paint = () => {
+          this.lastMini = performance.now();
+          this.drawMini();
+        };
+        if (wait <= 0) paint();
+        else {
+          clearTimeout(this.miniTimer);
+          this.miniTimer = window.setTimeout(() => {
+            this.miniTimer = 0;
+            paint();
+          }, wait);
+        }
       });
   }
 
@@ -117,16 +155,16 @@ export class Rail {
   private geo() {
     const r = this.note.getBoundingClientRect();
     const top = r.top + scrollY;
+    // Use the note's real bottom. The old formula used the last blocks and divided lift by the
+    // page's maximum scroll, so adding content above made the whole mini-map jump around.
+    const end = r.bottom + scrollY;
     const w = Math.max(84, Math.min(this.stage.clientWidth - 84, this.width));
     const H = this.stage.clientHeight - PAD * 2;
-    const blocks = this.note.querySelectorAll(".blk, .script p, .part");
-    const end = blocks.length ? Math.max(...[...blocks].slice(-3).map((b) => b.getBoundingClientRect().bottom)) + scrollY + 30 : top + 200;
-    const s = (w - 16) / r.width;
-    const full = (end - top) * s;
-    const most = Math.max(1, document.documentElement.scrollHeight - innerHeight);
-    const lift = Math.max(0, full - H) * Math.min(1, Math.max(0, scrollY / most));
+    const s = (w - 16) / Math.max(1, r.width);
+    const full = Math.max(1, (end - top) * s);
+    const lift = Math.max(0, Math.min(Math.max(0, full - H), (scrollY - top) * s));
     return {
-      top, w, H, s, full, lift, most,
+      top, end, w, H, s, full, lift,
       x: (px: number) => 8 + (px - r.left) * s,
       /** Inside the miniature picture. */
       my: (docY: number) => Math.max(0, Math.min(end - top, docY - top)) * s,
@@ -156,7 +194,7 @@ export class Rail {
     const box = (r: DOMRect, radius: number) =>
       new Path2D(smoothPath(g.x(r.left), g.my(r.top + scrollY), Math.max(1.5, r.width * g.s), Math.max(1.5, r.height * g.s), radius));
 
-    for (const el of note.querySelectorAll<HTMLElement>(".blk, .body *, h1, .pending")) {
+    for (const el of note.querySelectorAll<HTMLElement>(".blk, .iu-card, .iu-badge, .iu-stat, .iu-progress, .iu-svg, .iu-table, .iu-code, .pending, h1")) {
       if (el.closest("svg")) continue;
       const s = getComputedStyle(el);
       if (clear(s.backgroundColor) || el.matches(".playing")) continue;
@@ -223,7 +261,13 @@ export class Rail {
 
   /** Which lines should show now: the hovered part's, or else every block of the section in view. */
   private wanted(d: RailData) {
-    return d.spots.filter((s) => (d.hover ? s.el === d.hover : s.whole && s.section === d.section));
+    if (d.hover) return d.spots.filter((s) => s.el === d.hover);
+    return d.spots.filter((s) => {
+      if (!s.whole) return false;
+      // Streaming draft blocks stay connected even while their section is still being planned.
+      if (s.el.classList.contains("drafting")) return true;
+      return !d.section || s.section === d.section;
+    });
   }
 
   private keyOf = (s: Spot) => `${s.block}|${s.whole ? "" : s.el.dataset.s}|${s.start}`;
@@ -333,14 +377,16 @@ export class Rail {
       if (i >= 0) out += part(s, i, 7, `opacity="${0.3 + 0.7 * o * drawn}"`);
     }
     d.questions.forEach((q, i) => (out += `<circle class="hit" data-q="${i}" cx="${X - 12}" cy="${at(q.askedAtMs)}" r="8" fill="${C.q}" stroke="#fff" stroke-width="2.5"/>`));
-    const [f0, f1] = [g.y(scrollY), g.y(scrollY + innerHeight)];
-    const lh = Math.max(12, f1 - f0);
+    const viewTop = Math.max(g.top, scrollY);
+    const viewBottom = Math.min(g.end, scrollY + innerHeight);
+    const lh = Math.max(12, Math.min(g.H, g.y(viewBottom) - g.y(viewTop)));
+    const ltop = Math.max(PAD, Math.min(PAD + g.H - lh, g.y(viewTop)));
     const lw = Math.max(12, g.w - 3);
-    const lk = `${f0.toFixed(2)}:${lw.toFixed(2)}:${lh.toFixed(2)}:${g.lift.toFixed(2)}`;
+    const lk = `${ltop.toFixed(2)}:${lw.toFixed(2)}:${lh.toFixed(2)}:${g.lift.toFixed(2)}:${g.full.toFixed(2)}`;
     if (lk !== this.lensKey) {
       this.lensKey = lk;
       this.miniLens.style.left = "1.5px";
-      this.miniLens.style.top = `${f0}px`;
+      this.miniLens.style.top = `${ltop}px`;
       this.miniLens.style.width = `${lw}px`;
       this.miniLens.style.height = `${lh}px`;
       this.miniLens.dispatchEvent(new Event("glass-measure"));
@@ -417,6 +463,12 @@ export class Rail {
     // The talk bar: click to play a part, or hold and drag the handle (or anywhere on the bar) to scrub.
     // The svg is redrawn every frame, so the drag is held by the column, which stays.
     let press: { y: number; spot?: Spot; q?: LiveQuestion; moved: boolean } | null = null;
+    let seekRaf = 0;
+    let seekMs = 0;
+    const flushSeek = () => {
+      seekRaf = 0;
+      this.act.seek(seekMs);
+    };
     on(this.stage, "pointerdown", (e) => {
       if (e.button !== 0 || this.data().live) return;
       const { spot, q, bar } = pick(e);
@@ -432,7 +484,9 @@ export class Rail {
       const ms = timeAt(e);
       this.dragging = ms;
       this.handle.set(PAD + (ms / Math.max(1, this.data().duration)) * this.geo().H, true);
-      this.act.seek(ms);
+      // Coalesce React/DOM seeking to one update per frame while the handle moves.
+      seekMs = ms;
+      if (!seekRaf) seekRaf = requestAnimationFrame(flushSeek);
       this.act.tip(e, fmt(ms));
       this.drawMap();
     });
@@ -440,12 +494,15 @@ export class Rail {
       if (!press) return;
       const p = press;
       press = null;
+      if (seekRaf) (cancelAnimationFrame(seekRaf), (seekRaf = 0));
       document.body.classList.remove("scrubbing");
       if (p.moved) {
         const ms = this.dragging ?? timeAt(e);
         this.dragging = null;
         this.act.tip(null);
-        this.act.play(ms, spotAt(this.data().spots, ms));
+        this.act.seek(ms);
+        // No scrollIntoView here: the reader is scrubbing, not asking to jump to a block.
+        this.act.play(ms);
       } else if (p.spot) this.act.play(p.spot.start, p.spot);
       else if (p.q) this.act.ask();
       else this.act.play(timeAt(e), spotAt(this.data().spots, timeAt(e)));
@@ -464,12 +521,13 @@ export class Rail {
       const box = this.mini.parentElement!.getBoundingClientRect();
       const docY = g.top + (e.clientY - box.top + g.lift) / g.s;
       const inFrame = docY >= scrollY && docY <= scrollY + innerHeight;
+      const most = Math.max(0, document.documentElement.scrollHeight - innerHeight);
       // How far the frame moves on screen per pixel of page scroll, including the miniature's own scroll.
-      const rate = Math.max(0.02, g.s - Math.max(0, g.full - g.H) / g.most);
+      const rate = Math.max(0.02, g.s - Math.max(0, g.full - g.H) / Math.max(1, most));
       grab = { y: e.clientY, scroll: scrollY, ratio: 1 / rate };
       this.mini.setPointerCapture(e.pointerId);
       if (!inFrame) {
-        const target = Math.max(0, Math.min(g.most, docY - innerHeight / 2));
+        const target = Math.max(0, Math.min(most, docY - innerHeight / 2));
         glide = animate(scrollY, target, { ...spring("navigation"), onUpdate: (v) => scrollTo({ top: v, behavior: "instant" }) });
         grab.scroll = target;
       }

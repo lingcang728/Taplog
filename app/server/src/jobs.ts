@@ -72,21 +72,61 @@ export async function finishTalk(talkId: string, opts: { rewrite?: boolean; mode
           workers.add(p);
         }
       };
+      // Sentences come back from file transcription in small pieces, but each piece contains several
+      // sentences at once. Reveal the contiguous prefix one sentence at a time so the left stream is
+      // sentence-by-sentence and the note agent sees the same sentences the listener sees.
+      let stableAll: TranscriptSentence[] = [];
+      let shownCount = 0;
+      let revealTimer: ReturnType<typeof setTimeout> | null = null;
+      let revealDone: (() => void) | null = null;
+      const publishVisible = () => {
+        const vis = stableAll.slice(0, shownCount);
+        writeTranscript(talkId, vis);
+        broadcast(talkId, { type: "transcript", sentences: vis });
+        if (liveNotes && !notesClosed) {
+          latestStable = vis;
+          pumpNotes();
+        }
+      };
+      const pumpReveal = () => {
+        if (revealTimer) return;
+        const tick = () => {
+          revealTimer = null;
+          if (shownCount >= stableAll.length) {
+            revealDone?.();
+            revealDone = null;
+            return;
+          }
+          const backlog = stableAll.length - shownCount;
+          const reveal = backlog > 40 ? Math.ceil(backlog / 8) : backlog > 14 ? 2 : 1;
+          shownCount = Math.min(stableAll.length, shownCount + reveal);
+          publishVisible();
+          if (shownCount < stableAll.length) revealTimer = setTimeout(tick, backlog > 14 ? 45 : 120);
+          else {
+            revealDone?.();
+            revealDone = null;
+          }
+        };
+        revealTimer = setTimeout(tick, 24);
+      };
+      const drainReveal = () =>
+        new Promise<void>((resolve) => {
+          if (shownCount >= stableAll.length) return resolve();
+          revealDone = resolve;
+          pumpReveal();
+        });
       let heard: TranscriptSentence[];
       try {
-        heard = await transcribeMediaFile(path.join(dir, meta.mediaFile), dir, (part, heardMs, totalMs, stable) => {
-          // A new import has nothing else to show, so its words go to the page as they come.
-          if (fresh) {
-            writeTranscript(talkId, part);
-            broadcast(talkId, { type: "transcript", sentences: part });
+        heard = await transcribeMediaFile(path.join(dir, meta.mediaFile), dir, (_part, heardMs, totalMs, stable) => {
+          if (fresh && stable) {
+            stableAll = stable;
+            if (stableAll.length > shownCount) pumpReveal();
           }
           step({ step: "asr", done: heardMs, total: totalMs });
-          if (liveNotes && stable) {
-            latestStable = stable;
-            pumpNotes();
-          }
         });
+        if (fresh) await drainReveal();
       } finally {
+        if (revealTimer) clearTimeout(revealTimer);
         notesClosed = true;
         while (workers.size) await Promise.all([...workers]);
       }

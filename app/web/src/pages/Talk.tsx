@@ -1,5 +1,5 @@
 import { AnimatePresence, animate, motion } from "motion/react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { api, noServer, watch } from "../api";
 import { collectSpots, type Spot, spotAt } from "../lib/note";
 import { PANE_CLOSE, PANE_OPEN, POP, POP_BACK, reduced, spring } from "../lib/motion";
@@ -10,7 +10,7 @@ import { stepShare, stepText } from "../lib/progress";
 import { Rail, type RailData } from "../lib/rail";
 import { RecError, type Recorder, type Stopped, type Trouble } from "../lib/recorder";
 import { fmt, saved, T } from "../lib/text";
-import type { LiveDraft, NoteDocument, TalkDetailResponse } from "../types";
+import type { LiveDraft, NoteBlock, NoteDocument, NoteSource, TalkDetailResponse, TranscriptSentence } from "../types";
 import { Ask } from "../ui/Ask";
 import { dialog } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
@@ -51,6 +51,74 @@ const stub = (id: string): TalkDetailResponse => ({
   sentences: [], liveNote: null, finalNote: null, frozenNote: null, draftNote: null, questions: [],
 });
 
+/** The live transcript on the left. Memoised so scrubbing the timeline (changing `now`) never
+ * re-renders hundreds of spoken lines. */
+const LiveTranscript = memo(function LiveTranscript({
+  sentences,
+  interim,
+  live,
+  status,
+  asrProgress,
+  listRef,
+  usedRanges,
+}: {
+  sentences: TranscriptSentence[];
+  interim: string;
+  live: boolean;
+  status?: string;
+  asrProgress: { done?: number; total?: number } | null;
+  listRef: RefObject<HTMLDivElement | null>;
+  usedRanges: Array<[number, number]>;
+}) {
+  useEffect(() => {
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [sentences.length, interim, listRef]);
+  const used = (id: number) => usedRanges.some(([a, b]) => id >= a && id <= b);
+  return (
+    <section className="live-transcript" aria-label={T.liveTranscript}>
+      <div className="lt-head">
+        <span className={`lt-bars${status === "transcribing" || live ? " on" : ""}`} aria-hidden="true">
+          <i /><i /><i /><i /><i />
+        </span>
+        <span className="lt-title">{status === "transcribing" || live ? T.liveTranscript : T.liveTranscriptDone}</span>
+        <span className="lt-count">{T.lineCount(sentences.length)}</span>
+      </div>
+      <div className="lt-list" ref={listRef}>
+        {sentences.map((s, i) => (
+          <div
+            key={`${s.id}-${s.startMs}`}
+            data-sid={s.id}
+            className={`lt-line${i === sentences.length - 1 && !(live && interim) ? " latest" : ""}${used(s.id) ? " used" : ""}`}
+          >
+            <span className="lt-sid">#{s.id}</span>
+            <span className="lt-text">{s.text}</span>
+          </div>
+        ))}
+        {live && interim ? (
+          <div className="lt-line interim latest">
+            <span className="lt-sid">…</span>
+            <span className="lt-text">{interim}</span>
+          </div>
+        ) : null}
+        {!sentences.length && !(live && interim) ? (
+          <div className="lt-empty">
+            {status === "transcribing" ? T.transcribing : live ? T.listening : T.noteWaiting}
+          </div>
+        ) : null}
+      </div>
+      <div className="lt-foot">
+        <span>{status === "transcribing" || live ? T.asrLive : T.asrDone}</span>
+        <span>
+          {asrProgress
+            ? `${fmt(asrProgress.done ?? 0)} / ${fmt(asrProgress.total ?? 0)}`
+            : T.lineCount(sentences.length)}
+        </span>
+      </div>
+    </section>
+  );
+});
+
 /** One page for recording and for reading. Only the bottom bar changes. */
 export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: string; recorder: Recorder | null; onRecorded: () => void; onLeaving?: () => void; onBack: () => void }) {
   const [d, setD] = useState<TalkDetailResponse | null>(() => takeLoaded(id));
@@ -83,10 +151,16 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
 
   const live = !!recorder && !saving;
   const draftList = useMemo(() => Object.values(drafts), [drafts]);
-  // One note only: the Intelligent UI cards generated from the talk (live cards are the final note).
-  const note: NoteDocument | null = d ? d.finalNote ?? d.liveNote ?? null : null;
+  // While the rewrite is in progress show its draft (planned sections + finished blocks); otherwise
+  // show the live note, and once ready only the final note.
+  const note: NoteDocument | null = d
+    ? d.talk.status === "generating" || d.talk.status === "transcribing" || d.talk.status === "recording"
+      ? d.draftNote ?? d.liveNote ?? d.finalNote ?? null
+      : d.finalNote ?? d.draftNote ?? d.liveNote ?? null
+    : null;
   const status = d?.talk.status;
   const working = !recorder && (status === "transcribing" || status === "generating" || status === "recording");
+  const active = live || working || saving;
   // While transcribing / writing / recording, show the transcript on the left and the growing note on the right.
   const split = live || (!recorder && (status === "transcribing" || status === "generating"));
   const asrProgress = d?.talk.progress?.step === "asr" ? d.talk.progress : null;
@@ -94,6 +168,41 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   // The very first live block can be streaming before any note document exists on disk.
   const shownNote: NoteDocument | null =
     note ?? (draftList.length > 0 ? { version: "live", generatedAt: "", sections: [], blocks: [] } : null);
+  const draftSourcesKey = draftList
+    .map((x) => `${x.id}:${x.sectionId}:${(x.sources ?? []).map((s) => `${s.kind}${s.sentences?.join("-")}`).join(",")}`)
+    .join("|");
+  const draftRanges = useMemo<Array<[number, number]>>(() => {
+    const out: Array<[number, number]> = [];
+    for (const x of draftList) {
+      for (const s of x.sources ?? []) {
+        const [a, b] = s.sentences ?? [];
+        if (Number.isFinite(a) && Number.isFinite(b)) out.push([Math.min(a, b), Math.max(a, b)]);
+      }
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftSourcesKey]);
+  // The overview also needs live lines for streaming draft blocks (with the same ids as the DOM).
+  const spotsNote = useMemo<NoteDocument | null>(() => {
+    if (!note && !draftList.length) return null;
+    const base: NoteDocument = note ?? { version: "live", generatedAt: "", sections: [], blocks: [] };
+    if (!draftList.length) return base;
+    const byId = new Map<string, NoteBlock>(base.blocks.map((b) => [b.id, b]));
+    for (const x of draftList) {
+      byId.set(x.id, {
+        id: x.id,
+        section: x.sectionId,
+        title: x.title || "",
+        topic: x.topic,
+        ui: x.ui,
+        plain: [],
+        sources: (x.sources ?? []) as NoteSource[],
+        rev: 1,
+      });
+    }
+    return { ...base, blocks: [...byId.values()] };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [note, draftSourcesKey]);
 
   const article = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -113,7 +222,10 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const spots = useRef<Spot[]>([]);
   const hover = useRef<HTMLElement | null>(null);
   const lit = useRef<HTMLElement | null>(null);
-  const fresh = useRef<{ id: string; changed: boolean; follow: boolean } | null>(null);
+  const followRef = useRef(true);
+  const activeRef = useRef(false);
+  activeRef.current = active;
+  const seenIds = useRef<Set<string> | null>(null);
   const anchor = useRef<{ el: Element; top: number } | null>(null);
 
   const railData = useRef<RailData>(null!);
@@ -126,7 +238,18 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const [down, setDown] = useState(false);
   const zooming = useRef(true);
   const pendingSync = useRef(false);
-  const load = useCallback(() => api.talk(id).then((x) => (setD(x), setDown(false))).catch((e) => (noServer(e) ? setDown(true) : onBack())), [id]);
+  const load = useCallback(
+    () =>
+      api
+        .talk(id)
+        .then((x) => {
+          seenIds.current = null;
+          setD(x);
+          setDown(false);
+        })
+        .catch((e) => (noServer(e) ? setDown(true) : onBack())),
+    [id]
+  );
   const patch = (f: (d: TalkDetailResponse) => Partial<TalkDetailResponse>) => setD((x) => x && { ...x, ...f(x) });
 
   const onMessage = useCallback((m: any) => {
@@ -158,6 +281,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
         title: m.title || undefined,
         topic: m.topic || undefined,
         ui: String(m.ui || ""),
+        sources: Array.isArray(m.sources) ? m.sources : undefined,
       };
       // Several sections may stream at once (the full-talk rewrite runs two section workers).
       setDrafts((cur) => ({ ...cur, [id]: next }));
@@ -171,30 +295,134 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
         return next;
       });
     } else if (m.type === "note") {
-      // In cards mode, follow the newest dealt card only while the reader is already at the bottom.
-      // If they scrolled up to read, keep their place and show a "new cards" button instead.
-      const bottom = document.documentElement.scrollHeight - innerHeight - scrollY < 160;
-      fresh.current = { id: m.added ?? m.replaced, changed: !!m.replaced, follow: !!m.added && bottom };
-      if (m.added && !bottom) setNewCards((n) => n + 1);
-      setDrafts({});
+      // A live-note block was committed: keep showing the live note (and its streaming drafts).
       patch((x) => ({
         liveNote: m.note,
         finalNote: x.talk.status === "ready" ? m.note : x.finalNote,
       }));
     } else if (m.type === "draft") {
-      // legacy event from old talks; ignored in the single Intelligent UI pipeline
-    }
-    else if (m.type === "question_saved") patch((x) => ({ questions: [...x.questions, m.question] }));
+      // The rewrite plan / a completed section. Drop streaming drafts of blocks that are now real.
+      const done = new Set<string>((m.note?.blocks ?? []).map((b: any) => String(b.id)));
+      setDrafts((cur) => {
+        let changed = false;
+        const next: Record<string, LiveDraft> = {};
+        for (const [key, val] of Object.entries(cur)) {
+          if (done.has(key) || done.has(val.id)) {
+            changed = true;
+            continue;
+          }
+          next[key] = val;
+        }
+        return changed ? next : cur;
+      });
+      patch((x) => ({ draftNote: m.note, talk: m.talk ?? x.talk }));
+    } else if (m.type === "question_saved") patch((x) => ({ questions: [...x.questions, m.question] }));
   }, [load]);
 
-  // Clear the "new cards" badge as soon as the reader reaches the bottom themselves.
+  // Keep the page pinned to the newest content while the reader is at the bottom. If they scroll up,
+  // leave their place alone and show the "new updates" button instead.
+  const lastScroll = useRef({ y: 0, h: 0 });
+  const programmaticUntil = useRef(0);
   useEffect(() => {
-    const onScroll = () => {
-      if (document.documentElement.scrollHeight - innerHeight - scrollY < 160) setNewCards(0);
+    let userUpAt = 0;
+    let scrollbarDrag = false;
+    let touchY = 0;
+    const markUp = () => {
+      userUpAt = performance.now();
     };
+    const onWheel = (e: WheelEvent) => {
+      if (e.deltaY < 0) markUp();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "ArrowUp" || e.key === "PageUp" || e.key === "Home" || (e.key === " " && e.shiftKey)) markUp();
+    };
+    const onTouchStart = (e: TouchEvent) => {
+      touchY = e.touches[0]?.clientY ?? 0;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      const y = e.touches[0]?.clientY ?? touchY;
+      if (y > touchY + 2) markUp();
+      touchY = y;
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      // Native scrollbar on the right edge.
+      if (e.clientX >= innerWidth - 22) scrollbarDrag = true;
+    };
+    const onPointerUp = () => {
+      scrollbarDrag = false;
+    };
+    const onScroll = () => {
+      const doc = document.documentElement;
+      const h = doc.scrollHeight;
+      const y = scrollY;
+      const prev = lastScroll.current;
+      const near = h - innerHeight - y <= 100;
+      // Layout swaps (split → final note) and browser scroll anchoring can move scrollY on their
+      // own. Only an explicit upward gesture (wheel/touch/keyboard/scrollbar) turns auto-follow off.
+      const userUp = performance.now() - userUpAt < 1200 || (scrollbarDrag && y < prev.y);
+      const programmatic = Date.now() < programmaticUntil.current && y >= prev.y - 1;
+      lastScroll.current = { y, h };
+      if (near) {
+        followRef.current = true;
+        setNewCards(0);
+      } else if (userUp && !programmatic) {
+        followRef.current = false;
+      }
+    };
+    onScroll();
     addEventListener("scroll", onScroll, { passive: true });
-    return () => removeEventListener("scroll", onScroll);
+    addEventListener("wheel", onWheel, { passive: true });
+    addEventListener("keydown", onKey);
+    addEventListener("touchstart", onTouchStart, { passive: true });
+    addEventListener("touchmove", onTouchMove, { passive: true });
+    addEventListener("pointerdown", onPointerDown, true);
+    addEventListener("pointerup", onPointerUp, true);
+    return () => {
+      removeEventListener("scroll", onScroll);
+      removeEventListener("wheel", onWheel);
+      removeEventListener("keydown", onKey);
+      removeEventListener("touchstart", onTouchStart);
+      removeEventListener("touchmove", onTouchMove);
+      removeEventListener("pointerdown", onPointerDown, true);
+      removeEventListener("pointerup", onPointerUp, true);
+    };
   }, []);
+
+  const pinBottom = useCallback(() => {
+    const doc = document.documentElement;
+    const top = doc.scrollHeight - innerHeight;
+    if (top > 0 && Math.abs(scrollY - top) > 1) scrollTo({ top, behavior: "instant" });
+  }, []);
+
+  // Any height change in the note (including an Intelligent UI block streaming inside itself) keeps
+  // the bottom pinned while auto-follow is on. ResizeObserver runs before paint, so pin synchronously.
+  useEffect(() => {
+    if (!active) return;
+    const el = article.current;
+    const targets: Element[] = [document.body];
+    if (el) targets.push(el);
+    const ro = new ResizeObserver(() => {
+      if (followRef.current && activeRef.current) pinBottom();
+    });
+    targets.forEach((t) => ro.observe(t));
+    return () => ro.disconnect();
+  }, [active, pinBottom]);
+
+  // Count newly committed/streaming blocks. Only show the button when the reader had scrolled up.
+  useEffect(() => {
+    const ids = new Set<string>();
+    for (const b of note?.blocks ?? []) ids.add(b.id);
+    for (const dr of draftList) ids.add(dr.id);
+    if (!ids.size) return;
+    if (!seenIds.current) {
+      seenIds.current = ids;
+      return;
+    }
+    let added = 0;
+    for (const id of ids) if (!seenIds.current.has(id)) added++;
+    seenIds.current = ids;
+    if (added > 0 && !followRef.current) setNewCards((n) => n + added);
+  }, [note, draftList]);
 
   useEffect(() => {
     if (!recorder) {
@@ -271,7 +499,10 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     v.currentTime = ms / 1000;
     setNow(ms);
     v.play().catch(() => {});
-    spot?.el.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (spot) {
+      followRef.current = false;
+      spot.el.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
   }, [live]);
   const toggle = () => (playing ? video.current?.pause() : video.current?.play().catch(() => {}));
   const playAt = (ms: number) => play(ms, spotAt(spots.current, ms));
@@ -280,6 +511,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const showBlock = (bid: string) => {
     const el = article.current?.querySelector<HTMLElement>(`[data-b="${bid}"]`);
     if (!el) return;
+    followRef.current = false;
     el.scrollIntoView({ block: "center", behavior: reduced() ? "instant" : "smooth" });
     if (!reduced()) el.animate([{ background: "var(--q-soft)" }, { background: "var(--q-soft)", offset: 0.7 }, {}], 1600);
   };
@@ -335,8 +567,9 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
       r = new Rail(article.current!, stage.current!, mini.current!, map.current!, miniLens.current!, railHandle.current!, grip.current!, () => railData.current, {
         play: (ms, spot) => actions.current.play(ms, spot),
         seek: (ms) => {
-          const v = video.current;
-          if (v) (v.currentTime = ms / 1000), setNow(ms);
+          // While scrubbing only move the clock/overview; seeking the media element on every pointer
+          // event stutters, so the real seek happens once on release.
+          setNow(ms);
         },
         ask: () => actions.current.ask(),
         tip: (e, t, color) => setTip(e && t ? { x: e.clientX, y: e.clientY, text: t, color } : null),
@@ -367,25 +600,39 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     };
   }, [!d, settle]);
 
+  // When a talk starts working (import, recording, rewrite), start auto-follow only if the reader is
+  // actually at the bottom right now. This keeps an existing long note from jumping when re-rewritten.
+  const wasActive = useRef(false);
+  const finishPin = useRef(false);
+  useLayoutEffect(() => {
+    if (active && !wasActive.current) {
+      const doc = document.documentElement;
+      followRef.current = doc.scrollHeight - innerHeight - scrollY <= 100;
+      lastScroll.current = { y: scrollY, h: doc.scrollHeight };
+      finishPin.current = false;
+    } else if (!active && wasActive.current) {
+      // The split view collapses into the final note layout: keep following through that swap.
+      if (followRef.current) finishPin.current = true;
+    }
+    wasActive.current = active;
+  }, [active]);
+
+  // React layout changes (a new block, draft, section, or sentence) pin the bottom synchronously,
+  // before the browser paints, so growing content above never pushes the newest block out of view.
+  useLayoutEffect(() => {
+    if ((activeRef.current || finishPin.current) && followRef.current) pinBottom();
+  }, [note, draftList, d?.sentences.length, interim, working, split, uiEpoch, pinBottom]);
+
   useLayoutEffect(() => {
     if (!article.current) return;
-    spots.current = note ? collectSpots(article.current, note, d!.sentences) : [];
+    spots.current = spotsNote ? collectSpots(article.current, spotsNote, d!.sentences) : [];
     railData.current.spots = spots.current;
-    const f = fresh.current;
-    const el = f && article.current.querySelector<HTMLElement>(`[data-b="${f.id}"]`);
-    if (el && f) {
-      fresh.current = null;
-      const quiet = matchMedia("(prefers-reduced-motion: reduce)").matches;
-      // New blocks move in by themselves (see Note); a block the model rewrote flashes once.
-      if (f.changed && !quiet) el.animate([{ background: "var(--q-soft)" }, { background: "var(--q-soft)", offset: 0.8 }, {}], 2500);
-      if (f.follow) scrollTo({ top: document.documentElement.scrollHeight, behavior: quiet ? "instant" : "smooth" });
-    }
     settle();
     rail.current?.refresh();
     if (!note || live || working) return;
     const t = setTimeout(() => rail.current && stage.current?.clientWidth && rail.current.thumb().then((b) => b && api.thumb(id, b)).catch(() => {}), 900);
     return () => clearTimeout(t);
-  }, [note, d?.sentences.length, live, working, uiEpoch, split]);
+  }, [note, spotsNote, d?.sentences.length, live, working, uiEpoch, split, settle]);
 
   // Opening questions: the panel, the note and the bottom bar all start moving in the same frame, on the
   // same spring. The outline and the overview are pinned where they are and fade out as the note leaves
@@ -489,6 +736,23 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     const el = (e.target as Element).closest<HTMLElement>("[data-s], .blk");
     return spots.current.find((s) => s.el === el) ?? spots.current.find((s) => s.el === el?.closest(".blk"));
   };
+  const linkTranscript = (el: Element | null) => {
+    const lines = transcriptList.current;
+    if (!lines) return;
+    lines.querySelectorAll(".lt-line.linked").forEach((x) => x.classList.remove("linked"));
+    const bid = el?.closest<HTMLElement>("[data-b]")?.dataset.b;
+    if (!bid) return;
+    const block = note?.blocks.find((b) => b.id === bid);
+    const draft = draftList.find((x) => x.id === bid);
+    const ranges = (block?.sources ?? draft?.sources ?? [])
+      .map((s) => s.sentences)
+      .filter((r): r is [number, number] => Array.isArray(r) && r.length === 2);
+    if (!ranges.length) return;
+    lines.querySelectorAll<HTMLElement>(".lt-line[data-sid]").forEach((line) => {
+      const sid = Number(line.dataset.sid);
+      if (ranges.some(([a, b]) => sid >= Math.min(a, b) && sid <= Math.max(a, b))) line.classList.add("linked");
+    });
+  };
   function point(spot?: Spot, e?: React.MouseEvent) {
     let el = live ? null : spot?.el ?? null;
     const prev = hover.current;
@@ -502,6 +766,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     hover.current = el;
     railData.current.hover = el;
     rail.current?.drawMap();
+    linkTranscript(el);
   }
   const dropTip = () => (saved.set("rightClick", true), setTipSeen(true));
   useEffect(() => {
@@ -512,11 +777,6 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
 
   // ---------- bottom bar ----------
   const sentences = d?.sentences ?? [];
-  useEffect(() => {
-    if (!split) return;
-    const el = transcriptList.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [split, sentences.length, interim]);
   const at = live ? sentences.length - 1 : sentences.findLastIndex((s) => s.startMs <= now);
   const caption = live ? interim || sentences.at(-1)?.text || T.listening : now > 0 ? sentences[at]?.text ?? "" : T.transcript;
   const scriptBox = useRef<HTMLDivElement>(null);
@@ -574,45 +834,15 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             )}
           </div>
           {split ? (
-            <section className="live-transcript" aria-label={T.liveTranscript}>
-              <div className="lt-head">
-                <span className={`lt-bars${status === "transcribing" || live ? " on" : ""}`} aria-hidden="true">
-                  <i /><i /><i /><i /><i />
-                </span>
-                <span className="lt-title">{status === "transcribing" || live ? T.liveTranscript : T.liveTranscriptDone}</span>
-                <span className="lt-count">{T.lineCount(sentences.length)}</span>
-              </div>
-              <div className="lt-list" ref={transcriptList}>
-                {sentences.map((s, i) => (
-                  <div
-                    key={`${s.id}-${s.startMs}`}
-                    className={`lt-line${i === sentences.length - 1 && !(live && interim) ? " latest" : ""}`}
-                  >
-                    <span className="lt-sid">#{s.id}</span>
-                    <span className="lt-text">{s.text}</span>
-                  </div>
-                ))}
-                {live && interim ? (
-                  <div className="lt-line interim latest">
-                    <span className="lt-sid">…</span>
-                    <span className="lt-text">{interim}</span>
-                  </div>
-                ) : null}
-                {!sentences.length && !(live && interim) ? (
-                  <div className="lt-empty">
-                    {status === "transcribing" ? T.transcribing : live ? T.listening : T.noteWaiting}
-                  </div>
-                ) : null}
-              </div>
-              <div className="lt-foot">
-                <span>{status === "transcribing" || live ? T.asrLive : T.asrDone}</span>
-                <span>
-                  {asrProgress
-                    ? `${fmt(asrProgress.done ?? 0)} / ${fmt(asrProgress.total ?? 0)}`
-                    : T.lineCount(sentences.length)}
-                </span>
-              </div>
-            </section>
+            <LiveTranscript
+              sentences={sentences}
+              interim={interim}
+              live={live}
+              status={status}
+              asrProgress={asrProgress}
+              listRef={transcriptList}
+              usedRanges={draftRanges}
+            />
           ) : (
             <nav ref={outline} aria-label={T.outline}>
               {note?.sections.map((s) => (
@@ -620,7 +850,11 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
                   key={s.id}
                   href={location.hash}
                   className={s.id === section ? "on" : ""}
-                  onClick={(e) => (e.preventDefault(), article.current!.querySelector(`[data-sec="${s.id}"]`)?.scrollIntoView())}
+                  onClick={(e) => (
+                    e.preventDefault(),
+                    (followRef.current = false),
+                    article.current!.querySelector(`[data-sec="${s.id}"]`)?.scrollIntoView()
+                  )}
                 >
                   {s.title}
                 </a>
@@ -894,8 +1128,11 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             exit={{ opacity: 0, y: 8 }}
             transition={spring(POP)}
             onClick={() => {
+              followRef.current = true;
               setNewCards(0);
-              scrollTo({ top: document.documentElement.scrollHeight, behavior: reduced() ? "instant" : "smooth" });
+              const js = reduced();
+              if (!js) programmaticUntil.current = Date.now() + 1400;
+              scrollTo({ top: document.documentElement.scrollHeight, behavior: js ? "instant" : "smooth" });
             }}
           >
             <Glass />
