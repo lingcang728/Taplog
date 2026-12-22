@@ -25,11 +25,12 @@ The app uses its liquid-glass WebGL interface by default. On Windows, Chrome and
 | `server/src/live.ts` | One recording: saves sound, transcribes, survives a restart |
 | `server/src/jobs.ts` | One import, and the final pass of every talk; both go on where they stopped after a restart |
 | `server/src/talk-notes.ts` | From sentences to a growing note, the same for a recording and an import |
+| `web/src/ui/TalkVideo.tsx` | The talk's video at the foot of the overview; shown from the start, can be put away or fill the window |
 | `web/src/ui/Ask.tsx` | The question panel, built on [assistant-ui](https://www.assistant-ui.com) (MIT) with our own styles |
 | `web/src/intelligent-ui/people.tsx` | The people in drawings: hair, face, clothes, build and skin follow from who is meant, pose and arms from what they do; a note may add shapes of its own or draw people entirely by itself |
 | `web/src/intelligent-ui/` | Intelligent UI note blocks: prefix-tolerant compiler, per-block sandbox runtime, React primitive renderer and styles |
 | `server/src/agents/` | Live notes, the final rewrite, questions, suggested questions and block labels |
-| `server/src/settings.ts` | What the listener chose: note language, length of explanations, people in drawings, automatic final note |
+| `server/src/settings.ts` | What the listener chose: note language, length of explanations, automatic final note |
 | `server/src/validate.ts` | Rules every generated block must pass (Intelligent UI `ui` source, plus legacy `html` notes) |
 | `prompts/` | Instructions for the models (shared drawing rules and format, live notes, plan and final notes) |
 | `experiments/intelligent-ui-playground/` | Standalone zero-dependency prototype that demonstrates token streaming, sandboxing and the escape hatch |
@@ -65,6 +66,10 @@ The final note is written for a reader who knows nothing about the talk. Four st
 4. `agents/proofread.ts`: while the next section is being written, one request reads the finished blocks as somebody who was not there (`prompts/cold-reader.md`), another compares them with the transcript (`prompts/fact-check.md`), and the code looks for numbers nobody said. Blocks with a problem are written once more, each on its own; if that fails, the first version stays.
 
 When a note is written again, the old blocks turn pale and soft and are replaced from the top. The bar can stop it, which brings the old note back, and the version before stays in `note.previous.json` ("换回上一版" in the menu).
+
+### Questions
+
+Any question gets an answer, whether or not the talk covers it. What the speaker said comes with sentence numbers, which the page turns into play buttons; what the model adds from its own knowledge has none and is worded as such. It has no web access, so it says when something may have changed. The rules are in `prompts/live-qa.md`.
 
 ### Settings
 

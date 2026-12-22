@@ -37,7 +37,6 @@ export interface Work {
 export interface Settings {
   noteLang: "talk" | "zh" | "en";
   detail: "short" | "normal" | "full";
-  people: "some" | "none";
   autoFinal: boolean;
 }
 

@@ -1,6 +1,6 @@
 import { Agent } from "@mariozechner/pi-agent-core";
 import { createPiModel, loadPrompt } from "../config.js";
-import { choicesPrompt, readSettings } from "../settings.js";
+import { choicesPrompt } from "../settings.js";
 import type { NoteBlock, NoteDraft, NoteSource, PlainItem, TranscriptSentence } from "../types.js";
 import { repairUi, uiText, validateBlock } from "../validate.js";
 import { type Directive, NoteParser } from "./note-format.js";
@@ -52,10 +52,8 @@ export const noteSystemPrompt = (task: "live-notes.md" | "final-notes.md", talk:
   [loadPrompt("visual-note-rules.md"), loadPrompt("note-format.md"), loadPrompt(task), choicesPrompt(talk.map((s) => s.text))].join("\n\n---\n\n");
 
 /** People are easy to draw and soon all over a note. What the last blocks show decides, not the model's memory. */
-export const peopleNow = (blocks: NoteBlock[], choice = readSettings().people): string =>
-  choice === "none"
-    ? "PEOPLE: none. The listener turned them off."
-    : blocks.slice(-4).some((b) => b.ui?.includes("<Person"))
+export const peopleNow = (blocks: NoteBlock[]): string =>
+  blocks.slice(-4).some((b) => b.ui?.includes("<Person"))
     ? "PEOPLE: one of the last blocks already shows a person. Draw this one without any Person: show the things, screens, places or numbers."
     : "PEOPLE: only if this part of the talk is about a person's feeling or a relationship. Otherwise none.";
 

@@ -13,7 +13,7 @@
 .round, .art, .mousetip i, .more-coming i, .bchip button, .pic .x { corner-shape: round; }
 
 /* ---------- Continuous capsules (fixed height = --h) ---------- */
-.pill, .chip, .search, .recset::before, .pop select, .tip, .mousetip, #bar .in, .pickbar, .menu button, .bchip, .meter, .meter i, .rail-handle {
+.pill, .chip, .search, .recset::before, .pop select, .tip, .mousetip, #bar .in, .pickbar, .menu button, .bchip, .meter, .meter i, .rail-handle, .seek {
   height: var(--h);
   border-radius: calc(var(--h) / 2);
   corner-shape: round;
@@ -473,7 +473,33 @@ body.scrubbing, body.scrubbing * { cursor: grabbing !important; user-select: non
 .rail-grip-lines i { display: block; width: 12px; height: 1.2px; border-radius: 1px; background: rgb(20 33 43 / .45); }
 .rail-handle:not([data-glass-ready]) .rail-grip-lines i { background: #fff; }
 .vidbox { overflow: hidden; flex: none; }
-#page > .rail video { width: 100%; aspect-ratio: 16/9; border-radius: var(--r-video); background: #000; display: block; }
+/* Keeps its place in the column while the video itself fills the window. */
+.vid { position: relative; aspect-ratio: 16/9; }
+.vid video { display: block; width: 100%; height: 100%; border-radius: var(--r-video); background: #000; }
+.vid .grow { position: absolute; right: 8px; bottom: 8px; background: rgb(20 33 43 / .72); color: #fff; opacity: 0; transition: opacity .15s; }
+.vid .grow:hover { background: var(--ink); }
+.vid:hover .grow, .vid .grow:focus-visible { opacity: 1; }
+@media (hover: none) { .vid .grow { opacity: 1; } }
+/* The whole window: black, the video, its controls, and the bottom bar over them. */
+body.watching #page > .rail { z-index: 70; }
+body.watching #bar { z-index: 71; }
+body.watching .vidbox { position: relative; z-index: 5; }
+.vid .black { position: fixed; inset: 0; background: #000; }
+.vid.full video { position: fixed; inset: 0; border-radius: 0; background: none; object-fit: contain; }
+.watch { position: fixed; inset: 0; color: #fff; outline: none; }
+.watch .leave { position: absolute; top: 24px; right: 24px; background: #2B3A45; color: #fff; } .watch .leave:hover { background: #3A4B57; }
+.seek { --h: 34px; position: absolute; left: 50%; bottom: 82px; translate: -50% 0; width: min(600px, calc(100vw - 40px)); display: flex; align-items: center; gap: 12px; padding: 0 16px; background: rgb(20 33 43 / .72); font-size: 14px; font-variant-numeric: tabular-nums; }
+.seek input { flex: 1; min-width: 0; height: 100%; margin: 0; appearance: none; background: none; cursor: pointer; outline: none; --track: linear-gradient(to right, #fff var(--at), rgb(255 255 255 / .3) var(--at)); }
+.seek input::-webkit-slider-runnable-track { height: 4px; background: var(--track); }
+.seek input::-moz-range-track { height: 4px; background: var(--track); }
+.seek input::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border: 0; border-radius: 50%; corner-shape: round; background: #fff; }
+.seek input::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #fff; }
+.seek input:focus-visible::-webkit-slider-thumb { background: var(--main); }
+.watch, body.watching #bar { transition: opacity .25s ease-out; }
+/* Nothing moves and the video plays: only the video stays. */
+body.watching.idle .watch { opacity: 0 !important; }
+body.watching.idle #bar { opacity: 0 !important; }
+body.watching.idle, body.watching.idle * { cursor: none !important; }
 
 /* ---------- The final note is ready ---------- */
 /* Behind the bar, so the sign and the pieces come out of it. */
@@ -600,7 +626,7 @@ body.sizing, body.sizing * { cursor: ew-resize !important; user-select: none; }
 .me-acts .recall-btn:hover { background: #fff; color: var(--rec); }
 .me { align-self: flex-end; background: #fff; --h: 40px; min-height: var(--h); line-height: 24px; padding: 8px 18px; max-width: 82%; font-weight: 600; overflow-wrap: anywhere; }
 .me.multi { line-height: 1.65; border-radius: var(--r-bubble); corner-shape: var(--corner); clip-path: none; padding: 10px 18px; }
-.ai { line-height: 1.7; } .ai p { margin: 0 0 11px; } .ai code { font: .94em ui-monospace, "SF Mono", Menlo, monospace; }
+.ai { line-height: 1.7; } .ai p { margin: 0 0 11px; } .ai code { font: .94em ui-monospace, "SF Mono", Menlo, monospace; } .ai pre { margin: 0 0 11px; padding: 12px 16px; background: #fff; border-radius: var(--r-md); overflow-x: auto; } .ai pre code { font-size: 14px; }
 @keyframes ai-reveal {
   0% { opacity: 0; filter: blur(2.6px); color: var(--main); }
   42% { opacity: .82; filter: blur(.8px); color: color-mix(in srgb, var(--main) 68%, var(--ink)); }

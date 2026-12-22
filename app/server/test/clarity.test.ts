@@ -1,3 +1,4 @@
+import { cited } from "../src/agents/qa-agent.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { agreed, correct, corrections, most } from "../src/agents/hearing.js";
@@ -36,4 +37,10 @@ test("only blocks that were asked about are written again", () => {
   const out = complaints("b12 | Who is he?\n- [b13] | OK\nb99 | elsewhere\nb12 | And when?", new Set(["b12", "b13"]));
   assert.deepEqual([...out], [["b12", "Who is he? And when?"]]);
   assert.equal(complaints("OK", new Set(["b12"])).size, 0);
+});
+
+test("only numbers in brackets point to the talk", () => {
+  assert.deepEqual(cited("他先说了这个 [#3]，后来又说 [#12, #15][#3]。"), [3, 12, 15]);
+  assert.deepEqual(cited("It was the #1 song, issue (#4)."), []);
+  assert.deepEqual(cited("```py\nx = [#7\n]\n```\nAs the speaker says [#8]."), [8]);
 });

@@ -20,6 +20,7 @@ import { Note, Script, withStream } from "../ui/Note";
 import { Outline } from "../ui/Outline";
 import { Popover } from "../ui/Popover";
 import { ServerDown } from "../ui/ServerDown";
+import { TalkVideo } from "../ui/TalkVideo";
 import { Transcript } from "../ui/Transcript";
 import { Elapsed, Waiting } from "../ui/Waiting";
 import { Waves } from "../ui/Waves";
@@ -80,7 +81,9 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const [quoted, setQuoted] = useState<string[]>([]);
   const [picking, setPicking] = useState(false);
   const [script, setScript] = useState(false);
-  const [picture, setPicture] = useState(false);
+  // The video shows as soon as a talk is opened; it can be put away, or fill the window.
+  const [picture, setPicture] = useState(true);
+  const [full, setFull] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [now, setNow] = useState(0);
   const [section, setSection] = useState("");
@@ -380,6 +383,11 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     if (video.current) video.current.playbackRate = video.current.defaultPlaybackRate = speed;
   }, [speed, !d, recorder]);
   const toggle = () => (playing ? video.current?.pause() : video.current?.play().catch(() => {}));
+  /** Moves the video without starting or stopping it. */
+  const seek = (ms: number) => {
+    if (video.current) video.current.currentTime = ms / 1000;
+    setNow(ms);
+  };
   const playAt = (ms: number) => play(ms, spotAt(spots.current, ms));
 
   /** Scroll the note to a block and flash it once, for links from the question panel. */
@@ -569,13 +577,18 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("dialog[open], .popwrap [aria-expanded=true], .menu.floating")) {
-        if (t.closest("input, textarea, [contenteditable]")) t.blur();
+        if (full) script ? setScript(false) : setFull(false);
+        else if (t.closest("input, textarea, [contenteditable]")) t.blur();
         else if (picking) setPicking(false);
         else if (script || mics) (setScript(false), setMics(null));
         else if (asking) setAsk(false);
         else leave();
       }
-      if (e.code === "Space" && !live && !t.closest("input, textarea, button, select, summary, [contenteditable]")) {
+      if (full && !t.closest(".popwrap") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        e.preventDefault();
+        seek(Math.max(0, Math.min(d?.talk.durationMs ?? 0, now + (e.key === "ArrowLeft" ? -5000 : 5000))));
+      }
+      if (e.code === "Space" && !live && !t.closest("input:not([type=range]), textarea, button, select, summary, [contenteditable]")) {
         e.preventDefault();
         toggle();
       }
@@ -842,24 +855,19 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             <div ref={grip} className="grip" />
           </div>
           {!recorder && v.talk.status !== "recording" && (
-            // The video grows out of the bottom of the column, and the overview makes room as it does.
-            <motion.div
-              className="vidbox"
-              initial={false}
-              animate={{ height: picture ? "auto" : 0, opacity: picture ? 1 : 0 }}
-              transition={spring("layout")}
-            >
-              <video
-                ref={video}
-                src={`/api/talks/${id}/media`}
-                preload="metadata"
-                playsInline
-                // Right after a recording the file is still being written; try again shortly.
-                onError={(e) => { const v = e.currentTarget; setTimeout(() => v.isConnected && v.load(), 1500); }}
-                onPlay={() => setPlaying(true)}
-                onPause={() => setPlaying(false)}
-              />
-            </motion.div>
+            <TalkVideo
+              ref={video}
+              src={`/api/talks/${id}/media`}
+              shown={picture && v.talk.hasVideo}
+              full={full}
+              setFull={setFull}
+              playing={playing}
+              setPlaying={setPlaying}
+              toggle={toggle}
+              now={now}
+              duration={v.talk.durationMs}
+              seek={seek}
+            />
           )}
         </aside>
       </div>
@@ -888,8 +896,9 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
         </AnimatePresence>
         <AnimatePresence>{finale === "sign" && <Finale key="finale" colors={confetti} />}</AnimatePresence>
         <div className={`in ${alert?.[0] ?? ""}`} data-glass-host="">
-          {/* An alert colours the bar: tinted glass in that colour instead of the dark clear glass. */}
-          {alert ? <GlassLayer key="alert" material="tinted" swell={false} pull={false} /> : <GlassLayer key="dark" {...dark} swell={false} pull={false} except=".old" />}
+          {/* An alert colours the bar: tinted glass in that colour instead of the dark clear glass. Over the large
+              video it is plain dark: the glass is drawn from the page, and would show the note behind the video. */}
+          {alert ? <GlassLayer key="alert" material="tinted" swell={false} pull={false} /> : !full && <GlassLayer key="dark" {...dark} swell={false} pull={false} except=".old" />}
           {/* A glass button takes its colour when it is made, so it is made anew when the bar changes colour. */}
           {saving ? (
             <span className="round big"><Icon n="loader-circle" /></span>
@@ -940,8 +949,8 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
                 }
               </Popover>
             )}
-            {!recorder && v.talk.hasVideo && !asking && (
-              <button className={`round ${picture ? "on" : ""}`} data-glass-host="" aria-label={T.picture} title={T.picture} aria-pressed={picture} onClick={() => setPicture(!picture)}>
+            {!recorder && v.talk.hasVideo && !asking && !full && (
+              <button className={`round ${picture ? "on" : ""}`} data-glass-host="" aria-label={picture ? T.hideVideo : T.showVideo} title={picture ? T.hideVideo : T.showVideo} onClick={() => setPicture(!picture)}>
                 <Glass />
                 <Icon n="video" />
               </button>
@@ -957,7 +966,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
                 className="pill askb"
                 data-glass-host=""
                 aria-pressed={asking}
-                onClick={() => (asking ? (setPicking(false), setAsk(false)) : setAsk(true))}
+                onClick={() => (asking ? (setPicking(false), setAsk(false)) : full ? (setFull(false), setTimeout(() => setAsk(true), reduced() ? 0 : 360)) : setAsk(true))}
               >
                 <Glass />
                 <Icon n={asking ? "x" : "message-circle"} />

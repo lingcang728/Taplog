@@ -482,7 +482,7 @@ export function Home({ onOpen, onRecording, state = "active", talkId = null, ses
           <Settings />
           <button className="pill" data-glass-host="" title={T.importWhat} disabled={!!busy} onClick={() => file.current!.click()}>
             <Glass />
-            <Icon n={busy === "import" ? "loader-circle" : "folder-open"} />
+            <Icon n={busy === "import" ? "loader-circle" : "file-play"} />
             {T.import}
           </button>
           <input ref={file} type="file" accept="audio/*,video/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) importFile(f); }} />
@@ -535,7 +535,7 @@ export function Home({ onOpen, onRecording, state = "active", talkId = null, ses
         <motion.div className="empty" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={spring("layout")}>
           <h2>{T.emptyTitle}</h2>
           <p><Icon n="mic" />{T.emptyRec}</p>
-          <p><Icon n="folder-open" />{T.emptyImport}</p>
+          <p><Icon n="file-play" />{T.emptyImport}</p>
         </motion.div>
       )}
       {!down && talks && shown.length === 0 && talks.length > 0 && <p className="none">{T.noMatch}</p>}

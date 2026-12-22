@@ -23,6 +23,11 @@ export interface QaResult {
 /** The model sometimes writes b-03 for b3. */
 export const blockId = (raw: string) => raw.replace(/^b-?0*(\d+)$/, "b$1");
 
+/** The sentences an answer points to: only numbers in brackets, [#12, #15]. A "#1" in a sentence or in code is not one. */
+export const cited = (answer: string): number[] => [
+  ...new Set([...answer.replace(/```[\s\S]*?(?:```|$)/g, "").matchAll(/\[#[^\]]*\]/g)].flatMap((g) => [...g[0].matchAll(/#(\d+)/g)].map((m) => Number(m[1])))),
+];
+
 export interface QaContext {
   /** Earlier questions and answers in this conversation, oldest first, so follow-ups make sense. */
   history?: { question: string; answer: string; blocks?: string[] }[];
@@ -105,10 +110,10 @@ export async function runQaAgent(
     : "";
   const pictures = context.images?.length ? `\n\n(${context.images.length} picture(s) attached to the question.)` : "";
   const length = context.live
-    ? "\n\nThe talk is still going: answer in 1-3 short sentences."
-    : "\n\nThe talk is over: answer in up to about 6 sentences; use a short list only when the question asks for several things.";
+    ? "\n\nThe talk is still going: answer in 1-3 short sentences, up to 4 if something has to be explained."
+    : "\n\nThe talk is over: answer in up to about 6 sentences, up to about 9 if something has to be explained; use a short list only when the question asks for several things.";
   await agent.prompt(
-    `Transcript so far (${sentences.length} sentences):\n${transcriptBlock}${noteSummary}${pointedBlock}${earlierBlock}${length}${pictures}\n\nQuestion: ${question}`,
+    `Transcript so far (${sentences.length} sentences):\n${transcriptBlock}${noteSummary}${pointedBlock}${earlierBlock}${length}${pictures}\n\nToday is ${new Date().toLocaleDateString("sv")}.\n\nQuestion: ${question}`,
     context.images?.length ? context.images : undefined
   );
   await agent.waitForIdle();
@@ -117,11 +122,7 @@ export async function runQaAgent(
     throw new Error(agent.state.errorMessage);
   }
 
-  const citedIds: number[] = [];
-  for (const m of answer.matchAll(/#(\d+)(?:\s*[-–—]\s*#?(\d+))?/g)) {
-    const startId = Number(m[1]);
-    if (!citedIds.includes(startId) && byId.has(startId)) citedIds.push(startId);
-  }
+  const citedIds = cited(answer).filter((id) => byId.has(id));
   const citations: ResolvedCitation[] = citedIds.map((id) => {
     const s = byId.get(id)!;
     return {

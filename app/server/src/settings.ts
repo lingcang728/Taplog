@@ -8,8 +8,6 @@ export interface Settings {
   noteLang: "talk" | "zh" | "en";
   /** How much is explained in words next to a picture. */
   detail: "short" | "normal" | "full";
-  /** Whether people may be drawn where the talk is about people. */
-  people: "some" | "none";
   /** Write the whole note again, in order, when a recording ends. */
   autoFinal: boolean;
 }
@@ -17,11 +15,10 @@ export interface Settings {
 const CHOICES = {
   noteLang: ["talk", "zh", "en"],
   detail: ["short", "normal", "full"],
-  people: ["some", "none"],
   autoFinal: [true, false],
 } as const;
 
-const DEFAULTS: Settings = { noteLang: "talk", detail: "normal", people: "some", autoFinal: true };
+const DEFAULTS: Settings = { noteLang: "talk", detail: "normal", autoFinal: true };
 const file = path.join(DATA_DIR, "settings.json");
 
 /** Only known choices; anything else keeps the value it had. */
@@ -75,7 +72,6 @@ export function choicesPrompt(spoken: string[] = [], s: Settings = readSettings(
       : s.detail === "full"
         ? "Explanation: four to six sentences per block; also say why it is so and when it does not hold, as far as the speaker does."
         : "",
-    s.people === "none" ? "People: draw no people at all. Do not use Person; show the things, screens, places and numbers instead." : "",
   ];
   return `# What the listener chose (wins over everything above)\n\n${lines.filter(Boolean).map((l) => `- ${l}`).join("\n")}`;
 }

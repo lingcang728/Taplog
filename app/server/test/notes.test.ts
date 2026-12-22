@@ -134,17 +134,16 @@ test("the language of a talk is counted, not guessed, and a choice of the listen
   assert.equal(spokenLanguage(["So today I want to talk about the Postbridge launch and what it is"]), "English");
   assert.equal(spokenLanguage(["我们先看一下 Agent 的 prompt 为什么会错位，然后再改"]), "Chinese (simplified characters)");
   assert.equal(spokenLanguage(["OK"]), null);
-  const s = clean({ noteLang: "en", detail: "nonsense", people: "none" });
-  assert.deepEqual(s, { noteLang: "en", detail: "normal", people: "none", autoFinal: true });
+  const s = clean({ noteLang: "en", detail: "nonsense", people: "none" });  // "people" was a setting once and may still be in a file
+  assert.deepEqual(s, { noteLang: "en", detail: "normal", autoFinal: true });
   const rules = choicesPrompt(["今天讲的是笔记软件的设计"], s);
   assert.match(rules, /everything in English/);
-  assert.match(rules, /no people/);
   assert.match(choicesPrompt(["今天讲的是笔记软件的设计"], clean({})), /talk is in Chinese/);
 });
 
 test("the last blocks decide whether another person may be drawn", () => {
   const b = (ui: string): any => ({ ui });
-  assert.match(peopleNow([b("<Person />"), b(""), b("")], "some"), /without any Person/);
-  assert.match(peopleNow([b("<Person />"), b(""), b(""), b(""), b("")], "some"), /only if/);
-  assert.match(peopleNow([], "none"), /none\. The listener/);
+  assert.match(peopleNow([b("<Person />"), b(""), b("")]), /without any Person/);
+  assert.match(peopleNow([b("<Person />"), b(""), b(""), b(""), b("")]), /only if/);
+  assert.match(peopleNow([]), /only if/);
 });

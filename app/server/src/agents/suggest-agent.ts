@@ -104,7 +104,7 @@ export async function predictFollowup(talkId: string, question: string, answer: 
           "Predict the single most natural next question the user might ask right after this Q&A turn. " +
           "Match the language of the user's question. " +
           "Keep it VERY short so it fits in a compact input box: Chinese at most 13 characters, English at most 6 words. " +
-          "Be specific to what was just discussed or a closely related point in the talk. No quotes or numbering. " +
+          "Be specific to what was just discussed, a related point in the talk, or the background to it. No quotes or numbering. " +
           "Answer only by calling save_followup once.",
         model,
         thinkingLevel: "low",

@@ -38,7 +38,6 @@ function Panel() {
       <div className="settings" inert={!s}>
         <Pick label={T.noteLang} value={s?.noteLang ?? "talk"} onPick={(v) => set("noteLang", v)} options={[["talk", T.asTalk], ["zh", "中文"], ["en", "English"]]} />
         <Pick label={T.detail} value={s?.detail ?? "normal"} onPick={(v) => set("detail", v)} options={[["short", T.detailShort], ["normal", T.detailNormal], ["full", T.detailFull]]} />
-        <Pick label={T.people} value={s?.people ?? "some"} onPick={(v) => set("people", v)} options={[["some", T.peopleSome], ["none", T.peopleNone]]} />
         <Pick label={T.autoFinal} value={s?.autoFinal ?? true} onPick={(v) => set("autoFinal", v)} options={[[true, T.auto], [false, T.manual]]} />
         <Pick
           label={T.uiLang}
@@ -59,7 +58,7 @@ function Panel() {
 }
 
 export const Settings = ({ cls = "" }: { cls?: string }) => (
-  <Popover icon="sliders-horizontal" label={T.settings} cls={`pop ${cls}`}>
+  <Popover icon="settings" label={T.settings} cls={`pop ${cls}`}>
     {() => <Panel />}
   </Popover>
 );
