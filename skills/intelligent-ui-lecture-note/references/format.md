@@ -27,7 +27,7 @@
 
 - `id`：块编号，全局唯一（如 `b1`、`b12`）。
 - `section`：所属节编号（如 `s1`）。
-- `title`：简短概念标题（约 ≤ 10 个词 / 中文短句），不要「X：Y」口号。标题由宿主显示，**不要在 `ui` 里重复它**。
+- `title`：一句说得明白的话（中文约 8–24 字，英文约 5–14 词），单看标题就知道在说谁或什么、发生了什么；不出谜语，不用半句话，不要「X：Y」口号。标题由宿主显示，**不要在 `ui` 里重复它**。
 - `topic`：1–4 个词的概念标签（中文 ≤ 8 字，如 `all-reduce`、`存算分离`）。同一概念的各块用同一个 `topic`。
 - `ui`：**Intelligent UI 源码字符串**（非空）。语法见第二节。
 - `plain`：2–4 条等价纯文字要点，每条 `{ text, s: [start, end] }`；信息量必须与 `ui` 严格等价（图里出现的数字、条件、对比、例子，`plain` 里也要有）。供文字纪要对照版、下一轮生成上下文与无障碍使用。
@@ -140,7 +140,7 @@ Taplog app 里模型不直接写这个 JSON，而是边想边写一段纯文字�
 | `Path` | `d`；`fill?`；`stroke?`；`strokeWidth?`；`dash?`；`opacity?` | 路径。 |
 | `Arrow` | `x1`、`y1`、`x2`、`y2`；`bend?: number`（中段向旁边弯出多少，正负决定方向）；`stroke?`；`strokeWidth?`；`dash?` | 箭头（宿主画线 + 箭头）。起终点落在节点边缘，不要插进圆心里。 |
 | `SvgText` | `x`、`y`；`size?: number`（默认 16，**必须 ≥ 16**）；`fill?`；`anchor?: "start" \| "middle" \| "end"`；`weight?: 400 \| 600 \| 700`；children 文本 | 图内文字。 |
-| `Person` | `x`、`y`（中心）；`size?: number`（高度，默认 120）；`who?: string`（这个人的英文代号，同一代号长相一致）；`mood?: "happy" \| "sad" \| "angry" \| "worried" \| "surprised" \| "tired"`（不写就没有五官）；`look?: "left" \| "right"`；`tone?`（衣服颜色 token）；`hair?: "short" \| "swept" \| "long" \| "bob" \| "bun" \| "ponytail" \| "curly" \| "bald" \| "beard" \| "cap" \| "scarf"`；`wear?: "plain" \| "shirt" \| "tie" \| "coat" \| "hoodie" \| "glasses" \| "headphones" \| "neckerchief"`；`build?: "broad" \| "slim" \| "round" \| "tall"`；`age?: "child" \| "old"` | 宿主画好的扁平半身人物，没写的长相由 `who` 固定推出。头顶在 `y - size/2`，衣服下沿在 `y + size/2`，宽约为高的 0.7 倍；说明放在头顶上方或下沿下方。只在讲人的时候用 |
+| `Person` | `x,y`（中心），`size?: number`（高度，默认 120），`who?: string`（这个人的英文代号，如 `founder`、`wife`、`teacher`；同一个人全篇用同一个代号，长相就保持一致），`mood?: "happy" \| "sad" \| "angry" \| "worried" \| "surprised" \| "tired"`（讲到这种情绪时才写；不写时每个人有自己平常的脸），`look?: "left" \| "right"`，`tone?`（衣服颜色 token），以及长相：`hair?: "short" \| "swept" \| "long" \| "wavy" \| "bob" \| "bun" \| "ponytail" \| "braids" \| "curly" \| "afro" \| "mohawk" \| "bald" \| "beard" \| "cap" \| "scarf"`，`hat?: "beanie" \| "hardhat" \| "chef" \| "grad" \| "sunhat"`，`wear?: "plain" \| "shirt" \| "tie" \| "coat" \| "hoodie" \| "glasses" \| "headphones" \| "neckerchief" \| "apron" \| "labcoat" \| "overalls" \| "stripes" \| "turtleneck"`，`build?: "broad" \| "slim" \| "round" \| "tall"`，`age?: "child" \| "old"`；动作：`pose?: "bust" \| "stand" \| "walk" \| "sit"`（默认半身；站、走、坐是全身），`arms?: "down" \| "hold" \| "wave" \| "point" \| "think" \| "open"`（朝 `look` 的方向），`holding?`（手里拿的东西，写一个 lucide 图标名，如 `"book-open"`、`"smartphone"`、`"cup-soda"`）。人物在 `size` 高的框里，头顶在 `y - size/2` 附近，脚或下沿在 `y + size/2`，半身宽约为高的 0.7 倍。全身人物至少 160 高。名字和说明放在头顶上方 12 以上或地面线下方。半身至少 120 高。按这个人的身份和正在做的事选动作、衣着和手里的东西，不要每个人都是正面半身像。`<Person …>` 里面可以再放 `Path`、`Circle` 等，用人物自己的坐标（框为 -50 到 50，半身的头心在 (0,-31)、头半径约 12，肩在 y=-8）给他加上讲者提到的特征，例如胡子、背包、披风、手里的工具。**也可以完全不用 `Person`，自己用 `Path`、`Circle`、`Ellipse` 画人**：背影、只露一双手、远处的一群小人、趴在桌上的人、机器人、动物，只要更贴这个场景就自己画；画法和其他图一样，扁平、大块面、少线条，皮肤用 `skin-1`…`skin-5`，头发用 `hair-1`…`hair-4`。 | 扁平人物。人只在讲人的时候画。 |
 | `Frame` | `kind?: "window" \| "phone" \| "paper"`；`x`、`y`、`width`、`height`；`title?` | 画好的空窗口、手机或纸，内容画在它上面。 |
 | `Group` | `x`、`y`；`scale?`；`rotate?`（度）；`opacity?`；children 是图元 | 先在原点附近画好一个物件，再整体放到位置上。 |
 

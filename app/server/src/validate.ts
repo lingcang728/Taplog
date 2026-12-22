@@ -132,7 +132,7 @@ export function repairUi(raw: string, shown: Set<number>, range: [number, number
 }
 
 /** The words of a block without its markup, for blocks whose text version is missing. */
-export function uiText(ui: string): string {
+export function uiText(ui: string, max = 400): string {
   return ui
     .replace(/\{\{[\s\S]*?\}\}/g, " ")
     .replace(/<[A-Z][A-Za-z0-9]*\b((?:"[^"]*"|'[^']*'|\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}|[^>"'{])*)>/g, (_, attrs: string) =>
@@ -141,7 +141,7 @@ export function uiText(ui: string): string {
     .replace(/\$\{[^}]*\}|\*\*|`/g, "")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 400);
+    .slice(0, max);
 }
 
 /** Validates an Intelligent UI block: Markdown + {{ JS }} + JSX primitives with s="start-end" citations. */

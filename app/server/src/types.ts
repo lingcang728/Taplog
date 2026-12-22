@@ -97,7 +97,7 @@ export interface Work {
   /** Getting words out of the sound: cutting out a piece, or waiting for the transcription. */
   hear?: "cut" | "listen";
   /** The agent that writes: sent the words and waiting, answering, or trying again after a failure. */
-  agent?: "asked" | "writing" | "retry";
+  agent?: "asked" | "writing" | "checking" | "retry";
   /** The agent is laying out the whole note, not writing a block. */
   planning?: boolean;
 }

@@ -20,7 +20,8 @@ export interface RailActions {
   /** Move the sound while the handle is dragged, without starting it or moving the page. */
   seek: (ms: number) => void;
   ask: () => void;
-  tip: (e: MouseEvent | null, text?: string, color?: string) => void;
+  /** The label for a part or a time, right beside the bar; `right` is the window's x where it ends. */
+  tip: (at: { right: number; y: number } | null, text?: string, color?: string) => void;
 }
 
 const PAD = 4;
@@ -156,7 +157,7 @@ export class Rail {
     out.width = 168;
     out.height = 192;
     const c = out.getContext("2d")!;
-    c.fillStyle = "#fff";
+    c.fillStyle = getComputedStyle(this.note).backgroundColor;
     c.fillRect(0, 0, 168, 192);
     const side = g.w * d;
     c.drawImage(this.mini, 0, 0, side, (side * 192) / 168, 0, 0, 168, 192);
@@ -208,6 +209,9 @@ export class Rail {
     (mini.parentElement as HTMLElement).style.width = `${g.w}px`;
     this.grip.style.left = `${g.w}px`;
     c.setTransform(d, 0, 0, d, 0, 0);
+    // The sheet itself, so that white and light grey things on it stand out as they do in the note.
+    c.fillStyle = getComputedStyle(note).backgroundColor;
+    c.fillRect(0, 0, g.w, tall);
     const clear = (v: string) => !v || v === "none" || v === "transparent" || /[,/] ?0\)$/.test(v);
     const box = (r: DOMRect, radius: number) =>
       new Path2D(smoothPath(g.x(r.left), g.my(r.top + scrollY), Math.max(1.5, r.width * g.s), Math.max(1.5, r.height * g.s), radius));
@@ -462,12 +466,17 @@ export class Rail {
     const timeAt = (e: MouseEvent) =>
       Math.max(0, Math.min(1, (e.clientY - this.map.getBoundingClientRect().top - PAD) / this.geo().H)) * this.data().duration;
 
+    const beside = (e: MouseEvent) => {
+      // Clear of the handle, which is a little wider than the bar.
+      const r = this.map.getBoundingClientRect();
+      return { right: r.right - BAR - 12, y: Math.max(r.top + 15, Math.min(r.bottom - 15, e.clientY)) };
+    };
     on(this.stage, "mousemove", (e) => {
       if (this.dragging !== null) return;
       const { spot, q, bar } = pick(e);
-      if (spot) this.act.tip(e, T.about[spot.kind as SourceKind](spot.topic), this.colors[spot.kind]);
-      else if (q) this.act.tip(e, q.question);
-      else this.act.tip(bar ? e : null, fmt(timeAt(e)));
+      if (spot) this.act.tip(beside(e), T.about[spot.kind as SourceKind](spot.topic), this.colors[spot.kind]);
+      else if (q) this.act.tip(beside(e), q.question);
+      else this.act.tip(bar ? beside(e) : null, fmt(timeAt(e)));
     });
     // The svg is redrawn every frame, so it cannot tell when the pointer leaves. Watch the whole page
     // instead: once the pointer is off the bar, the label waits a moment, then goes.
@@ -512,7 +521,7 @@ export class Rail {
       // Coalesce React/DOM seeking to one update per frame while the handle moves.
       seekMs = ms;
       if (!seekRaf) seekRaf = requestAnimationFrame(flushSeek);
-      this.act.tip(e, fmt(ms));
+      this.act.tip(beside(e), fmt(ms));
       this.drawMap();
     });
     const release = (e: PointerEvent) => {

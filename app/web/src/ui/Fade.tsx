@@ -102,26 +102,29 @@ export function EdgeBlurFilters() {
  * the note passes beneath the bar instead of being cut off above it. They are only as wide as the text,
  * `over`, and while the page moves one layer per edge is enough.
  */
-export function PageFade({ over }: { over: string }) {
+export function PageFade({ over, only }: { over: string; only?: "low" }) {
+  // The note stands on its own surface, which its edges wash out into.
+  const sheet = over === "#note" ? " sheet" : "";
   const top = useRef<HTMLDivElement>(null);
   const low = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let raf = 0;
     let still = 0;
     let place = "";
-    const edges = [top.current!, low.current!];
+    const edges = [top.current, low.current].filter((e) => e !== null);
     const update = () => {
       raf = 0;
       // Offsets, not the drawn box: opening a talk scales the note for a moment.
       const text = document.querySelector<HTMLElement>(over);
-      const at = text ? `${text.offsetLeft - 12 - scrollX}px ${text.offsetWidth + 24}px` : "";
+      const at = text ? `${text.offsetLeft - scrollX}px ${text.offsetWidth}px` : "";
       if (at && at !== place) {
         place = at;
         const [left, width] = at.split(" ");
         for (const e of edges) Object.assign(e.style, { left, width });
       }
       const end = document.documentElement.scrollHeight - innerHeight;
-      top.current?.classList.toggle("on", scrollY > 1);
+      // Not before the surface itself has reached the window's edge: above it there is nothing to fade.
+      top.current?.classList.toggle("on", scrollY > Math.max(1, text?.offsetTop ?? 0));
       low.current?.classList.toggle("on", end - scrollY > 1);
     };
     const soon = () => (raf ||= requestAnimationFrame(update));
@@ -146,10 +149,12 @@ export function PageFade({ over }: { over: string }) {
   }, [over]);
   return (
     <>
-      <div ref={top} className="pagefade top" aria-hidden>
-        <EdgeBlur edge="top" />
-      </div>
-      <div ref={low} className="pagefade low" aria-hidden>
+      {only !== "low" && (
+        <div ref={top} className={`pagefade top${sheet}`} aria-hidden>
+          <EdgeBlur edge="top" />
+        </div>
+      )}
+      <div ref={low} className={`pagefade low${sheet}`} aria-hidden>
         <EdgeBlur edge="low" />
       </div>
     </>

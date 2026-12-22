@@ -12,11 +12,11 @@ export type TextModel = (system: string, prompt: string, onText: (delta: string)
  * request would hold up everything behind it. */
 const SILENCE_MS = 25_000;
 
-export const modelWriter = (modelId: string, sessionId: string, signal?: AbortSignal): TextModel => async (systemPrompt, prompt, onText) => {
+export const modelWriter = (modelId: string, sessionId: string, signal?: AbortSignal, thinking: "off" | "low" | "medium" = "off"): TextModel => async (systemPrompt, prompt, onText) => {
   const { model, apiKey } = createPiModel(modelId);
   const agent = new Agent({
     // Thinking first would add some 20 seconds before the first word.
-    initialState: { systemPrompt, model, thinkingLevel: "off", tools: [] },
+    initialState: { systemPrompt, model, thinkingLevel: thinking, tools: [] },
     getApiKey: () => apiKey,
     sessionId,
   });

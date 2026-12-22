@@ -20,7 +20,6 @@ import { Note, Script, withStream } from "../ui/Note";
 import { Outline } from "../ui/Outline";
 import { Popover } from "../ui/Popover";
 import { ServerDown } from "../ui/ServerDown";
-import { Settings } from "../ui/Settings";
 import { Transcript } from "../ui/Transcript";
 import { Elapsed, Waiting } from "../ui/Waiting";
 import { Waves } from "../ui/Waves";
@@ -59,6 +58,8 @@ const stub = (id: string): TalkDetailResponse => ({
 
 const EMPTY: NoteDocument = { version: "live", generatedAt: "", sections: [], blocks: [] };
 
+const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2];
+
 /** One page for recording and for reading. Only the bottom bar changes. */
 export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: string; recorder: Recorder | null; onRecorded: () => void; onLeaving?: () => void; onBack: () => void }) {
   const [d, setD] = useState<TalkDetailResponse | null>(() => takeLoaded(id));
@@ -92,7 +93,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const [uiEpoch, setUiEpoch] = useState(0);
   // Intelligent UI blocks draw asynchronously from their sandbox; recount their cited spots when they land.
   const uiRendered = useCallback(() => setUiEpoch((n) => n + 1), []);
-  const [tip, setTip] = useState<{ x: number; y: number; text: string; color?: string } | null>(null);
+  const [tip, setTip] = useState<{ right: number; y: number; text: string; color?: string } | null>(null);
 
   const live = !!recorder && !saving;
   const status = d?.talk.status;
@@ -373,6 +374,11 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
       spot.el.scrollIntoView({ block: "center", behavior: "smooth" });
     }
   }, [live]);
+  // How fast the talk plays; kept for the next one. Loading a file sets the rate back to the default, hence both.
+  const [speed, setSpeed] = useState(() => saved.get("speed", 1));
+  useEffect(() => {
+    if (video.current) video.current.playbackRate = video.current.defaultPlaybackRate = speed;
+  }, [speed, !d, recorder]);
   const toggle = () => (playing ? video.current?.pause() : video.current?.play().catch(() => {}));
   const playAt = (ms: number) => play(ms, spotAt(spots.current, ms));
 
@@ -420,7 +426,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     if (el && bar.current) {
       // Where the note sits in the layout, ignoring any motion it is in, so the bar never shrinks with it.
       const left = `${el.offsetLeft + el.offsetWidth / 2 - scrollX}px`;
-      const width = `${el.offsetWidth + 24}px`;
+      const width = `${el.offsetWidth - 24}px`;
       if (bar.current.style.left !== left) bar.current.style.left = left;
       if (bar.current.style.getPropertyValue("--note") !== width) bar.current.style.setProperty("--note", width);
     }
@@ -444,7 +450,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
           setNow(ms);
         },
         ask: () => actions.current.ask(),
-        tip: (e, t, color) => setTip(e && t ? { x: e.clientX, y: e.clientY, text: t, color } : null),
+        tip: (e, t, color) => setTip(e && t ? { ...e, text: t, color } : null),
       });
       rail.current = r;
       settle();
@@ -698,7 +704,6 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
                 }}
               </Popover>
             )}
-            <Settings cls="from-left" />
           </div>
           {reading ? (
             <Transcript
@@ -923,30 +928,43 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
           ) : (
             <button className="cap" title={T.transcript} aria-expanded={script} onClick={() => setScript(!script)}>{caption}</button>
           )}
-          {!recorder && v.talk.hasVideo && !asking && (
-            <button className={`round ${picture ? "on" : ""}`} data-glass-host="" aria-label={T.picture} title={T.picture} aria-pressed={picture} onClick={() => setPicture(!picture)}>
-              <Glass />
-              <Icon n="video" />
-            </button>
-          )}
-          {generating && blocks > 0 && (v.finalNote || v.liveNote) && (
-            <button className="round" data-glass-host="" aria-label={T.stopWriting} title={T.stopWritingWhat} onClick={() => api.stopRewrite(id).catch(() => {})}>
-              <Glass />
-              <Icon n="square" />
-            </button>
-          )}
-          {!saving && !alert && (
-            <button
-              className="pill askb"
-              data-glass-host=""
-              aria-pressed={asking}
-              onClick={() => (asking ? (setPicking(false), setAsk(false)) : setAsk(true))}
-            >
-              <Glass />
-              <Icon n={asking ? "x" : "message-circle"} />
-              {asking ? T.close : T.ask}
-            </button>
-          )}
+          <div className="tools">
+            {!recorder && status === "ready" && !alert && (
+              <Popover text={`${speed}×`} label={T.speed} btn="pill speed" cls="menu speeds" from="bottom">
+                {(close) =>
+                  SPEEDS.map((x) => (
+                    <button key={x} className={x === speed ? "on" : ""} aria-pressed={x === speed} onClick={() => (close(), setSpeed(x), saved.set("speed", x))}>
+                      {x}×
+                    </button>
+                  ))
+                }
+              </Popover>
+            )}
+            {!recorder && v.talk.hasVideo && !asking && (
+              <button className={`round ${picture ? "on" : ""}`} data-glass-host="" aria-label={T.picture} title={T.picture} aria-pressed={picture} onClick={() => setPicture(!picture)}>
+                <Glass />
+                <Icon n="video" />
+              </button>
+            )}
+            {generating && blocks > 0 && (v.finalNote || v.liveNote) && (
+              <button className="round" data-glass-host="" aria-label={T.stopWriting} title={T.stopWritingWhat} onClick={() => api.stopRewrite(id).catch(() => {})}>
+                <Glass />
+                <Icon n="square" />
+              </button>
+            )}
+            {!saving && !alert && (
+              <button
+                className="pill askb"
+                data-glass-host=""
+                aria-pressed={asking}
+                onClick={() => (asking ? (setPicking(false), setAsk(false)) : setAsk(true))}
+              >
+                <Glass />
+                <Icon n={asking ? "x" : "message-circle"} />
+                {asking ? T.close : T.ask}
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -993,16 +1011,16 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
           />
         )}
       </AnimatePresence>
-      {/* The label on the talk bar rises in under the pointer and fades a moment after the pointer leaves. */}
+      {/* The label on the talk bar comes out beside the bar and fades a moment after the pointer leaves. */}
       <AnimatePresence>
         {tip && (
           <motion.div
             key="tip"
-            className="tipbox"
-            style={{ left: Math.min(tip.x + 16, innerWidth - 320), top: tip.y + 18 }}
-            initial={{ opacity: 0, y: 8, clipPath: "inset(0 60% 0 0 round 15px)" }}
-            animate={{ opacity: 1, y: 0, clipPath: "inset(0 0% 0 0 round 0px)", transition: spring(POP) }}
-            exit={{ opacity: 0, y: 4, transition: spring(POP_BACK) }}
+            className="tipbox beside"
+            style={{ right: document.documentElement.clientWidth - tip.right, top: tip.y }}
+            initial={{ opacity: 0, x: 8, clipPath: "inset(0 0 0 60% round 15px)" }}
+            animate={{ opacity: 1, x: 0, clipPath: "inset(0 0 0 0% round 0px)", transition: spring(POP) }}
+            exit={{ opacity: 0, x: 4, transition: spring(POP_BACK) }}
           >
             <div className="mousetip">
               {tip.color ? <i style={{ background: tip.color }} /> : tip.text.match(/^\d+:\d+$/) && <Icon n="play" />}

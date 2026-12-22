@@ -1,4 +1,4 @@
-import { motion, usePresence } from "motion/react";
+import { motion, useIsPresent } from "motion/react";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { reduced, spring } from "../lib/motion";
 import { smoothPath } from "../lib/shape";
@@ -72,17 +72,17 @@ function Burst({ colors }: { colors: string[] }) {
 
 /** The finished note is there: a sign pops up from behind the bar, says so, and goes down again. */
 export function Finale({ colors }: { colors: string[] }) {
-  const [here] = usePresence();
+  const here = useIsPresent();
   const calm = reduced();
   return (
     <div className="finale" role="status">
       {!calm && here && <Burst colors={colors} />}
       <motion.div
         className="sign"
-        initial={calm ? { opacity: 0 } : { y: 96, rotate: -13, scale: 0.8 }}
-        animate={calm ? { opacity: 1 } : { y: 0, rotate: -2.5, scale: 1 }}
-        exit={calm ? { opacity: 0 } : { y: 104, rotate: 5, scale: 0.92, transition: spring(["navigation", { duration: 0.36, bounce: 0 }]) }}
-        transition={spring(["emphasis", { duration: 0.62, bounce: 0.42 }])}
+        initial={calm ? { opacity: 0 } : { y: 96, scale: 0.86 }}
+        animate={calm ? { opacity: 1 } : { y: 0, scale: 1 }}
+        exit={calm ? { opacity: 0 } : { y: 104, scale: 0.94, transition: spring(["navigation", { duration: 0.36, bounce: 0 }]) }}
+        transition={spring(["emphasis", { duration: 0.62, bounce: 0.28 }])}
       >
         <Icon n="sparkles" />
         {T.finalReady}

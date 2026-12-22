@@ -6,7 +6,7 @@ import { type DraftEvents, mergeSources, modelWriter, noteSystemPrompt, peopleNo
 
 export interface WriterEvents extends DraftEvents {
   saved: (note: NoteDocument, id: string) => void;
-  status: (status: "idle" | "asked" | "writing" | "retry" | "error") => void;
+  status: (status: "idle" | "asked" | "writing" | "checking" | "retry" | "error") => void;
 }
 
 /** New speech needed before the pen moves again. The first block comes sooner. */
@@ -20,7 +20,7 @@ const PIECE_MS = 60_000;
 const HOLD_MS = 60_000;
 
 /** A block that says this much is full. A Chinese character counts as a word. */
-const FULL_WORDS = 70;
+const FULL_WORDS = 130;
 const wordsIn = (text: string) => text.match(/[\u3400-\u9fff]|[\p{L}\p{N}']+/gu)?.length ?? 0;
 
 export const fmtLines = (list: TranscriptSentence[]) =>
@@ -88,13 +88,13 @@ export class NoteWriter {
     const t0 = Date.now();
     const first = piece[0];
     const last = piece.at(-1)!;
-    const before = this.sentences.filter((s) => s.id <= this.doneId).slice(-6);
+    const before = this.sentences.filter((s) => s.id <= this.doneId).slice(-30);
     const span = last.endMs - first.startMs;
     // An empty page helps nobody, so small talk at the start is noted as well.
     const mustWrite = span >= HOLD_MS || (!this.note.blocks.length && span >= 20_000);
     const tail = this.note.blocks.at(-1);
     // One glance per block: once it says enough, the next thought gets a block of its own.
-    const open = tail && wordsIn(uiText(tail.ui ?? "")) < FULL_WORDS && this.doneId - tail.sources.at(-1)!.sentences[1] <= 3 ? tail : null;
+    const open = tail && wordsIn(uiText(tail.ui ?? "", 2000)) < FULL_WORDS && this.doneId - tail.sources.at(-1)!.sentences[1] <= 3 ? tail : null;
     let waited = false;
     let sectionId = this.note.sections.at(-1)?.id;
     const fixed = new Set<string>();

@@ -1,12 +1,20 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { test } from "node:test";
 import vm from "node:vm";
 import { compile } from "../../web/src/intelligent-ui/compiler.ts";
 import { runtimeSource } from "../../web/src/intelligent-ui/runtime-source.ts";
-import { tidy } from "../../web/src/intelligent-ui/primitives.tsx";
+import { tidy, Tree } from "../../web/src/intelligent-ui/primitives.tsx";
 import { looks } from "../../web/src/intelligent-ui/people.tsx";
 import { collectSpots } from "../../web/src/lib/note.ts";
 import { advance, NoteStream } from "../../web/src/lib/stream.ts";
+
+// React is the page's, not the server's.
+const web = createRequire(new URL("../../web/package.json", import.meta.url));
+const React = web("react");
+(globalThis as any).React = React;
+const { createElement } = React;
+const { renderToStaticMarkup } = web("react-dom/server");
 
 /** Runs programs in the real sandbox runtime, without a browser. */
 function sandbox() {
@@ -196,4 +204,20 @@ test("the words shown while waiting follow what the server really does", async (
   assert.ok(texts.every(Boolean));
   assert.equal(new Set(texts).size, texts.length, "each step says something of its own");
   assert.equal(of(undefined), null, "nothing going on, nothing said");
+});
+
+test("an arrow between two cards is an arrow of its own, not a scrap of a drawing", () => {
+  const node = (t: string, p: any, ...c: any[]) => ({ t, p, c, v: "" });
+  const html = (v: any) => renderToStaticMarkup(createElement(Tree, { v, fire: () => {} } as any));
+  const row = html(node("Row", {}, node("Card", {}, "A"), node("Arrow", { x1: 0, y1: 0, x2: 40, y2: 0, s: "3-4" }), node("Card", {}, "B")));
+  assert.match(row, /iu-icon/);
+  assert.doesNotMatch(row, /iu-figure/);
+  assert.match(html(node("Stack", {}, node("Rect", { x: 10, y: 10, width: 50, height: 20 }))), /iu-figure is-bare/, "other loose parts are drawn like any drawing");
+});
+
+test("a person can carry things the note draws itself", () => {
+  const node = (t: string, p: any, ...c: any[]) => ({ t, p, c, v: "" });
+  const html = renderToStaticMarkup(createElement(Tree, { v: node("Svg", {}, node("Person", { x: 100, y: 100, who: "cook", pose: "stand", arms: "hold", hat: "chef", holding: "utensils" }, node("Path", { d: "M0,0 L9,9", stroke: "hair-1" }))), fire: () => {} } as any));
+  assert.match(html, /M0,0 L9,9/);
+  assert.match(html, /var\(--hair-1\)/);
 });

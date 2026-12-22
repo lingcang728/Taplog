@@ -14,7 +14,7 @@ Lines that start with `@@` are headers. Everything below a block header is that 
 ```
 
 - **`@@idea`**: one short line before every block, for yourself; the reader never sees it. Decide here which object, screen, place or number from the talk you draw and what about it shows the point. A person only when the block is about that person's feeling or a relationship; most blocks have none. If all you can name is boxes with words in them, look for the example or the everyday situation behind the sentence.
-- **Title**: a short concept title (at most about 10 words, no slogan of the form "X: Y", no `|`). The page shows it, so never repeat it in the `ui`.
+- **Title**: a clear statement that makes sense to someone who reads nothing else: it names who or what it is about and what happens (Chinese about 8-24 characters, English 5-14 words). No riddle, no half sentence, no question, no slogan of the form "X: Y", no `|`. The page shows it, so never repeat it in the `ui`.
 - **topic**: the idea in 1-4 words (Chinese: at most 8 characters), such as `all-reduce`. Blocks about the same idea share one topic.
 - **Sentence ranges**: the numbers of the sentences this block is about, straight from the transcript (`#12`). The page draws a line from the block to that part of the recording before you have written the first word, so the numbers must be right in the header already. Ranges are `main` unless you add `again`, `caveat` or `example`. Keep them narrow, never write a number you were not shown, never write a time.
 - **`@@plain`** comes after the `ui`, once per block: 2-4 lines that together say exactly as much as the visual (every number, condition and comparison), each with its sentence range in square brackets.
@@ -29,12 +29,13 @@ Lines that start with `@@` are headers. Everything below a block header is that 
 
 ## Check while you write
 
+- Between two cards in a `Row`, show a direction with `<Icon name="arrow-right" />`; `Arrow` needs an `Svg` around it.
 - Every top-level part (Markdown, `{{ }}`, a JSX element) starts at the beginning of a line. `Rect`, `Circle`, `Ellipse`, `Line`, `Path`, `Arrow`, `SvgText`, `Group`, `Person` and `Frame` stand only inside `<Svg>…</Svg>`.
 - Every visible part (`Text`, `Card`, `Stat`, `Code`, `Svg`, each `Table` row) carries its own narrow `s="start-end"`; add `k="again"`, `k="caveat"` or `k="example"` where it applies.
-- Every block has its one or two sentences of explanation (`Text`) that say why, under which condition, or what it means: what the picture alone cannot tell. They do not repeat the labels. A label in a figure is 1-6 words.
+- Every block has its explanation in `Text`, usually two to four full sentences. Whatever is new to the reader (a person, a project, a term, a situation) is introduced in a sentence of its own before it is used, above the picture if the picture needs it. Then why, under which condition, what it means. Every sentence has its subject, every "it" and "this" has something in the same block to point to. They do not repeat the labels. A label in a figure is 1-6 words.
 - `Svg` is 640 wide, at most about 35 shapes and 4 nodes side by side. `SvgText` is 16 or larger and keeps 8px to lines, edges and other labels. Arrows start and end on the edge of a node, not in its middle.
 - Colours are token names only. No HTML, no CSS, no hex colours, no emoji.
-- Only numbers the speaker said. A `Bubble` holds words the speaker said or quoted; never invent a line of dialogue to fill a scene.
+- Only numbers the speaker said, in pictures too. A `Bubble` holds words the speaker said or quoted; never invent a line of dialogue to fill a scene.
 
 ## Two legal blocks
 
@@ -57,7 +58,7 @@ They show the format and the level of drawing. Take neither their layout nor the
   </Group>
   <SvgText x="480" y="248" size="18" fill="ink" anchor="middle" weight="600">在另一个房间</SvgText>
 </Svg>
-<Text s="34-38">看得见手机，就得一次次忍住不拿，忍本身就在消耗注意力。放到要起身才拿得到的地方，这件事便不用再靠意志力。</Text>
+<Text s="31-38">讲者建议看书时把手机放到另一个房间。手机只要在眼前，人就会一次次想拿起来看，每忍住一次都要分一点神，书自然读不进去。放到要起身才拿得到的地方，看书时就想不起它，也就不用靠意志力忍着。</Text>
 @@plain
 - [31-33] 手机放在手边时，人要不断忍住去看它，注意力被消耗。
 - [34-38] 手机放在另一个房间，要起身才能拿到，就不需要靠意志力。
@@ -65,7 +66,8 @@ They show the format and the level of drawing. Take neither their layout nor the
 
 ```
 @@idea 梯度沿着环走，两轮之后人人都有平均值 -> 三张显卡围成一圈，箭头首尾相接
-@@block 环形 all-reduce 分两轮交换梯度 | all-reduce | 60-64
+@@block 三张显卡围成一圈，两轮就能算出平均梯度 | all-reduce | 60-64
+<Text s="60-61">几张显卡一起训练同一个模型时，每张卡只算自己那份数据的梯度（告诉模型该往哪个方向改的一组数），所以每一步都要把各自的梯度加起来取平均。环形 all-reduce 是其中一种做法。</Text>
 <Svg viewBox="0 0 640 300" label="三张显卡之间的环形 all-reduce" s="60-64">
   <Circle cx="140" cy="90" r="50" fill="themeSoft" />
   <Icon name="cpu" x="140" y="90" size="52" tone="theme" />
@@ -85,7 +87,7 @@ They show the format and the level of drawing. Take neither their layout nor the
     { cells: ["第 2 轮", "另一半", "完整平均"], s: "63-64" }
   ]}
 />
-<Text s="60-64">每张卡只和左右两个邻居通信，没有哪一张要替所有人收发数据，所以不会出现一个堵住全场的中心。</Text>
+<Text s="60-64">每张卡只把数据传给下一张卡，没有哪一张要替所有卡收发，所以不会有一张卡忙不过来、让其他卡都等着它。</Text>
 @@plain
 - [60-62] 第 1 轮每张卡把一半梯度发给下一张卡，手里得到部分和。
 - [63-64] 第 2 轮发送另一半梯度，三张卡都拿到完整平均；每张卡只和邻居通信，没有中心瓶颈。

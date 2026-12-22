@@ -9,6 +9,7 @@ export interface Doing extends Work {
 /** What the agent that writes is doing, or null when it has nothing in hand. */
 export function agentText(w: Work): string | null {
   if (w.agent === "retry") return T.agentRetry;
+  if (w.agent === "checking") return T.agentChecking;
   if (w.planning) return w.agent === "asked" ? T.planAsked : T.stepPlan;
   return w.agent === "asked" ? T.agentAsked : w.agent === "writing" ? T.agentWriting : null;
 }
@@ -19,7 +20,7 @@ export function stepText(p: TalkMeta["progress"], w: Work = {}): string | null {
   if (p?.step === "plan") return agentText({ ...w, planning: true });
   if (p?.step === "sections" && p.total) {
     const at = Math.min(p.total, (p.done ?? 0) + 1);
-    return w.agent === "asked" ? T.sectionAsked(at, p.total) : w.agent === "retry" ? T.agentRetry : T.stepSections(at, p.total);
+    return w.agent === "asked" ? T.sectionAsked(at, p.total) : w.agent === "retry" ? T.agentRetry : w.agent === "checking" ? T.agentChecking : T.stepSections(at, p.total);
   }
   return null;
 }

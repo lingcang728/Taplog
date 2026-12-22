@@ -483,7 +483,7 @@
 .late .iu-body .iu-figure:not(.is-bare) { background: var(--caveat-soft); }
 
 .iu-body .iu-rim { stroke: var(--soft); stroke-width: 6px; stroke-linejoin: round; paint-order: stroke; }
-.iu-body .iu-figure.is-bare .iu-rim { stroke: var(--paper); }
+.iu-body .iu-figure.is-bare .iu-rim { stroke: var(--sheet); }
 .iu-body .iu-svg {
   display: block;
   width: 100%;

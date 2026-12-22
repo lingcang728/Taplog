@@ -1,7 +1,7 @@
 import { animate } from "motion";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { reduced, spring } from "../lib/motion";
-import { Figure, HAIRS, looks } from "./people";
+import { Figure, HAIRS, looks, roomOf } from "./people";
 import { smoothPath } from "../lib/shape";
 import { cornerInset } from "../lib/tokens";
 import { iconInner, iconSvg } from "../ui/Icon";
@@ -71,6 +71,8 @@ const COLOR_TOKEN: Record<string, string> = {
   caveatMid: "var(--caveat-mid)",
   again: "var(--again)",
   againSoft: "var(--again-soft)",
+  "skin-1": "var(--skin-1)", "skin-2": "var(--skin-2)", "skin-3": "var(--skin-3)", "skin-4": "var(--skin-4)", "skin-5": "var(--skin-5)",
+  "hair-1": "var(--hair-1)", "hair-2": "var(--hair-2)", "hair-3": "var(--hair-3)", "hair-4": "var(--hair-4)",
   example: "var(--example)",
   exampleSoft: "var(--example-soft)",
   q: "var(--main)",
@@ -98,56 +100,6 @@ function tone(v: unknown, fallback: string): string {
 
 const SVG_PRIMS = new Set(["Rect", "Circle", "Ellipse", "Line", "Path", "Arrow", "SvgText", "Group", "Person", "Frame"]);
 
-/** Models occasionally put SvgText/Arrow directly at the top level without a <Svg> wrapper. */
-function implicitSvg(run: VNode[]) {
-  let maxX = 0;
-  let maxY = 0;
-  const bump = (x: number, y: number) => {
-    if (Number.isFinite(x)) maxX = Math.max(maxX, x);
-    if (Number.isFinite(y)) maxY = Math.max(maxY, y);
-  };
-  for (const v of run) {
-    const p = v.p || {};
-    const n = (k: string, d = 0) => num(p[k], d);
-    switch (v.t) {
-      case "Rect":
-      case "Frame":
-        bump(n("x") + n("width"), n("y") + n("height"));
-        break;
-      case "Person":
-        bump(n("x") + n("size", 120) * 0.35, n("y") + n("size", 120) / 2);
-        break;
-      case "Ellipse":
-        bump(n("cx") + n("rx"), n("cy") + n("ry"));
-        break;
-      case "Circle":
-        bump(n("cx") + n("r"), n("cy") + n("r"));
-        break;
-      case "Line":
-      case "Arrow":
-        bump(Math.max(n("x1"), n("x2")), Math.max(n("y1"), n("y2")));
-        break;
-      case "SvgText": {
-        const size = Math.max(16, n("size", 16));
-        const text = childrenText(v);
-        const x = n("x");
-        const width = p.anchor === "middle" ? text.length * size * 0.55 : p.anchor === "end" ? 0 : text.length * size * 0.6;
-        bump(x + width, n("y") + size * 0.4);
-        break;
-      }
-      case "Path":
-        for (const m of String(p.d || "").matchAll(/-?\d+(?:\.\d+)?/g)) {
-          const x = Number(m[0]);
-          maxX = Math.max(maxX, x);
-        }
-        break;
-    }
-  }
-  const width = Math.max(640, Math.ceil(maxX + 24));
-  const height = Math.max(140, Math.ceil(maxY + 24));
-  return { width, height };
-}
-
 function renderChildren(v: VNode, fire: Fire): ReactNode {
   const out: ReactNode[] = [];
   const kids = v.c || [];
@@ -162,22 +114,23 @@ function renderChildren(v: VNode, fire: Fire): ReactNode {
         const size = Math.min(160, num(c.p.size, 120));
         out.push(
           <svg className="iu-person" key={c.v || "p" + out.length} viewBox="-37 -50 74 100" style={{ width: size * 0.74, height: size }} {...cite(c.p)}>
-            <PersonShape p={{ ...c.p, x: 0, y: 0, size: 100 }} />
+            <PersonShape p={{ ...c.p, x: 0, y: 0, size: 100 }} own={parts(c)} />
           </svg>
         );
       }
       return;
     }
-    const { width, height } = implicitSvg(run);
-    out.push(
-      <figure className="iu-figure is-bare" key={"svg" + out.length}>
-        <svg className="iu-svg" viewBox={`0 0 ${width} ${height}`} role="img">
-          {run.map((c, i) => (
-            <SvgShape key={c.v || "s" + i} v={c} />
-          ))}
-        </svg>
-      </figure>
-    );
+    // An arrow between two cards has no drawing to stand in: it becomes an arrow of a readable size.
+    if (run.every((c) => c.t === "Arrow" || c.t === "Line")) {
+      const inRow = v.t === "Row";
+      if (run.some((c) => c.t === "Arrow")) {
+        const c = run.find((c) => c.t === "Arrow")!;
+        out.push(<Tree key={c.v || "a" + out.length} v={{ ...c, t: "Icon", p: { name: inRow ? "arrow-right" : "arrow-down", size: "big", tone: "muted", s: c.p.s, k: c.p.k }, c: [] }} fire={fire} />);
+      }
+      return;
+    }
+    // Other parts of a drawing without one around them get it here, and are laid out like any drawing.
+    out.push(<Drawing key={"svg" + out.length} v={{ t: "Svg", v: run[0].v, p: { bare: true }, c: run }} />);
   };
   for (let i = 0; i < kids.length; i++) {
     const c = kids[i];
@@ -340,12 +293,17 @@ function ArrowShape({ p }: { p: Record<string, any> }) {
   );
 }
 
-/** A person from the hips up; how they look is in people.tsx. */
-function PersonShape({ p }: { p: Record<string, any> }) {
+const parts = (v: VNode) => v.c?.filter((c): c is VNode => typeof c !== "string");
+
+/** A person; how they look and stand is in people.tsx. */
+function PersonShape({ p, own }: { p: Record<string, any>; own?: VNode[] }) {
   const tone = str(p.tone, "theme");
   return (
     <g transform={`translate(${num(p.x, 0)} ${num(p.y, 0)}) scale(${num(p.size, 120) / 100})`}>
-      <Figure p={p} color={paint(tone, "var(--theme)")!} soft={paint(COLOR_TOKEN[`${tone}Soft`] ? `${tone}Soft` : "soft2")!} />
+      <Figure p={p} color={paint(tone, "var(--theme)")!} soft={paint(COLOR_TOKEN[`${tone}Soft`] ? `${tone}Soft` : "soft2")!}>
+        {/* What the note adds to this person, in the person's own coordinates. */}
+        {own?.map((c, i) => <SvgShape key={c.v || i} v={c} />)}
+      </Figure>
     </g>
   );
 }
@@ -462,7 +420,7 @@ function SvgShape({ v }: { v: VNode }) {
         </g>
       );
     case "Person":
-      return <g {...cite(p)}><PersonShape p={p} /></g>;
+      return <g {...cite(p)}><PersonShape p={p} own={parts(v)} /></g>;
     case "Frame":
       return <g {...cite(p)}><FrameShape p={p} /></g>;
     case "Icon": {
@@ -564,7 +522,8 @@ function boxOf(k: VNode): (Box & { solid: boolean }) | null {
     }
     case "Person": {
       const size = n("size", 120);
-      return { x: n("x") - size * 0.33, y: n("y") - size * 0.12, w: size * 0.66, h: size * 0.62, solid: true };
+      const { body } = roomOf(k.p);
+      return { x: n("x") - size * body.r, y: n("y") + size * body.top, w: size * body.r * 2, h: size * (0.5 - body.top), solid: true };
     }
     case "Line":
       // Only level lines, such as the ground: a label crossing one looks struck through.
@@ -586,7 +545,8 @@ export function tidy(given: Array<string | VNode>): Array<string | VNode> {
   const heads = nodes.flatMap((k) => {
     if (k.t !== "Person") return [];
     const size = num(k.p.size, 120);
-    return [{ x: num(k.p.x, 0), top: num(k.p.y, 0) - size * 0.49, h: size * 0.36, r: size * 0.16 }];
+    const { head } = roomOf(k.p);
+    return [{ x: num(k.p.x, 0), top: num(k.p.y, 0) + size * head.top, h: size * head.h, r: size * head.r }];
   });
   const met = new Map<string, Record<string, any>>();
   const things = kids.map((k) => {

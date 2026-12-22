@@ -237,8 +237,11 @@ svg.i:has(path[d="M21 12a9 9 0 1 1-6.219-8.56"]) { animation: spin 1s linear inf
 :is(.pop, .menu, .hist-pop, #script)[data-glass-host] { border-width: 0; }
 
 /* ---------- Talk list ---------- */
-#home { max-width: 860px; margin: 0 auto; padding: 56px 32px; }
-.top { display: flex; align-items: center; gap: 10px; margin-bottom: 36px; }
+#home { max-width: 860px; margin: 0 auto; padding: 0 32px 56px; }
+/* Title, buttons, search and tags stay where they are; only the talks scroll, under them. */
+.homebar { position: sticky; z-index: 30; top: 0; margin: 0 calc(-1 * var(--pad-talk)); padding: 40px var(--pad-talk) 12px; background: var(--bg); }
+.homebar::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 20px; background: linear-gradient(var(--bg), transparent); pointer-events: none; }
+.top { display: flex; align-items: center; gap: 10px; margin-bottom: 28px; }
 .top h1 { font-size: 30px; line-height: 1.2; margin: 0 auto 0 0; }
 .top > .pill { --h: 46px; }
 /* One grey capsule holds the record button and its settings, so they read as one thing. */
@@ -292,10 +295,13 @@ svg.i:has(path[d="M21 12a9 9 0 1 1-6.219-8.56"]) { animation: spin 1s linear inf
 .pop p.bad { color: var(--rec-dark); }
 .pop select { width: 100%; --h: 38px; border: 0; background: var(--soft); font: inherit; color: var(--ink); padding: 0 16px; appearance: none; text-overflow: ellipsis; vertical-align: top; }
 .pop { transform-origin: top right; } .menu { transform-origin: top left; }
-.menu { left: 0; top: 44px; width: 184px; padding: var(--pad-menu); border-radius: var(--r-menu); --r: var(--r-menu); }
+.menu { color: var(--ink); left: 0; top: 44px; width: 184px; padding: var(--pad-menu); border-radius: var(--r-menu); --r: var(--r-menu); }
 .menu button { --h: 36px; display: flex; gap: 10px; align-items: center; width: 100%; padding: 0 12px; }
 .menu button:hover { background: var(--soft); }
 .menu .del { color: var(--rec); }
+/* The speeds open upward, out of the bottom bar. */
+.menu.speeds { left: 50%; top: auto; bottom: calc(100% + 16px); width: 116px; margin-left: -58px; transform-origin: bottom center; }
+.menu.speeds button { justify-content: center; font-weight: 600; font-variant-numeric: tabular-nums; } .menu.speeds .on { background: var(--soft2); }
 .menu.floating { position: fixed; z-index: 60; left: auto; top: auto; }
 
 .dlg { width: 380px; border: 0; background: #fff; color: inherit; border-radius: var(--r-sheet); padding: 30px 28px 26px; text-align: center; }
@@ -315,7 +321,7 @@ svg.i:has(path[d="M21 12a9 9 0 1 1-6.219-8.56"]) { animation: spin 1s linear inf
 .down code { font: 15px ui-monospace, "SF Mono", Menlo, monospace; background: var(--soft); border-radius: var(--r-md); padding: 9px 16px; }
 
 /* ---------- Recording and note page ---------- */
-#page { display: grid; grid-template-columns: 176px minmax(0, 680px) 220px; gap: 56px; max-width: 1280px; margin: 0 auto; padding: 0 28px; justify-content: space-between; }
+#page { display: grid; grid-template-columns: var(--side) minmax(0, calc(680px + 2 * var(--sheet-pad))) var(--side); gap: var(--page-gap); max-width: 1360px; margin: 0 auto; padding: 0 28px; justify-content: space-between; }
 /* Above the note and the bottom bar, so the menu is never covered. */
 #page > .left { position: sticky; z-index: 35; top: 0; height: 100vh; padding: 24px 0; }
 #page > .left nav { margin-top: 30px; display: flex; flex-direction: column; gap: 13px; max-height: calc(100vh - 150px); overflow-y: auto; }
@@ -331,7 +337,7 @@ svg.i:has(path[d="M21 12a9 9 0 1 1-6.219-8.56"]) { animation: spin 1s linear inf
 #page > .left nav.growing a.old { opacity: .45; }
 .btns { display: flex; gap: 8px; }
 /* Opaque, so while the note grows out of its thumbnail nothing behind it shows through. */
-#note { position: relative; background: var(--paper); padding: 26px 0 150px; min-width: 0; min-height: 100vh; }
+#note { position: relative; background: var(--sheet); --soft: var(--sheet-soft); --soft2: var(--sheet-soft2); margin-top: var(--sheet-top); padding: 34px var(--sheet-pad) 150px; min-width: 0; min-height: calc(100vh - var(--sheet-top)); border-radius: var(--r-sheet-note) var(--r-sheet-note) 0 0; corner-shape: var(--corner); }
 /* The list thumbnail, drawn over the note while the talk loads, so the zoom never shows an empty page. */
 .flyimg { position: absolute; z-index: 1; left: 0; top: 0; width: 100%; pointer-events: none; }
 /* Thumbnail layer & border drawn over #note during open/close zoom, crossfading like iOS app launch. */
@@ -367,6 +373,8 @@ svg.i:has(path[d="M21 12a9 9 0 1 1-6.219-8.56"]) { animation: spin 1s linear inf
 .bigwave { width: 260px; height: 88px; }
 .tipbox { position: fixed; z-index: 50; pointer-events: none; }
 .mousetip { display: flex; align-items: center; gap: 6px; --h: 30px; max-width: 360px; padding: 0 12px 0 9px; background: var(--ink); color: #fff; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* On the talk's bar the label stands right beside it, its dot next to the part it names. */
+.tipbox.beside { translate: 0 -50%; } .tipbox.beside .mousetip { flex-direction: row-reverse; padding: 0 9px 0 12px; }
 .mousetip i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 
 /* ---------- Generated note ---------- */
@@ -423,7 +431,6 @@ g.playing { background: none !important; outline: var(--stroke-svg) solid var(--
 .new-cards .i { width: 16px; height: 16px; }
 
 /* ---------- Live transcription + growing note ---------- */
-#page.split { grid-template-columns: minmax(240px, 320px) minmax(0, 1fr) 220px; gap: 32px; max-width: 1440px; }
 #page.split > .left { display: flex; flex-direction: column; }
 /* What is being said, set like the outline that takes its place later. */
 .spoken { flex: 0 1 auto; min-height: 0; margin-top: 30px; padding-bottom: 8px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; position: relative; font-size: 14px; line-height: 1.75; color: var(--ink2); overflow-wrap: break-word; }
@@ -436,13 +443,15 @@ g.playing { background: none !important; outline: var(--stroke-svg) solid var(--
 .spoken .now { color: var(--ink); }
 .spoken :is(.on, .linked) { color: var(--main); }
 @media (max-width: 1120px) {
-  #page.split { grid-template-columns: minmax(0, 1fr) 200px; gap: 16px 32px; }
+  #page { --sheet-pad: 32px; }
+  #page.split { grid-template-columns: minmax(0, 1fr) var(--side); gap: 16px 32px; }
   #page.split > .left { position: relative; height: auto; grid-column: 1 / -1; padding: 16px 0 0; }
   #page.split .spoken { max-height: 220px; margin-top: 14px; }
 }
 @media (max-width: 900px) {
   #page.split { grid-template-columns: minmax(0, 1fr); }
   #page.split > .rail { display: none; }
+  #page { --sheet-pad: 24px; }
 }
 
 /* ---------- Overview ---------- */
@@ -480,6 +489,9 @@ body.scrubbing, body.scrubbing * { cursor: grabbing !important; user-select: non
 @property --h { syntax: "<length>"; inherits: true; initial-value: 48px; }
 #bar .in { display: flex; align-items: center; gap: 11px; --h: 52px; background: var(--ink); color: #fff; padding: 0 8px; transition: --h .2s ease-out; }
 #bar .in .round { background: #2B3A45; } #bar .in .round:hover { background: #3A4B57; } #bar .in .round.on { background: #fff; color: var(--ink); }
+/* Buttons that belong together stand close together. */
+.tools { flex: none; display: flex; align-items: center; gap: 6px; }
+#bar .speed { width: auto; min-width: 46px; padding: 0 10px; background: #2B3A45; color: #fff; font-variant-numeric: tabular-nums; justify-content: center; } #bar .speed:hover { background: #3A4B57; }
 #bar .in .big, #bar .in .big:hover { background: var(--main); } #bar .in .big.stop, #bar .in .big.stop:hover { background: var(--rec); }
 .big .i:has(rect), .big .i:has(path[d^="M5 5a2 2"]) { fill: currentColor; }
 .time { font-weight: 600; min-width: 44px; }
@@ -501,13 +513,13 @@ body.scrubbing, body.scrubbing * { cursor: grabbing !important; user-select: non
 /* Coloured glass at rest is a touch lighter and more vivid than its flat colour (--glass-lift, --glass-chroma),
    and keeps it under the pointer: the glass itself answers hover and press with its own light. */
 .pill.rec[data-glass-host] { --fill: var(--rec); }
-#bar .in .round[data-glass-host] { --fill: #2B3A45; }
+#bar .in .round[data-glass-host], #bar .speed[data-glass-host] { --fill: #2B3A45; }
 #bar .in .round.on[data-glass-host] { --fill: #fff; }
 #bar .in .big[data-glass-host] { --fill: var(--main); }
 #bar .in .big.stop[data-glass-host] { --fill: var(--rec); }
 #bar .in.red .big[data-glass-host] { --fill: #fff; }
 #bar .askb[data-glass-host] { --fill: #fff; }
-:is(.pill.rec, #bar .in .round, #bar .askb)[data-glass-host] {
+:is(.pill.rec, #bar .in .round, #bar .askb, #bar .speed)[data-glass-host] {
   background: oklch(from var(--fill) calc(l + var(--glass-lift)) calc(c * var(--glass-chroma)) h);
 }
 .alert { flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; font-size: 17px; line-height: 1.3; font-weight: 700; }
@@ -660,12 +672,12 @@ body.picking #note [data-b]:hover { --ring-inset: calc(-1 * var(--stroke-ring));
 #note [data-b].quoted { --ring-inset: calc(-1 * var(--stroke-ring)); --r: calc(var(--r-blk) + var(--stroke-ring) * var(--corner-inset)); --bw: var(--stroke-ring); --bc: var(--main); }
 .wait { display: flex; align-items: center; gap: 12px; color: var(--ink2); } .wait .pill { background: #fff; color: var(--ink); }
 .cites { display: flex; flex-wrap: wrap; gap: 8px; } .cites .pill { --h: 32px; background: #fff; color: var(--main); padding: 0 13px 0 10px; font-size: 14px; } .cites .pill:not(:disabled):hover, .cites .pill.on { background: var(--main); color: #fff; }
-body.asking #page { grid-template-columns: minmax(0, 680px); justify-content: center; gap: 0; margin: 0 var(--ask) 0 0; max-width: none; }
+body.asking #page { grid-template-columns: minmax(0, calc(680px + 2 * var(--sheet-pad))); justify-content: center; gap: 0; margin: 0 var(--ask) 0 0; max-width: none; }
 body.asking #page > .left { position: relative; height: auto; padding-bottom: 0; }
 body.asking #bar { width: min(600px, var(--note, 100vw)); }
 
 @media (max-width: 1120px) {
-  #page { grid-template-columns: minmax(0, 1fr) 200px; gap: 0 40px; }
+  #page { grid-template-columns: minmax(0, 1fr) var(--side); gap: 0 32px; }
   #page > .left { position: relative; height: auto; grid-column: 1 / -1; padding-bottom: 0; }
   #page > .left nav { display: none; }
 }
@@ -707,3 +719,4 @@ body.asking #bar { width: min(600px, var(--note, 100vw)); }
 .pagefade.top { top: 0; height: var(--edge-top); }
 .pagefade.low { bottom: 0; height: var(--edge-low); }
 .pagefade.on { --blur-k: 1; }
+.pagefade.sheet .eblur { --fade: var(--sheet); }

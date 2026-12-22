@@ -475,42 +475,61 @@ export function Home({ onOpen, onRecording, state = "active", talkId = null, ses
 
   return (
     <main id="home" ref={page}>
-      {state === "active" && <PageFade over="#home" />}
-      <header className="top">
-        <h1>{T.talks}</h1>
-        <Settings />
-        <button className="pill" data-glass-host="" title={T.importWhat} disabled={!!busy} onClick={() => file.current!.click()}>
-          <Glass />
-          <Icon n={busy === "import" ? "loader-circle" : "folder-open"} />
-          {T.import}
-        </button>
-        <input ref={file} type="file" accept="audio/*,video/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) importFile(f); }} />
-        <div className="recset">
-          <button className="pill rec" data-glass-host="" disabled={!!busy} onClick={record}>
+      {state === "active" && <PageFade over="#home" only="low" />}
+      <div className="homebar">
+        <header className="top">
+          <h1>{T.talks}</h1>
+          <Settings />
+          <button className="pill" data-glass-host="" title={T.importWhat} disabled={!!busy} onClick={() => file.current!.click()}>
             <Glass />
-            {/* An input added or dropped slides its icon in or out, so the button grows and shrinks smoothly and its glass keeps up. */}
-            <span className="modes">
-              <AnimatePresence initial={false}>
-                {MODES.filter(([k]) => mode[k]).map(([k, icon]) => (
-                  <motion.span
-                    key={k}
-                    initial={{ width: 0, opacity: 0, scale: 0.6 }}
-                    animate={{ width: "auto", opacity: 1, scale: 1 }}
-                    exit={{ width: 0, opacity: 0, scale: 0.6 }}
-                    transition={reduced() ? { duration: 0 } : spring("layout")}
-                  >
-                    <Icon n={icon} />
-                  </motion.span>
-                ))}
-              </AnimatePresence>
-            </span>
-            {T.record}
+            <Icon n={busy === "import" ? "loader-circle" : "folder-open"} />
+            {T.import}
           </button>
-          <Popover icon="pencil" label={T.recSettings} cls="pop">
-            {() => <ModePanel mode={mode} setMode={setMode} />}
-          </Popover>
-        </div>
-      </header>
+          <input ref={file} type="file" accept="audio/*,video/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) importFile(f); }} />
+          <div className="recset">
+            <button className="pill rec" data-glass-host="" disabled={!!busy} onClick={record}>
+              <Glass />
+              {/* An input added or dropped slides its icon in or out, so the button grows and shrinks smoothly and its glass keeps up. */}
+              <span className="modes">
+                <AnimatePresence initial={false}>
+                  {MODES.filter(([k]) => mode[k]).map(([k, icon]) => (
+                    <motion.span
+                      key={k}
+                      initial={{ width: 0, opacity: 0, scale: 0.6 }}
+                      animate={{ width: "auto", opacity: 1, scale: 1 }}
+                      exit={{ width: 0, opacity: 0, scale: 0.6 }}
+                      transition={reduced() ? { duration: 0 } : spring("layout")}
+                    >
+                      <Icon n={icon} />
+                    </motion.span>
+                  ))}
+                </AnimatePresence>
+              </span>
+              {T.record}
+            </button>
+            <Popover icon="pencil" label={T.recSettings} cls="pop">
+              {() => <ModePanel mode={mode} setMode={setMode} />}
+            </Popover>
+          </div>
+        </header>
+        {!down && !!talks?.length && (
+          <div className="find">
+            <label className="search">
+              <Icon n="search" />
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={T.search} aria-label={T.search} />
+            </label>
+            {tags.length > 0 && (
+              <div className="tags" role="group">
+                {[null, ...tags].map((x) => (
+                  <button key={x ?? ""} className={`chip ${tag === x ? "on" : ""}`} aria-pressed={tag === x} onClick={() => setTag(x)}>
+                    {x ?? T.allTags}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
       {down && <ServerDown />}
       {!down && talks?.length === 0 && (
         <motion.div className="empty" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={spring("layout")}>
@@ -518,23 +537,6 @@ export function Home({ onOpen, onRecording, state = "active", talkId = null, ses
           <p><Icon n="mic" />{T.emptyRec}</p>
           <p><Icon n="folder-open" />{T.emptyImport}</p>
         </motion.div>
-      )}
-      {!down && !!talks?.length && (
-        <div className="find">
-          <label className="search">
-            <Icon n="search" />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={T.search} aria-label={T.search} />
-          </label>
-          {tags.length > 0 && (
-            <div className="tags" role="group">
-              {[null, ...tags].map((x) => (
-                <button key={x ?? ""} className={`chip ${tag === x ? "on" : ""}`} aria-pressed={tag === x} onClick={() => setTag(x)}>
-                  {x ?? T.allTags}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
       )}
       {!down && talks && shown.length === 0 && talks.length > 0 && <p className="none">{T.noMatch}</p>}
       <AnimatePresence initial={false}>

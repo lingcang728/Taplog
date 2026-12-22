@@ -71,9 +71,9 @@ export function choicesPrompt(spoken: string[] = [], s: Settings = readSettings(
         : "Language: write everything in the main language of the talk, the one most sentences are spoken in. Single foreign words do not change it, and it stays the same from the first block to the last."
       : `Language: write everything in ${LANGUAGE[s.noteLang]}, whatever language the talk is in: titles, labels in drawings, explanations, quotations and @@plain. Translate what the speaker says; keep names, product names, code and terms that are normally not translated.`,
     s.detail === "short"
-      ? "Explanation: one short sentence per block."
+      ? "Explanation: one or two sentences per block. Choose less to say; what is said stays complete, with its subject, and new names and terms are still introduced."
       : s.detail === "full"
-        ? "Explanation: two to four sentences per block; also say why it is so and when it does not hold, as far as the speaker does."
+        ? "Explanation: four to six sentences per block; also say why it is so and when it does not hold, as far as the speaker does."
         : "",
     s.people === "none" ? "People: draw no people at all. Do not use Person; show the things, screens, places and numbers instead." : "",
   ];

@@ -26,7 +26,7 @@ The app uses its liquid-glass WebGL interface by default. On Windows, Chrome and
 | `server/src/jobs.ts` | One import, and the final pass of every talk; both go on where they stopped after a restart |
 | `server/src/talk-notes.ts` | From sentences to a growing note, the same for a recording and an import |
 | `web/src/ui/Ask.tsx` | The question panel, built on [assistant-ui](https://www.assistant-ui.com) (MIT) with our own styles |
-| `web/src/intelligent-ui/people.tsx` | The people in drawings: hair, clothes, build and skin follow from who is meant, so nobody looks like the last one |
+| `web/src/intelligent-ui/people.tsx` | The people in drawings: hair, face, clothes, build and skin follow from who is meant, pose and arms from what they do; a note may add shapes of its own or draw people entirely by itself |
 | `web/src/intelligent-ui/` | Intelligent UI note blocks: prefix-tolerant compiler, per-block sandbox runtime, React primitive renderer and styles |
 | `server/src/agents/` | Live notes, the final rewrite, questions, suggested questions and block labels |
 | `server/src/settings.ts` | What the listener chose: note language, length of explanations, people in drawings, automatic final note |
@@ -55,15 +55,26 @@ The server reports each step it really takes (`setWork` in `server/src/hub.ts`: 
 
 While a talk is recorded, the left column shows the outline as it grows; while a file is imported, it shows the words with a time about once a minute.
 
+### A note for someone who was not there
+
+The final note is written for a reader who knows nothing about the talk. Four steps see to that (`agents/rewrite-agent.ts`):
+
+1. `agents/hearing.ts`: speech recognition mishears names. Several requests at once look for such words, twice; a correction counts when two of them agree or the right name stands elsewhere in the talk. Everything after this works on the corrected text. The transcript on the page stays as it was heard.
+2. The plan holds a summary of the talk, its names and terms with an explanation, and for each block what the reader must understand and what they must be told first. Two blocks about the same sentences are sent back.
+3. Each section is written with the whole transcript, that summary, the terms, and what the note has said so far.
+4. `agents/proofread.ts`: while the next section is being written, one request reads the finished blocks as somebody who was not there (`prompts/cold-reader.md`), another compares them with the transcript (`prompts/fact-check.md`), and the code looks for numbers nobody said. Blocks with a problem are written once more, each on its own; if that fails, the first version stays.
+
 When a note is written again, the old blocks turn pale and soft and are replaced from the top. The bar can stop it, which brings the old note back, and the version before stays in `note.previous.json` ("换回上一版" in the menu).
 
 ### Settings
+
+The settings are on the home page. The menu with the three dots on a note holds what concerns that note alone.
 
 `GET` and `PUT /api/settings` read and change `app/data/settings.json`. They are added to the instructions of every new block. With "same as the talk", the language is counted from the transcript, not left to the model.
 
 ## Tests
 
-`npm test` in `app/server` runs the tests in `app/server/test/`: the stream format, the writing order, the note while it is written, cutting long sentences, the settings, the language of a talk, labels and people in drawings, the block compiler with its sandbox, and the lines to the time bar. They need no key and no network.
+`npm test` in `app/server` runs the tests in `app/server/test/`: the stream format, the writing order, the note while it is written, cutting long sentences, the settings, the language of a talk, labels and people in drawings, misheard names, numbers nobody said, the block compiler with its sandbox, and the lines to the time bar. They need no key and no network.
 
 ## Lightweight preview (`web/preview.html`)
 

@@ -7,6 +7,8 @@ import { appendLog, keepPrevious, readMeta, readNote, resolveNoteTimestamps, tal
 import { plainText, type NoteBlock, type NoteDocument, type NoteSection, type NoteSource, type TalkPalette, type TranscriptSentence } from "../types.js";
 import { mergeSources, modelWriter, type NoteKeeper, noteSystemPrompt, peopleNow, runBlocks, type TextModel, timed } from "./note-run.js";
 import { choicesPrompt } from "../settings.js";
+import { type Correction, correct, hear } from "./hearing.js";
+import { blockText, proofread } from "./proofread.js";
 import { fmtLines, maxNo, type WriterEvents } from "./note-writer.js";
 
 const SourceSchema = Type.Object({
@@ -24,6 +26,14 @@ const SourceSchema = Type.Object({
 });
 
 const SavePlanParams = Type.Object({
+  brief: Type.String({ description: "The whole talk in 5-10 plain sentences, for someone who has not heard it" }),
+  terms: Type.Array(
+    Type.Object({
+      term: Type.String({ description: "Correct spelling" }),
+      heardAs: Type.Array(Type.String(), { description: "Wrong spellings in the transcript; empty if none" }),
+      meaning: Type.String({ description: "Who or what it is, in one plain sentence" }),
+    })
+  ),
   title: Type.String(),
   tags: Type.Optional(
     Type.Array(Type.String(), {
@@ -53,7 +63,9 @@ const SavePlanParams = Type.Object({
           id: Type.String(),
           title: Type.String(),
           visualType: Type.String(),
-          oneLineRelation: Type.String(),
+          point: Type.String({ description: "What the reader must have understood afterwards, in complete sentences" }),
+          needs: Type.String({ description: "What the reader must be told first; empty if the blocks above say it" }),
+          picture: Type.String({ description: "What is drawn, in which state" }),
           sources: Type.Array(SourceSchema, { minItems: 1 }),
         })
       ),
@@ -63,6 +75,8 @@ const SavePlanParams = Type.Object({
 });
 
 interface Plan {
+  brief: string;
+  terms: Array<{ term: string; heardAs: string[]; meaning: string }>;
   title: string;
   tags?: string[];
   lead: string;
@@ -75,7 +89,9 @@ interface Plan {
       id: string;
       title: string;
       visualType: string;
-      oneLineRelation: string;
+      point: string;
+      needs: string;
+      picture: string;
       sources: NoteSource[];
     }>;
   }>;
@@ -83,7 +99,8 @@ interface Plan {
 
 /** What is finished so far, so that a retry goes on where the last attempt stopped. */
 interface Checkpoint {
-  format: 2;
+  format: 3;
+  corrections?: Correction[];
   model: string;
   plan?: Plan;
   blocks: NoteBlock[];
@@ -105,7 +122,7 @@ export const dropCheckpoint = (talkId: string) => fs.rmSync(checkpointPath(talkI
 function readCheckpoint(talkId: string): Checkpoint | null {
   try {
     const c = JSON.parse(fs.readFileSync(checkpointPath(talkId), "utf8")) as Checkpoint;
-    return c.format === 2 ? c : null;
+    return c.format === 3 ? c : null;
   } catch {
     return null;
   }
@@ -158,7 +175,7 @@ export function compose(c: Pick<Checkpoint, "model" | "plan" | "blocks">, base: 
  */
 export async function runFullRewriteAgent(
   talkId: string,
-  sentences: TranscriptSentence[],
+  spoken: TranscriptSentence[],
   overrideModel: string | undefined,
   events: FinalEvents,
   model?: TextModel,
@@ -167,26 +184,29 @@ export async function runFullRewriteAgent(
   const t0 = Date.now();
   const modelId = overrideModel || CONFIG.models.rewriteFinal;
   const base = baseNote(talkId);
-  const validIds = new Set(sentences.map((s) => s.id));
+  const validIds = new Set(spoken.map((s) => s.id));
 
   const loaded = readCheckpoint(talkId);
-  const ckpt: Checkpoint = loaded?.model === modelId ? loaded : { format: 2, model: modelId, blocks: [], done: [] };
+  const ckpt: Checkpoint = loaded?.model === modelId ? loaded : { format: 3, model: modelId, blocks: [], done: [] };
   const saveCkpt = () => fs.writeFileSync(checkpointPath(talkId), JSON.stringify(ckpt, null, 2), "utf8");
 
   updateMeta(talkId, { status: "generating", errorMessage: undefined });
+
+  // First the names speech recognition got wrong, so that nothing after this ever sees them.
+  if (!ckpt.corrections && !model) {
+    events.planning("asked");
+    ckpt.corrections = (await hear((name) => modelWriter(modelId, `${name}-${talkId}`, signal), spoken)).corrections;
+    signal?.throwIfAborted();
+    saveCkpt();
+    appendLog(talkId, { kind: "rewrite", model: modelId, detail: { stage: "hearing", corrections: ckpt.corrections.map((c) => `${c.sentence}: ${c.heard} → ${c.right}`) } });
+  }
+  const sentences = correct(spoken, ckpt.corrections ?? []);
 
   // Stage 1: Pi Agent plans the full talk (reused from checkpoint if already completed; retries up to 3x)
   if (!ckpt.plan) {
     const { model: planModel, apiKey } = createPiModel(modelId);
     const planRules = `${loadPrompt("visual-note-rules.md")}\n\n---\n\n${loadPrompt("rewrite-plan.md")}\n\nCall the tool \`save_talk_plan\` with your complete blueprint.\n\n---\n\n${choicesPrompt(sentences.map((s) => s.text))}`;
-    const live = readNote(talkId, "live");
-    const liveRef =
-      live && live.blocks.length > 0
-        ? `\n\nLIVE-RECORDING NOTES FOR REFERENCE (reorganize freely):\n${live.blocks
-            .map((b) => `- ${b.title}: ${b.plain.map(plainText).join(" / ")}`)
-            .join("\n")}`
-        : "";
-
+    let plansTried = 0;
     for (let attempt = 1; attempt <= 3 && !ckpt.plan; attempt++) {
       const savePlanTool: AgentTool<typeof SavePlanParams> = {
         name: "save_talk_plan",
@@ -215,7 +235,16 @@ export async function runFullRewriteAgent(
               }
             }
           }
-          if (errs.length > 0) {
+          // The same stretch of talk in two blocks means the same thing told twice.
+          const mains = params.sections.flatMap((s) => (s.blockOutline ?? []).map((b) => ({ id: b.id, at: b.sources.find((x) => x.kind === "main") ?? b.sources[0] }))).filter((b) => b.at);
+          mains.forEach((b, i) =>
+            mains.slice(0, i).forEach((a) => {
+              const [[p, q], [r, t]] = [a.at.sentences, b.at.sentences];
+              const both = Math.min(q, t) - Math.max(p, r) + 1;
+              if (both > 0.5 * Math.min(q - p + 1, t - r + 1)) errs.push(`Blocks ${a.id} and ${b.id} tell the same sentences ${p}-${q} and ${r}-${t} twice; make them one block`);
+            })
+          );
+          if (errs.length > 0 && !(plansTried++ && errs.every((e) => e.startsWith("Blocks ")))) {
             return {
               content: [
                 {
@@ -231,6 +260,8 @@ export async function runFullRewriteAgent(
           let blockNo = maxNo(base?.blocks ?? []);
           let sectionNo = maxNo(base?.sections ?? []);
           ckpt.plan = {
+            brief: params.brief,
+            terms: params.terms,
             title: params.title,
             tags: params.tags?.map((t) => t.trim()).filter(Boolean).slice(0, 5),
             lead: params.lead,
@@ -276,7 +307,7 @@ export async function runFullRewriteAgent(
         await planAgent.prompt(
           `Full numbered transcript (${sentences.length} sentences, valid IDs 1..${sentences.length}):\n${fmtLines(
             sentences
-          )}${liveRef}\n\nCall save_talk_plan.`
+          )}\n\nCall save_talk_plan.`
         );
         await planAgent.waitForIdle();
         signal?.throwIfAborted();
@@ -325,14 +356,72 @@ export async function runFullRewriteAgent(
   events.note(compose(ckpt, base, sentences));
   events.step(ckpt.done.length, total);
 
+  // The same for every section, and at the front, so the provider can keep it between requests.
+  const transcript = fmtLines(sentences);
+  const terms = plan.terms.map((t) => `- ${t.term}${t.heardAs.length ? ` (misheard as: ${t.heardAs.join(", ")})` : ""}: ${t.meaning}`).join("\n");
+  const talk = [`TRANSCRIPT:\n${transcript}`, `TALK: ${plan.title}\n${plan.brief}`, `TERMS:\n${terms}`, `COLOURS: ${plan.colorCues}`];
+
+  /**
+   * Has the blocks of a section read by others, and writes those again that cannot be followed or are not true:
+   * each with a request of its own, side by side, so none can take another's place. The page keeps the first
+   * version until the better one is whole; it stays when anything goes wrong.
+   */
+  const review = async (sec: Plan["sections"][number]) => {
+    const own = ckpt.blocks.filter((b) => b.section === sec.id);
+    if (!own.length || model) return;
+    const wrong = await proofread({
+      model: (name) => modelWriter(modelId, `${name}-${sec.id}-${talkId}`, signal),
+      blocks: own,
+      before: ckpt.blocks.slice(0, ckpt.blocks.indexOf(own[0])),
+      sentences,
+      transcript,
+      terms,
+    });
+    appendLog(talkId, { kind: "rewrite", model: modelId, detail: { stage: `proofread:${sec.id}`, wrong: Object.fromEntries(wrong) } });
+    const quiet = { ...events, open: () => {}, text: () => {}, drop: () => {} };
+    await Promise.allSettled(
+      own.filter((b) => wrong.has(b.id)).map(async (old) => {
+        let written = false;
+        await runBlocks({
+          model: modelWriter(modelId, `fix-${old.id}-${talkId}`, signal),
+          system,
+          prompt: [
+            ...talk,
+            `THE SECTION "${sec.title}" AS IT STANDS:\n${own.map((b) => `- ${blockText(b).replace("\n", ": ")}`).join("\n")}`,
+            `WRITE THIS ONE BLOCK AGAIN. Put right what is said about it; keep what is good, the idea and the picture included. The other blocks stay as they are, so do not repeat them:\n\n@@block ${old.title} | ${old.topic ?? ""} | ${old.sources.map((s) => `${s.sentences.join("-")}${s.kind === "main" ? "" : ` ${s.kind}`}`).join(", ")}\n${old.ui}\n\nWRONG WITH IT:\n${wrong.get(old.id)}`,
+            "Write exactly one block, complete from its @@block line on.",
+          ].join("\n\n"),
+          shown: sentences,
+          fallback: old.sources[0].sentences,
+          answering: () => {},
+          keeper: {
+            section: () => {},
+            begin: (d) => {
+              if (written || d.op !== "block") return null;
+              written = true;
+              return { block: { ...old, title: d.title, topic: d.topic ?? old.topic, sources: d.sources.length ? d.sources : old.sources, plain: [], rev: old.rev + 1 }, sectionTitle: sec.title };
+            },
+            save: (block) => {
+              ckpt.blocks = ckpt.blocks.map((b) => (b.id === block.id ? block : b));
+              saveCkpt();
+              events.saved(compose(ckpt, base, sentences, writing), block.id);
+            },
+          },
+          events: quiet,
+        });
+      })
+    );
+  };
+  const reviews: Promise<void>[] = [];
+  /** The block being written: a better version of an earlier one, saved meanwhile, must not bring back the old block in its place. */
+  let writing: Parameters<typeof compose>[3];
+
   for (const sec of plan.sections) {
     if (ckpt.done.includes(sec.id)) continue;
     for (let attempt = 1; ; attempt++) {
       const left = sec.blockOutline.filter((b) => !ckpt.blocks.some((x) => x.id === b.id));
       if (!left.length) break;
-      const needed = new Set<number>();
-      for (const b of left) for (const { sentences: [a, z] } of b.sources) for (let k = a - 6; k <= z + 6; k++) needed.add(k);
-      const excerpt = sentences.filter((s) => needed.has(s.id));
+      const ids = left.flatMap((b) => b.sources.flatMap((s) => s.sentences));
       const queue = [...left];
       const keeper: NoteKeeper = {
         section: () => {},
@@ -341,11 +430,12 @@ export async function runFullRewriteAgent(
           if (!plan || d.op !== "block") return null;
           const byId = new Map(sentences.map((s) => [s.id, s]));
           const sources = d.sources.length ? d.sources : timed(mergeSources(plan.sources), byId);
-          events.note(compose(ckpt, base, sentences, { section: sec.id, sources }));
+          events.note(compose(ckpt, base, sentences, (writing = { section: sec.id, sources })));
           return { block: { id: plan.id, section: sec.id, title: d.title, topic: d.topic, sources, plain: [], rev: 1 }, sectionTitle: sec.title };
         },
         save: (block) => {
           ckpt.blocks.push(block);
+          writing = undefined;
           saveCkpt();
           events.saved(compose(ckpt, base, sentences), block.id);
         },
@@ -357,15 +447,15 @@ export async function runFullRewriteAgent(
           model: write,
           system,
           prompt: [
-            `TALK: ${plan.title}\nCOLOURS: ${plan.colorCues}`,
+            ...talk,
             `ALL SECTIONS:\n${plan.sections.map((s) => `- ${s.title}${s === sec ? " (this one)" : ""}`).join("\n")}`,
             `BLOCKS TO WRITE NOW, in this order (section "${sec.title}"):\n${JSON.stringify(left.map(({ id: _, ...b }) => b), null, 1)}`,
+            `READER KNOWS SO FAR:\n${ckpt.blocks.map((b) => `- ${blockText(b, 500).replace("\n", ": ")}`).join("\n") || "(nothing: this is the beginning of the note)"}`,
             peopleNow(ckpt.blocks),
-            `TRANSCRIPT:\n${fmtLines(excerpt)}`,
             `Write exactly these ${left.length} blocks, one after another.`,
           ].join("\n\n"),
-          shown: excerpt,
-          fallback: [excerpt[0].id, excerpt.at(-1)!.id],
+          shown: sentences,
+          fallback: [Math.min(...ids), Math.max(...ids)],
           answering: () => events.status("writing"),
           keeper,
           events,
@@ -385,10 +475,16 @@ export async function runFullRewriteAgent(
       events.status("retry");
       await new Promise((r) => setTimeout(r, 1500 * attempt));
     }
+    // Read by others while the next section is being written.
+    reviews.push(review(sec).catch((err) => appendLog(talkId, { kind: "rewrite", model: modelId, detail: { stage: `proofread:${sec.id}`, error: err?.message || String(err) } })));
     ckpt.done.push(sec.id);
     saveCkpt();
     events.step(ckpt.done.length, total);
   }
+
+  events.status("checking");
+  await Promise.all(reviews);
+  signal?.throwIfAborted();
 
   const sections: NoteSection[] = plan.sections.filter((s) => ckpt.blocks.some((b) => b.section === s.id)).map((s) => ({ id: s.id, title: s.title }));
   const blocks = ckpt.blocks;

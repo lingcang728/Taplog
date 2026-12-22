@@ -29,7 +29,7 @@ export interface Work {
   /** Cutting a piece out of the file, or waiting for its transcription. */
   hear?: "cut" | "listen";
   /** The words were sent and no answer is here yet, the answer is coming in, or it failed and is tried again. */
-  agent?: "asked" | "writing" | "retry";
+  agent?: "asked" | "writing" | "checking" | "retry";
   planning?: boolean;
 }
 

@@ -14,6 +14,10 @@
   --ink2: #43525E;
   --soft: #F1F5F6;
   --soft2: #E4EBED;
+  /* The sheet the note stands on, and the greys of cards and drawings on it, a step darker so they stay as clear. */
+  --sheet: #F8FAFB;
+  --sheet-soft: #ECF1F3;
+  --sheet-soft2: #DFE7EA;
   --line: #D9E1E5;
   --track: #E7EDEF;
   --main: #008C9A;
@@ -29,6 +33,7 @@
   /* People in drawings (intelligent-ui/people.tsx): flat skin and hair colours, light to dark; hair 4 is grey. */
   --skin-1: #F7D5C0; --skin-2: #EDBB97; --skin-3: #CF9268; --skin-4: #96603F; --skin-5: #65412E;
   --hair-1: #22303A; --hair-2: #573A2E; --hair-3: #A4502F; --hair-4: #AEB8BE;
+  --trousers: #3B4A56; --blush: #F09A8C; --hat-sun: #F5B82E;
   --rec: #E5392B;
   --rec-dark: #CB2E21;
   --ask: clamp(380px, 38vw, 560px);
@@ -144,6 +149,12 @@
 
   /* ---------- Radius scale (all continuous-curvature rounded rectangles) ---------- */
   --r-xs: 7px;          /* .tab-key */
+  /* ---------- The talk page: equal columns left and right of the note's sheet ---------- */
+  --side: 200px;
+  --page-gap: 40px;
+  --sheet-pad: 48px;    /* from the sheet's edge to the text */
+  --sheet-top: 16px;
+  --r-sheet-note: 34px; /* its upper corners */
   --r-mini: 8px;        /* .minibox */
   --r-lens: 11px;         /* the frame on the overview */
   --r-sm: 12px;         /* .rename */
