@@ -316,7 +316,8 @@ export async function transcribeMedia(
   mediaPath: string,
   workDir: string,
   range: { from: number; to: number },
-  onPiece: (heard: Omit<TranscriptSentence, "id">[], heardTo: number) => void
+  onPiece: (heard: Omit<TranscriptSentence, "id">[], heardTo: number) => void,
+  onStep?: (step: "cut" | "listen") => void
 ): Promise<void> {
   if (!CONFIG.qianwenApiKey) {
     throw new Error("Missing QIANWEN_API_KEY in app/.env for audio transcription");
@@ -343,7 +344,9 @@ export async function transcribeMedia(
   };
   try {
     for (const [n, p] of pieces.entries()) {
+      onStep?.("cut");
       const file = await (next ?? cut(p));
+      onStep?.("listen");
       // Only the cutting of the next piece runs ahead; it costs the current one nothing.
       next = pieces[n + 1] ? cut(pieces[n + 1]) : null;
       next?.catch(() => {});

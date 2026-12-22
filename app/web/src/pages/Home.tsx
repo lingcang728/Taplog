@@ -14,6 +14,7 @@ import { PageFade } from "../ui/Fade";
 import { Glass } from "../ui/Glass";
 import { Popover } from "../ui/Popover";
 import { ServerDown } from "../ui/ServerDown";
+import { Settings } from "../ui/Settings";
 
 const MODES = [
   ["mic", "mic"],
@@ -474,9 +475,10 @@ export function Home({ onOpen, onRecording, state = "active", talkId = null, ses
 
   return (
     <main id="home" ref={page}>
-      {state === "active" && <PageFade />}
+      {state === "active" && <PageFade over="#home" />}
       <header className="top">
         <h1>{T.talks}</h1>
+        <Settings />
         <button className="pill" data-glass-host="" title={T.importWhat} disabled={!!busy} onClick={() => file.current!.click()}>
           <Glass />
           <Icon n={busy === "import" ? "loader-circle" : "folder-open"} />

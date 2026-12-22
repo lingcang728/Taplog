@@ -63,7 +63,12 @@ export class Rail {
   private stageW = 0;
   private lensKey = "";
   private handleKey = "";
-  private lastSvg = "";
+  private lastBase = "";
+  private lastLines = "";
+  private base: SVGGElement;
+  private front: SVGGElement;
+  /** Outlines of the parts on the bar. They change only with the talk, so a scroll must not work them out again. */
+  private shapes = new Map<string, string>();
 
   constructor(
     private note: HTMLElement,
@@ -76,6 +81,9 @@ export class Rail {
     private data: () => RailData,
     private act: RailActions
   ) {
+    // What changes with the talk, and what moves with the page.
+    map.innerHTML = "<g></g><g></g>";
+    [this.base, this.front] = [...map.children] as [SVGGElement, SVGGElement];
     this.syncColors();
     // The note changing size means a new miniature; the column changing height (the video opening)
     // only moves it, which is cheap enough to do on every frame of the animation.
@@ -105,7 +113,6 @@ export class Rail {
     this.colors.again = val("--again");
     this.colors.caveat = val("--caveat");
     this.colors.example = val("--example");
-    this.colors.q = val("--q");
     this.colors.ink = val("--ink");
     this.colors.rec = val("--rec");
     this.colors.track = val("--track");
@@ -166,9 +173,16 @@ export class Rail {
     const H = this.stage.clientHeight - PAD * 2;
     const s = (w - 16) / Math.max(1, r.width);
     const full = Math.max(1, (end - top) * s);
-    const lift = Math.max(0, Math.min(Math.max(0, full - H), (scrollY - top) * s));
+    // As in VS Code: a miniature taller than the column scrolls by the same share as the page. At the top of
+    // the page its top shows, at the end its end, and the frame travels the whole column in between.
+    const most = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+    const over = Math.max(0, full - H);
+    const lift = over * Math.max(0, Math.min(1, scrollY / most));
     return {
-      top, end, w, H, s, full, lift,
+      top, end, w, H, s, full, lift, most,
+      /** Where the frame's top stands on screen for a scroll position, and the scroll position that puts it there. */
+      frameAt: (scroll: number) => PAD + (scroll - top) * s - (over * scroll) / most,
+      scrollFor: (y: number) => Math.max(0, Math.min(most, (y - PAD + top * s) / Math.max(0.004, s - over / most))),
       x: (px: number) => 8 + (px - r.left) * s,
       /** Inside the miniature picture. */
       my: (docY: number) => Math.max(0, Math.min(end - top, docY - top)) * s,
@@ -308,7 +322,13 @@ export class Rail {
     this.ticking = 0;
     const dt = this.last ? Math.min(0.05, (t - this.last) / 1000) : 1 / 60;
     this.last = t;
-    const now = t / 1000;
+    const moving = this.step(t / 1000, dt);
+    this.render();
+    if (moving) this.ticking = requestAnimationFrame(this.tick);
+    else this.last = 0;
+  };
+
+  private step(now: number, dt: number): boolean {
     let moving = false;
     for (const [k, line] of this.lines) {
       moving = line.alpha.step(dt) || moving;
@@ -317,11 +337,8 @@ export class Rail {
       if (!line.wanted && line.alpha.value < 0.01) this.lines.delete(k);
     }
     moving = this.handle.step(dt) || moving;
-    moving = this.outline.step(dt) || moving;
-    this.render();
-    if (moving) this.ticking = requestAnimationFrame(this.tick);
-    else this.last = 0;
-  };
+    return this.outline.step(dt) || moving;
+  }
 
   drawMap() {
     const d = this.data();
@@ -334,31 +351,42 @@ export class Rail {
     box.style.setProperty("--ft", g.lift > 1 ? "22px" : "0px");
     box.style.setProperty("--fb", g.full - g.lift - g.H > 1 ? "22px" : "0px");
     this.aim(d, (ms) => PAD + Math.min(1, ms / Math.max(1, d.duration)) * g.H);
-    // Draw now as well, so the lines never trail the miniature by a frame while scrolling.
-    this.render();
-    if (!this.ticking) this.ticking = requestAnimationFrame(this.tick);
+    // Draw now, so the lines never trail the miniature by a frame while scrolling, and go on drawing only
+    // while a line or the handle is still moving.
+    this.render(g);
+    if (!this.ticking && this.step(performance.now() / 1000, 0)) this.ticking = requestAnimationFrame(this.tick);
   }
 
-  private render() {
-    const W = this.map.clientWidth;
+  private shape(y: number, h: number, x: number): string {
+    const key = `${x}|${y.toFixed(1)}|${h.toFixed(1)}`;
+    let path = this.shapes.get(key);
+    if (!path) {
+      if (this.shapes.size > 600) this.shapes.clear();
+      this.shapes.set(key, (path = smoothPath(x, y, BAR, h, 8)));
+    }
+    return path;
+  }
+
+  private render(g = this.geo()) {
+    const W = this.stage.clientWidth;
     if (!W) return;
     const d = this.data();
-    const g = this.geo();
     // While the page is being resized the note can briefly have no width.
     if (!Number.isFinite(g.s) || !Number.isFinite(g.lift)) return;
     const X = W - BAR;
     const C = this.colors;
     const at = (ms: number) => PAD + Math.min(1, ms / Math.max(1, d.duration)) * g.H;
     const part = (s: Spot, i: number, min: number, extra: string) =>
-      `<path class="hit" data-i="${i}" d="${smoothPath(X, at(s.start), BAR, Math.max(min, at(s.end) - at(s.start) - 1.5), 8)}" fill="${C[s.kind]}" ${extra}/>`;
+      `<path class="hit" data-i="${i}" d="${this.shape(at(s.start), Math.max(min, at(s.end) - at(s.start) - 1.5), X)}" fill="${C[s.kind]}" ${extra}/>`;
     const index = new Map(d.spots.map((s, i) => [s, i]));
     const shown = new Set([...this.lines.values()].filter((l) => l.wanted).map((l) => l.spot));
 
     // A wide, unseen strip makes the bar easy to grab; the visible bar stays slim.
-    let out = `<rect class="hit grab" data-bar x="${X - 10}" y="0" width="${BAR + 20}" height="${g.H + PAD * 2}" fill="transparent"/>`;
-    out += `<path class="hit grab" data-bar d="${capsulePath(X, PAD, BAR, g.H)}" fill="${C.track}"/>`;
-    d.spots.forEach((s, i) => (out += s.whole && !shown.has(s) ? part(s, i, 4, 'opacity=".3"') : ""));
+    let base = `<rect class="hit grab" data-bar x="${X - 10}" y="0" width="${BAR + 20}" height="${g.H + PAD * 2}" fill="transparent"/>`;
+    base += `<path class="hit grab" data-bar d="${capsulePath(X, PAD, BAR, g.H)}" fill="${C.track}"/>`;
+    d.spots.forEach((s, i) => (base += s.whole && !shown.has(s) ? part(s, i, 4, 'opacity=".3"') : ""));
 
+    let out = "";
     if (this.outlined && this.outline.value > 0.01 && this.outlined.isConnected) {
       const r = this.outlined.getBoundingClientRect();
       const y = g.y(r.top + scrollY);
@@ -382,20 +410,13 @@ export class Rail {
       out += `<circle cx="${a}" cy="${y0}" r="3.5" fill="${C[s.kind]}" opacity="${o}"/>`;
       if (i >= 0) out += part(s, i, 7, `opacity="${0.3 + 0.7 * o * drawn}"`);
     }
-    d.questions.forEach((q, i) => (out += `<circle class="hit" data-q="${i}" cx="${X - 12}" cy="${at(q.askedAtMs)}" r="8" fill="${C.q}" stroke="#fff" stroke-width="2.5"/>`));
-    const viewTop = Math.max(g.top, scrollY);
-    const viewBottom = Math.min(g.end, scrollY + innerHeight);
-    const lh = Math.max(12, Math.min(g.H, g.y(viewBottom) - g.y(viewTop)));
-    const ltop = Math.max(PAD, Math.min(PAD + g.H - lh, g.y(viewTop)));
-    const lw = Math.max(12, g.w - 3);
-    const lk = `${ltop.toFixed(2)}:${lw.toFixed(2)}:${lh.toFixed(2)}:${g.lift.toFixed(2)}:${g.full.toFixed(2)}`;
+    d.questions.forEach((q, i) => (out += `<circle class="hit" data-q="${i}" cx="${X - 12}" cy="${at(q.askedAtMs)}" r="8" fill="${C.ink}" stroke="#fff" stroke-width="2.5"/>`));
+    const lh = Math.max(12, Math.min(g.H, innerHeight * g.s));
+    const ltop = Math.max(PAD, Math.min(PAD + g.H - lh, g.frameAt(scrollY)));
+    const lk = `${ltop.toFixed(2)}:${g.w.toFixed(2)}:${lh.toFixed(2)}`;
     if (lk !== this.lensKey) {
       this.lensKey = lk;
-      this.miniLens.style.left = "1.5px";
-      this.miniLens.style.top = `${ltop}px`;
-      this.miniLens.style.width = `${lw}px`;
-      this.miniLens.style.height = `${lh}px`;
-      this.miniLens.dispatchEvent(new Event("glass-measure"));
+      Object.assign(this.miniLens.style, { width: `${Math.max(12, g.w - 3)}px`, height: `${lh}px`, transform: `translate(1.5px, ${ltop}px)` });
     }
 
     if (d.live) {
@@ -422,10 +443,8 @@ export class Rail {
         this.railHandle.dispatchEvent(new Event("glass-measure"));
       }
     }
-    if (out !== this.lastSvg) {
-      this.lastSvg = out;
-      this.map.innerHTML = out;
-    }
+    if (base !== this.lastBase) this.base.innerHTML = this.lastBase = base;
+    if (out !== this.lastLines) this.front.innerHTML = this.lastLines = out;
   }
 
   private listen() {
@@ -517,34 +536,44 @@ export class Rail {
     on(this.stage, "pointerup", release);
     on(this.stage, "pointercancel", release);
 
-    // The miniature: drag the frame to scroll; click elsewhere to glide there.
-    let grab: { y: number; scroll: number; ratio: number } | null = null;
+    // The miniature: hold the frame and it stays under the pointer, wherever the page and the miniature go
+    // meanwhile. A press beside the frame brings that part of the note into view; dragging on from there
+    // takes the frame by its middle.
+    let grab: { from: number; hold: number | null } | null = null;
     let glide: { stop: () => void } | null = null;
+    const inColumn = (e: PointerEvent) => e.clientY - this.stage.getBoundingClientRect().top;
     on(this.mini, "pointerdown", (e) => {
       if (e.button !== 0) return;
       glide?.stop();
       const g = this.geo();
-      const box = this.mini.parentElement!.getBoundingClientRect();
-      const docY = g.top + (e.clientY - box.top + g.lift) / g.s;
-      const inFrame = docY >= scrollY && docY <= scrollY + innerHeight;
-      const most = Math.max(0, document.documentElement.scrollHeight - innerHeight);
-      // How far the frame moves on screen per pixel of page scroll, including the miniature's own scroll.
-      const rate = Math.max(0.02, g.s - Math.max(0, g.full - g.H) / Math.max(1, most));
-      grab = { y: e.clientY, scroll: scrollY, ratio: 1 / rate };
+      const y = inColumn(e);
+      const lh = Math.max(12, innerHeight * g.s);
+      const hold = y - g.frameAt(scrollY);
+      const inside = hold >= 0 && hold <= lh;
+      grab = { from: e.clientY, hold: inside ? hold : null };
       this.mini.setPointerCapture(e.pointerId);
-      if (!inFrame) {
-        const target = Math.max(0, Math.min(most, docY - innerHeight / 2));
-        glide = animate(scrollY, target, { ...spring("navigation"), onUpdate: (v) => scrollTo({ top: v, behavior: "instant" }) });
-        grab.scroll = target;
-      }
+      e.preventDefault();
+      if (inside) return;
+      const target = Math.max(0, Math.min(g.most, g.top + (y - PAD + g.lift) / g.s - innerHeight / 2));
+      glide = animate(scrollY, target, { ...spring("navigation"), onUpdate: (v) => scrollTo({ top: v, behavior: "instant" }) });
     });
     on(this.mini, "pointermove", (e) => {
-      if (!grab) return;
-      if (Math.abs(e.clientY - grab.y) > 2) glide?.stop();
-      scrollTo({ top: grab.scroll + (e.clientY - grab.y) * grab.ratio, behavior: "instant" });
+      if (!grab || (grab.hold === null && Math.abs(e.clientY - grab.from) < 3)) return;
+      glide?.stop();
+      const g = this.geo();
+      grab.hold ??= Math.max(12, innerHeight * g.s) / 2;
+      document.body.classList.add("scrubbing");
+      // Worked out from where the pointer is, not from how far it moved: nothing can add up, even when the
+      // note grows during the drag.
+      scrollTo({ top: g.scrollFor(inColumn(e) - grab.hold), behavior: "instant" });
       this.drawMap();
     });
-    on(this.mini, "pointerup", () => (grab = null));
+    const letGo = () => {
+      if (grab) document.body.classList.remove("scrubbing");
+      grab = null;
+    };
+    on(this.mini, "pointerup", letGo);
+    on(this.mini, "pointercancel", letGo);
 
     let from: number | null = null;
     on(this.grip, "pointerdown", (e) => {

@@ -9,7 +9,8 @@ import { labelTopics, needsTopics } from "./agents/topic-agent.js";
 import { parseSrtOrVtt, probeMedia } from "./asr.js";
 import { CONFIG } from "./config.js";
 import { broadcast, join } from "./hub.js";
-import { finishTalk, isBusy } from "./jobs.js";
+import { finishTalk, isBusy, stopRewrite } from "./jobs.js";
+import { readSettings, saveSettings } from "./settings.js";
 import { LiveSession, recover } from "./live.js";
 import {
   appendQuestion,
@@ -22,6 +23,7 @@ import {
   readQuestions,
   readTranscript,
   resolveNoteTimestamps,
+  swapPrevious,
   talkDir,
   updateMeta,
   writeMeta,
@@ -84,6 +86,11 @@ const server = http.createServer(async (req, res) => {
         },
         models: CONFIG.models,
       });
+    }
+
+    if (p === "/api/settings") {
+      if (req.method === "GET") return sendJson(res, 200, readSettings());
+      if (req.method === "PUT") return sendJson(res, 200, saveSettings(await readJsonBody(req)));
     }
 
     // List all talks
@@ -169,7 +176,7 @@ const server = http.createServer(async (req, res) => {
       if (body.srtPath && fs.existsSync(body.srtPath)) {
         writeTranscript(id, parseSrtOrVtt(fs.readFileSync(body.srtPath, "utf8")));
       }
-      finishTalk(id, { rewrite: body.autoRewrite !== false });
+      finishTalk(id, { rewrite: body.autoRewrite });
 
       return sendJson(res, 201, { talk: meta });
     }
@@ -352,8 +359,20 @@ const server = http.createServer(async (req, res) => {
         const body = await readJsonBody<{ model?: string; again?: boolean }>(req).catch(() => ({} as { model?: string; again?: boolean }));
         // "again" throws away an unfinished attempt; a plain retry continues it.
         if (body.again) dropCheckpoint(talkId);
-        finishTalk(talkId, { model: body.model });
+        finishTalk(talkId, { rewrite: true, model: body.model });
         return sendJson(res, 202, { ok: true });
+      }
+
+      // Leave the unfinished rewrite and keep the note there was.
+      if (req.method === "POST" && sub === "stop") {
+        return sendJson(res, stopRewrite(talkId) ? 202 : 409, { ok: true });
+      }
+
+      // The finished note and the one it replaced change places.
+      if (req.method === "POST" && sub === "previous") {
+        if (isBusy(talkId) || !swapPrevious(talkId)) return sendJson(res, 409, { error: "No earlier note" });
+        broadcast(talkId, { type: "sync" });
+        return sendJson(res, 200, { ok: true });
       }
 
       // Freeze verified final note for Stage 5 formal testing

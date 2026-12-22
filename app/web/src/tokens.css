@@ -26,8 +26,9 @@
   --caveat-mid: #FFD6B5;
   --example: #5F9E0F;
   --example-soft: #E8F5D2;
-  --q: #FFC42E;
-  --q-soft: #FFF1C9;
+  /* People in drawings (intelligent-ui/people.tsx): flat skin and hair colours, light to dark; hair 4 is grey. */
+  --skin-1: #F7D5C0; --skin-2: #EDBB97; --skin-3: #CF9268; --skin-4: #96603F; --skin-5: #65412E;
+  --hair-1: #22303A; --hair-2: #573A2E; --hair-3: #A4502F; --hair-4: #AEB8BE;
   --rec: #E5392B;
   --rec-dark: #CB2E21;
   --ask: clamp(380px, 38vw, 560px);
@@ -47,7 +48,7 @@
 
   /* ---------- Materials: blur only where a layer floats over scrolling content ---------- */
   /* Progressive blur: content first washes toward the surface colour from the very start of the strip, while
-     the blur grows in small steps (blur-max / 32 … / 1) toward the edge. Narrow edges blur less and stop
+     the blur grows in two steps toward the edge. Narrow edges blur less and stop
      short of solid colour. Notes, the bottom bar and the composer stay opaque. */
   --blur-max: 10px;      /* bottom edges: under the bottom bar and the composer */
   --blur-max-top: 5px;   /* top edges, which are narrow */
@@ -144,6 +145,7 @@
   /* ---------- Radius scale (all continuous-curvature rounded rectangles) ---------- */
   --r-xs: 7px;          /* .tab-key */
   --r-mini: 8px;        /* .minibox */
+  --r-lens: 11px;         /* the frame on the overview */
   --r-sm: 12px;         /* .rename */
   --r-note-box: 16px;   /* fallback rounded box inside generated notes */
   --r-md: 18px;         /* .down code, #note h1, .turnq img, .plain li */

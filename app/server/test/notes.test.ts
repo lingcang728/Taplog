@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { choicesPrompt, clean, spokenLanguage } from "../src/settings.js";
 import fs from "node:fs";
 import path from "node:path";
 import { after, test } from "node:test";
 import { NoteParser, parseDirective } from "../src/agents/note-format.js";
-import { type NoteKeeper, runBlocks, type TextModel } from "../src/agents/note-run.js";
+import { type NoteKeeper, peopleNow, runBlocks, type TextModel } from "../src/agents/note-run.js";
 import { NoteWriter } from "../src/agents/note-writer.js";
 import { compose } from "../src/agents/rewrite-agent.js";
 import { SentenceCutter } from "../src/asr.js";
@@ -101,6 +102,7 @@ test("while the final note is written, old blocks stand only for the part not re
   const plan = { title: "T", sections: [{ id: "s2", title: "New" }] } as any;
   const d = compose({ model: "m", plan, blocks: [block("b4", "new 1", [1, 5], "s2")] }, base, talk);
   assert.deepEqual(d.blocks.map((b) => b.id), ["b4", "b2", "b3"]);
+  assert.deepEqual(d.blocks.map((b) => !!b.old), [false, true, true], "the page can tell old from new");
   assert.deepEqual(d.sections.map((s) => s.id), ["s2", "s1"]);
   assert.ok(d.blocks.every((b) => b.sources.every((s) => s.startMs !== undefined)));
 });
@@ -126,4 +128,23 @@ test("a long sentence is handed over as its words are fixed, without losing or r
   assert.equal([...parts, ...last].map((d) => d.text).join(""), words.map((w) => w.text + w.punctuation).join(""));
   // The next sentence starts from its own beginning.
   assert.equal(cutter.take({ begin_time: 24000, end_time: 25000, text: "Next.", words: [{ begin_time: 24000, end_time: 25000, text: "Next." }] }, true).done[0].text, "Next.");
+});
+
+test("the language of a talk is counted, not guessed, and a choice of the listener wins", () => {
+  assert.equal(spokenLanguage(["So today I want to talk about the Postbridge launch and what it is"]), "English");
+  assert.equal(spokenLanguage(["我们先看一下 Agent 的 prompt 为什么会错位，然后再改"]), "Chinese (simplified characters)");
+  assert.equal(spokenLanguage(["OK"]), null);
+  const s = clean({ noteLang: "en", detail: "nonsense", people: "none" });
+  assert.deepEqual(s, { noteLang: "en", detail: "normal", people: "none", autoFinal: true });
+  const rules = choicesPrompt(["今天讲的是笔记软件的设计"], s);
+  assert.match(rules, /everything in English/);
+  assert.match(rules, /no people/);
+  assert.match(choicesPrompt(["今天讲的是笔记软件的设计"], clean({})), /talk is in Chinese/);
+});
+
+test("the last blocks decide whether another person may be drawn", () => {
+  const b = (ui: string): any => ({ ui });
+  assert.match(peopleNow([b("<Person />"), b(""), b("")], "some"), /without any Person/);
+  assert.match(peopleNow([b("<Person />"), b(""), b(""), b(""), b("")], "some"), /only if/);
+  assert.match(peopleNow([], "none"), /none\. The listener/);
 });

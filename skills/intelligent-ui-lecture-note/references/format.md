@@ -85,7 +85,7 @@ Taplog app 里模型不直接写这个 JSON，而是边想边写一段纯文字�
 
 ### 4. 语言与文本
 
-- 笔记语言跟随讲座：英文讲座用英文，中文讲座用中文；术语可保留原文。
+- 笔记语言默认跟随讲座，听众在设置里选了就用那一种：英文讲座用英文，中文讲座用中文；术语可保留原文。
 - 不用 emoji，不用 HTML 实体凑版式。
 - 不编造原文没有的数字、事实、代码或名字。
 - 一块聚焦一个关系或一张图，一屏能看懂；长内容收进 `plain` 或拆块。
@@ -140,7 +140,7 @@ Taplog app 里模型不直接写这个 JSON，而是边想边写一段纯文字�
 | `Path` | `d`；`fill?`；`stroke?`；`strokeWidth?`；`dash?`；`opacity?` | 路径。 |
 | `Arrow` | `x1`、`y1`、`x2`、`y2`；`bend?: number`（中段向旁边弯出多少，正负决定方向）；`stroke?`；`strokeWidth?`；`dash?` | 箭头（宿主画线 + 箭头）。起终点落在节点边缘，不要插进圆心里。 |
 | `SvgText` | `x`、`y`；`size?: number`（默认 16，**必须 ≥ 16**）；`fill?`；`anchor?: "start" \| "middle" \| "end"`；`weight?: 400 \| 600 \| 700`；children 文本 | 图内文字。 |
-| `Person` | `x`、`y`（中心）；`size?: number`（高度，默认 120）；`mood?: "calm" \| "happy" \| "sad" \| "angry" \| "worried" \| "surprised" \| "blank" \| "tired"`；`look?: "left" \| "right"`；`tone?`（衣服颜色 token） | 宿主画好的半身人物。头顶在 `y - size/2`，衣服下沿在 `y + size/2`，宽约为高的 0.72 倍；说明文字放在头顶上方或地面线下方。 |
+| `Person` | `x`、`y`（中心）；`size?: number`（高度，默认 120）；`who?: string`（这个人的英文代号，同一代号长相一致）；`mood?: "happy" \| "sad" \| "angry" \| "worried" \| "surprised" \| "tired"`（不写就没有五官）；`look?: "left" \| "right"`；`tone?`（衣服颜色 token）；`hair?: "short" \| "swept" \| "long" \| "bob" \| "bun" \| "ponytail" \| "curly" \| "bald" \| "beard" \| "cap" \| "scarf"`；`wear?: "plain" \| "shirt" \| "tie" \| "coat" \| "hoodie" \| "glasses" \| "headphones" \| "neckerchief"`；`build?: "broad" \| "slim" \| "round" \| "tall"`；`age?: "child" \| "old"` | 宿主画好的扁平半身人物，没写的长相由 `who` 固定推出。头顶在 `y - size/2`，衣服下沿在 `y + size/2`，宽约为高的 0.7 倍；说明放在头顶上方或下沿下方。只在讲人的时候用 |
 | `Frame` | `kind?: "window" \| "phone" \| "paper"`；`x`、`y`、`width`、`height`；`title?` | 画好的空窗口、手机或纸，内容画在它上面。 |
 | `Group` | `x`、`y`；`scale?`；`rotate?`（度）；`opacity?`；children 是图元 | 先在原点附近画好一个物件，再整体放到位置上。 |
 

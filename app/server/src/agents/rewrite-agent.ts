@@ -3,9 +3,10 @@ import path from "node:path";
 import { Agent, type AgentTool } from "@mariozechner/pi-agent-core";
 import { Type } from "@sinclair/typebox";
 import { CONFIG, createPiModel, loadPrompt } from "../config.js";
-import { appendLog, readMeta, readNote, resolveNoteTimestamps, talkDir, updateMeta, writeNote } from "../store.js";
+import { appendLog, keepPrevious, readMeta, readNote, resolveNoteTimestamps, talkDir, updateMeta, writeNote } from "../store.js";
 import { plainText, type NoteBlock, type NoteDocument, type NoteSection, type NoteSource, type TalkPalette, type TranscriptSentence } from "../types.js";
-import { mergeSources, modelWriter, type NoteKeeper, noteSystemPrompt, runBlocks, type TextModel, timed } from "./note-run.js";
+import { mergeSources, modelWriter, type NoteKeeper, noteSystemPrompt, peopleNow, runBlocks, type TextModel, timed } from "./note-run.js";
+import { choicesPrompt } from "../settings.js";
 import { fmtLines, maxNo, type WriterEvents } from "./note-writer.js";
 
 const SourceSchema = Type.Object({
@@ -28,7 +29,7 @@ const SavePlanParams = Type.Object({
     Type.Array(Type.String(), {
       minItems: 2,
       maxItems: 5,
-      description: "2-5 short topic tags in the talk's language (1-3 words each), for finding the talk later",
+      description: "2-5 short topic tags in the language of the note (1-3 words each), for finding the talk later",
     })
   ),
   lead: Type.String({ description: "1-2 natural framing sentences" }),
@@ -90,10 +91,12 @@ interface Checkpoint {
   done: string[];
 }
 
-export interface FinalEvents extends Omit<WriterEvents, "status"> {
+export interface FinalEvents extends WriterEvents {
   /** The note changed without a block being finished: the plan is known, or old blocks made room. */
   note: (note: NoteDocument) => void;
   step: (done: number, total: number) => void;
+  /** The plan was asked for, or its first words are here. Null when it is done. */
+  planning: (state: "asked" | "writing" | null) => void;
 }
 
 const checkpointPath = (talkId: string) => path.join(talkDir(talkId), "rewrite-checkpoint.json");
@@ -143,7 +146,7 @@ export function compose(c: Pick<Checkpoint, "model" | "plan" | "blocks">, base: 
       colorCues: plan.colorCues,
       palette: plan.palette,
       sections: [...(used(plan.sections, c.blocks) as NoteSection[]).map(({ id, title }) => ({ id, title })), ...(used(base?.sections ?? [], old) as NoteSection[])],
-      blocks: [...c.blocks, ...old],
+      blocks: [...c.blocks, ...old.map((b) => ({ ...b, old: true }))],
     },
     sentences
   );
@@ -158,7 +161,8 @@ export async function runFullRewriteAgent(
   sentences: TranscriptSentence[],
   overrideModel: string | undefined,
   events: FinalEvents,
-  model?: TextModel
+  model?: TextModel,
+  signal?: AbortSignal
 ): Promise<NoteDocument> {
   const t0 = Date.now();
   const modelId = overrideModel || CONFIG.models.rewriteFinal;
@@ -174,7 +178,7 @@ export async function runFullRewriteAgent(
   // Stage 1: Pi Agent plans the full talk (reused from checkpoint if already completed; retries up to 3x)
   if (!ckpt.plan) {
     const { model: planModel, apiKey } = createPiModel(modelId);
-    const planRules = `${loadPrompt("visual-note-rules.md")}\n\n---\n\n${loadPrompt("rewrite-plan.md")}\n\nCall the tool \`save_talk_plan\` with your complete blueprint.`;
+    const planRules = `${loadPrompt("visual-note-rules.md")}\n\n---\n\n${loadPrompt("rewrite-plan.md")}\n\nCall the tool \`save_talk_plan\` with your complete blueprint.\n\n---\n\n${choicesPrompt(sentences.map((s) => s.text))}`;
     const live = readNote(talkId, "live");
     const liveRef =
       live && live.blocks.length > 0
@@ -260,13 +264,22 @@ export async function runFullRewriteAgent(
         sessionId: `rewrite-plan-${talkId}-a${attempt}`,
       });
 
+      let answered = false;
+      planAgent.subscribe((ev) => {
+        if (ev.type === "message_update" && !answered) (answered = true), events.planning("writing");
+      });
+      const stop = () => planAgent.abort();
+      signal?.addEventListener("abort", stop);
       try {
+        signal?.throwIfAborted();
+        events.planning("asked");
         await planAgent.prompt(
           `Full numbered transcript (${sentences.length} sentences, valid IDs 1..${sentences.length}):\n${fmtLines(
             sentences
           )}${liveRef}\n\nCall save_talk_plan.`
         );
         await planAgent.waitForIdle();
+        signal?.throwIfAborted();
         if (ckpt.plan) break;
         appendLog(talkId, {
           kind: "rewrite",
@@ -284,6 +297,7 @@ export async function runFullRewriteAgent(
         }
         await new Promise((r) => setTimeout(r, 1500 * attempt));
       } catch (err: any) {
+        if (signal?.aborted) throw err;
         appendLog(talkId, {
           kind: "rewrite",
           model: modelId,
@@ -291,8 +305,11 @@ export async function runFullRewriteAgent(
         });
         if (attempt === 3) throw err;
         await new Promise((r) => setTimeout(r, 1500 * attempt));
+      } finally {
+        signal?.removeEventListener("abort", stop);
       }
     }
+    events.planning(null);
   }
 
   // Stage 2: one section after the other, in reading order, each block shown while it is written.
@@ -303,8 +320,8 @@ export async function runFullRewriteAgent(
     ...(plan.tags?.length ? { tags: plan.tags } : {}),
   });
   const total = plan.sections.length;
-  const write = model ?? modelWriter(modelId, `rewrite-${talkId}`);
-  const system = noteSystemPrompt("final-notes.md");
+  const write = model ?? modelWriter(modelId, `rewrite-${talkId}`, signal);
+  const system = noteSystemPrompt("final-notes.md", sentences);
   events.note(compose(ckpt, base, sentences));
   events.step(ckpt.done.length, total);
 
@@ -334,6 +351,7 @@ export async function runFullRewriteAgent(
         },
       };
       let problem: string;
+      events.status("asked");
       try {
         const r = await runBlocks({
           model: write,
@@ -342,11 +360,13 @@ export async function runFullRewriteAgent(
             `TALK: ${plan.title}\nCOLOURS: ${plan.colorCues}`,
             `ALL SECTIONS:\n${plan.sections.map((s) => `- ${s.title}${s === sec ? " (this one)" : ""}`).join("\n")}`,
             `BLOCKS TO WRITE NOW, in this order (section "${sec.title}"):\n${JSON.stringify(left.map(({ id: _, ...b }) => b), null, 1)}`,
+            peopleNow(ckpt.blocks),
             `TRANSCRIPT:\n${fmtLines(excerpt)}`,
             `Write exactly these ${left.length} blocks, one after another.`,
           ].join("\n\n"),
           shown: excerpt,
           fallback: [excerpt[0].id, excerpt.at(-1)!.id],
+          answering: () => events.status("writing"),
           keeper,
           events,
         });
@@ -354,6 +374,7 @@ export async function runFullRewriteAgent(
         if (r.saved.length && !r.rejected.length) break;
         problem = r.rejected.join(" | ") || "No block written";
       } catch (err: any) {
+        if (signal?.aborted) throw err;
         problem = err?.message || String(err);
       }
       appendLog(talkId, { kind: "rewrite", model: modelId, detail: { stage: `section:${sec.id}`, attempt, error: problem } });
@@ -361,6 +382,7 @@ export async function runFullRewriteAgent(
         if (ckpt.blocks.some((b) => b.section === sec.id)) break;
         throw new Error(problem);
       }
+      events.status("retry");
       await new Promise((r) => setTimeout(r, 1500 * attempt));
     }
     ckpt.done.push(sec.id);
@@ -397,6 +419,8 @@ export async function runFullRewriteAgent(
     sentences
   );
 
+  signal?.throwIfAborted();
+  keepPrevious(talkId);
   writeNote(talkId, finalNote);
   updateMeta(talkId, {
     ...(readMeta(talkId)?.titleByUser ? {} : { title: plan.title }),

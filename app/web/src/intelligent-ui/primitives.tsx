@@ -1,10 +1,11 @@
 import { animate } from "motion";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { reduced, spring } from "../lib/motion";
+import { Figure, HAIRS, looks } from "./people";
 import { smoothPath } from "../lib/shape";
 import { cornerInset } from "../lib/tokens";
 import { iconInner, iconSvg } from "../ui/Icon";
-import { markdownToHtml, renderInline } from "./markdown";
+import { markdownToHtml, renderInline, unescape } from "./markdown";
 
 export interface VNode {
   t: string;
@@ -37,7 +38,7 @@ function childrenText(v: VNode): string {
     else if (typeof c === "number") out += String(c);
   }
   // Raw inline HTML (e.g. <strong>...</strong>) is forbidden; never show the literal tags.
-  return out.replace(/<\/?[a-zA-Z][^>]*>/g, "");
+  return unescape(out.replace(/<\/?[a-zA-Z][^>]*>/g, ""));
 }
 
 function cite(p: Record<string, any>): { "data-s"?: string; "data-k"?: string } {
@@ -72,8 +73,8 @@ const COLOR_TOKEN: Record<string, string> = {
   againSoft: "var(--again-soft)",
   example: "var(--example)",
   exampleSoft: "var(--example-soft)",
-  q: "var(--q)",
-  qSoft: "var(--q-soft)",
+  q: "var(--main)",
+  qSoft: "var(--main-soft)",
 };
 
 function paint(v: unknown, fallback?: string): string | undefined {
@@ -313,7 +314,8 @@ function ArrowShape({ p }: { p: Record<string, any> }) {
   const sw = num(p.strokeWidth, 2.5);
   const len = Math.hypot(x2 - x1, y2 - y1) || 1;
   // `bend` pushes the middle of the line sideways; the head follows the end of the curve.
-  const bend = num(p.bend, 0) * 2;
+  // More than this would be a hairpin beside its two ends, not a curve between them.
+  const bend = Math.max(-0.7 * len, Math.min(0.7 * len, num(p.bend, 0))) * 2;
   const cx = (x1 + x2) / 2 - ((y2 - y1) / len) * bend;
   const cy = (y1 + y2) / 2 + ((x2 - x1) / len) * bend;
   const [fx, fy] = bend ? [cx, cy] : [x1, y1];
@@ -338,36 +340,17 @@ function ArrowShape({ p }: { p: Record<string, any> }) {
   );
 }
 
-/** Mouth, and what the brows do, on a head of radius 22 around (0, -26). */
-const FACES: Record<string, { mouth: string; brows?: string; shut?: boolean }> = {
-  calm: { mouth: "M-6,-15 Q0,-12 6,-15" },
-  happy: { mouth: "M-9,-18 Q0,-8 9,-18" },
-  sad: { mouth: "M-7,-12 Q0,-18 7,-12", brows: "M-12,-34 L-5,-37 M12,-34 L5,-37" },
-  angry: { mouth: "M-7,-13 Q0,-17 7,-13", brows: "M-13,-37 L-4,-33 M13,-37 L4,-33" },
-  worried: { mouth: "M-7,-14 Q-3.5,-18 0,-14 T7,-14", brows: "M-12,-35 L-5,-38 M12,-35 L5,-38" },
-  surprised: { mouth: "M0,-17 a3.4,4 0 1 0 0.01,0", brows: "M-12,-38 Q-8,-41 -4,-38 M12,-38 Q8,-41 4,-38" },
-  blank: { mouth: "M-6,-14 H6" },
-  tired: { mouth: "M-6,-13 Q0,-15 6,-13", shut: true },
-};
-
-/** A person from the chest up. Talks are full of people, and a face says at once how someone feels. */
+/** A person from the hips up; how they look is in people.tsx. */
 function PersonShape({ p }: { p: Record<string, any> }) {
-  const face = FACES[str(p.mood, "calm")] ?? FACES.calm;
-  const look = p.look === "left" ? -5 : p.look === "right" ? 5 : 0;
-  const ink = { stroke: "var(--ink)", fill: "none" };
+  const tone = str(p.tone, "theme");
   return (
-    <g transform={`translate(${num(p.x, 0)} ${num(p.y, 0)}) scale(${num(p.size, 120) / 100})`} strokeLinecap="round" strokeLinejoin="round">
-      <path d="M-36,50 C-36,14 -21,-5 0,-5 C21,-5 36,14 36,50 Z" style={{ fill: paint(p.tone, "var(--theme)") }} />
-      <circle cx={0} cy={-26} r={22} style={{ fill: "var(--paper)" }} />
-      <path d="M-22.6,-24 A22.6,22.6 0 1 1 22.6,-24 C18,-37 6,-39 -4,-38 C-13,-37 -20,-33 -22.6,-24 Z" style={{ fill: "var(--ink)" }} />
-      <g transform={look ? `translate(${look} 0)` : undefined} style={ink} strokeWidth={2.2}>
-        {face.shut ? <path d="M-11,-26 h6 M5,-26 h6" /> : <path d="M-8,-26 v0.01 M8,-26 v0.01" strokeWidth={5} />}
-        <path d={face.mouth} />
-        {face.brows ? <path d={face.brows} transform="translate(0 4)" /> : null}
-      </g>
+    <g transform={`translate(${num(p.x, 0)} ${num(p.y, 0)}) scale(${num(p.size, 120) / 100})`}>
+      <Figure p={p} color={paint(tone, "var(--theme)")!} soft={paint(COLOR_TOKEN[`${tone}Soft`] ? `${tone}Soft` : "soft2")!} />
     </g>
   );
 }
+
+const LOW_WINDOW = 84;
 
 /** An empty screen, phone or sheet of paper. What is on it is drawn on top. */
 function FrameShape({ p }: { p: Record<string, any> }) {
@@ -391,6 +374,18 @@ function FrameShape({ p }: { p: Record<string, any> }) {
       </g>
     );
   }
+  // Too low for a title bar and something under it: a plain box, its title above.
+  if (h < LOW_WINDOW)
+    return (
+      <g strokeWidth={2}>
+        <path d={box(x, y, w, h, 14)} style={edge} />
+        {p.title ? (
+          <text x={x + w / 2} y={y - 9} fontSize={16} textAnchor="middle" className="iu-rim" style={{ fill: "var(--ink2)", strokeWidth: 6 }}>
+            {str(p.title)}
+          </text>
+        ) : null}
+      </g>
+    );
   return (
     <g strokeWidth={2}>
       <path d={box(x, y, w, h, 14)} style={edge} />
@@ -518,12 +513,14 @@ function SvgShape({ v }: { v: VNode }) {
           x={num(p.x, 0)}
           y={num(p.y, 0)}
           textAnchor={anchor}
-          fontSize={Math.max(16, num(p.size, 16))}
+          fontSize={Math.max(p.tight ? 13 : 16, num(p.size, 16))}
           fontWeight={num(p.weight, 400)}
+          className={p.rim ? "iu-rim" : undefined}
           style={{ fill: paint(p.fill, "var(--ink2)") }}
           {...cite(p)}
         >
-          {childrenText(v)}
+          {/* A label that tidy() broke into lines. */}
+          {Array.isArray(p.rows) ? p.rows.map((t: string, i: number) => <tspan key={i} x={num(p.x, 0)} dy={i ? "1.25em" : 0}>{t}</tspan>) : childrenText(v)}
         </text>
       );
     }
@@ -537,38 +534,185 @@ function shown(kids: Array<string | VNode>): Array<string | VNode> {
   return kids.flatMap((k) => (typeof k === "string" || k.t !== "When" ? [k] : k.p.show ? shown(k.c || []) : []));
 }
 
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+const textWidth = (text: string, size: number, bold = false) => [...text].reduce((n, c) => n + (c > "\u2e80" ? size : size * (bold ? 0.6 : 0.55)), 0);
+const overlap = (a: Box, b: Box, room = 2) => a.x + room < b.x + b.w && a.x + a.w - room > b.x && a.y + room < b.y + b.h && a.y + a.h - room > b.y;
+
+/** The room a shape takes, for labels to keep clear of. `solid` things never carry a label; others may, if it fits. */
+function boxOf(k: VNode): (Box & { solid: boolean }) | null {
+  const n = (key: string, d = 0) => num(k.p[key], d);
+  const filled = k.p.fill !== undefined && !["none", "transparent"].includes(String(k.p.fill));
+  const bordered = k.p.stroke !== undefined && k.p.stroke !== "none";
+  switch (k.t) {
+    case "Rect":
+      return filled || bordered ? { x: n("x"), y: n("y"), w: n("width"), h: n("height"), solid: false } : null;
+    case "Frame":
+      return { x: n("x"), y: n("y"), w: n("width", 200), h: n("height", 140), solid: false };
+    case "Circle":
+      return filled ? { x: n("cx") - n("r"), y: n("cy") - n("r"), w: n("r") * 2, h: n("r") * 2, solid: false } : null;
+    case "Ellipse":
+      return filled ? { x: n("cx") - n("rx"), y: n("cy") - n("ry"), w: n("rx") * 2, h: n("ry") * 2, solid: false } : null;
+    case "Icon": {
+      const r = (k.p.size === "big" ? 56 : n("size", 40)) / 2;
+      return { x: n("x") - r, y: n("y") - r, w: r * 2, h: r * 2, solid: true };
+    }
+    case "Person": {
+      const size = n("size", 120);
+      return { x: n("x") - size * 0.33, y: n("y") - size * 0.12, w: size * 0.66, h: size * 0.62, solid: true };
+    }
+    case "Line":
+      // Only level lines, such as the ground: a label crossing one looks struck through.
+      return Math.abs(n("y1") - n("y2")) < 3 ? { x: Math.min(n("x1"), n("x2")), y: n("y1") - 2, w: Math.abs(n("x2") - n("x1")), h: 4, solid: true } : null;
+    default:
+      return null;
+  }
+}
+
 /**
  * Small slips in a drawing are put right here. Nothing covers a face: a label goes above the head
- * instead, an object beside it. And no label lies on an earlier one: it takes the next free line.
+ * instead, an object beside it. A label that would lie half over a shape, an icon, a line or an earlier
+ * label moves to the nearest free place; one that belongs into a box but is too wide for it is broken into
+ * two lines or set a little smaller. Labels are drawn last, so nothing drawn later hides them.
  */
 export function tidy(given: Array<string | VNode>): Array<string | VNode> {
   const kids = shown(given);
-  const heads = kids.flatMap((k) => {
-    if (typeof k === "string" || k.t !== "Person") return [];
+  const nodes = kids.filter((k): k is VNode => typeof k !== "string");
+  const heads = nodes.flatMap((k) => {
+    if (k.t !== "Person") return [];
     const size = num(k.p.size, 120);
-    return [{ x: num(k.p.x, 0), top: num(k.p.y, 0) - size * 0.49, h: size * 0.46, r: size * 0.23 }];
+    return [{ x: num(k.p.x, 0), top: num(k.p.y, 0) - size * 0.49, h: size * 0.36, r: size * 0.16 }];
   });
-  const labels: { x: number; w: number; y: number; size: number }[] = [];
-  return kids.map((k) => {
-    if (typeof k === "string") return k;
-    if (k.t === "Icon") {
-      const [x, y, r] = [num(k.p.x, 0), num(k.p.y, 0), num(k.p.size, 40) / 2];
-      const h = heads.find((h) => Math.abs(x - h.x) < h.r + r * 0.7 && y + r > h.top + 4 && y - r < h.top + h.h * 0.9);
-      return h ? { ...k, p: { ...k.p, x: h.x + (x < h.x ? -1 : 1) * (h.r + r + 8) } } : k;
-    }
-    if (k.t !== "SvgText") return k;
-    const size = Math.max(16, num(k.p.size, 16));
-    const w = [...childrenText(k)].reduce((n, c) => n + (c > "\u2e80" ? size : size * 0.55), 0);
-    const x = num(k.p.x, 0) - (k.p.anchor === "middle" ? w / 2 : k.p.anchor === "end" ? w : 0);
+  const met = new Map<string, Record<string, any>>();
+  const things = kids.map((k) => {
+    if (typeof k !== "string" && k.t === "Person") return { ...k, p: apart(k.p, met) };
+    if (typeof k === "string" || k.t !== "Icon") return k;
+    const [x, y, r] = [num(k.p.x, 0), num(k.p.y, 0), num(k.p.size, 40) / 2];
+    const h = heads.find((h) => Math.abs(x - h.x) < h.r + r * 0.7 && y + r > h.top + 4 && y - r < h.top + h.h * 0.9);
+    return h ? { ...k, p: { ...k.p, x: h.x + (x < h.x ? -1 : 1) * (h.r + r + 8) } } : k;
+  });
+  // The title bar of a window belongs to its title: what is drawn on it by mistake goes just below.
+  const bars = nodes.flatMap((k) => (k.t === "Frame" && (k.p.kind ?? "window") === "window" && num(k.p.height, 140) >= LOW_WINDOW ? [{ x: num(k.p.x, 0), y: num(k.p.y, 0), w: num(k.p.width, 200), h: 36, solid: true, room: num(k.p.height, 140) - 36 }] : []));
+  things.forEach((k, i) => {
+    if (typeof k === "string" || k.t !== "Icon") return;
+    const me = boxOf(k)!;
+    const bar = bars.find((b) => overlap(me, b) && me.x > b.x && me.x + me.w < b.x + b.w && me.y > b.y && b.room > me.h + 6);
+    if (bar) things[i] = { ...k, p: { ...k.p, y: bar.y + bar.h + 5 + me.h / 2 } };
+  });
+  const boxes = things
+    .flatMap((k) => {
+      const b = typeof k === "string" ? null : boxOf(k);
+      return b && b.w > 0 && b.h > 0 ? [b] : [];
+    })
+    .concat(bars);
+  const placed: Box[] = [];
+  const labels: VNode[] = [];
+  for (const k of things) {
+    if (typeof k === "string" || k.t !== "SvgText") continue;
+    const text = childrenText(k);
+    let size = Math.max(16, num(k.p.size, 16));
+    const bold = num(k.p.weight, 400) >= 600;
+    let w = textWidth(text, size, bold);
+    const p: Record<string, any> = { ...k.p };
+    const left = (width: number) => num(p.x, 0) - (p.anchor === "middle" ? width / 2 : p.anchor === "end" ? width : 0);
     const at = num(k.p.y, 0);
-    const face = heads.find((h) => x < h.x + h.r && x + w > h.x - h.r && at > h.top - 4 && at - size * 0.8 < h.top + h.h);
-    let y = face ? face.top - 12 : at;
-    const under = () => labels.find((l) => x < l.x + l.w && x + w > l.x && Math.abs(y - l.y) < Math.min(size, l.size) * 0.8);
-    // Above a head the free line is further up, everywhere else further down.
-    for (let n = 0, l = under(); l && n < 6; n++, l = under()) y = l.y + (face ? -1 : 1) * Math.max(size, l.size) * 1.3;
-    labels.push({ x, w, y, size });
-    return y === at ? k : { ...k, p: { ...k.p, y } };
-  });
+    const box = (y: number, rows = 1): Box => ({ x: left(w), y: y - size * 0.86, w, h: size * (1.08 + (rows - 1) * 1.25) });
+    // The smallest box the label starts in carries it, unless that is only a bar or a chart column. Not its
+    // middle: that of a label too long for its box can lie outside.
+    const reach = Math.min(w / 2, size * 1.2);
+    const mid = { x: num(p.x, 0) + (p.anchor === "middle" ? 0 : p.anchor === "end" ? -reach : reach), y: at - size * 0.32 };
+    const home = boxes
+      .filter((b) => !b.solid && mid.x > b.x && mid.x < b.x + b.w && mid.y > b.y && mid.y < b.y + b.h && b.w > w * 0.6 && b.h > size * 1.1)
+      .sort((a, b) => a.w * a.h - b.w * b.h)[0];
+    let rows: string[] | null = null;
+    // The room in the box, beside an icon that stands in the same row.
+    let [lo, hi] = home ? [home.x + 7, home.x + home.w - 7] : [0, 0];
+    if (home)
+      for (const b of boxes) {
+        if (!b.solid || b.w > home.w * 0.7 || b.y > mid.y || b.y + b.h < mid.y || b.x < home.x || b.x + b.w > home.x + home.w) continue;
+        if (b.x + b.w / 2 < mid.x) lo = Math.max(lo, b.x + b.w + 5);
+        else hi = Math.min(hi, b.x - 5);
+      }
+    const fit = hi - lo;
+    if (home && fit > size * 2 && w > fit) {
+      // As large as it can be: first in more lines, then a little smaller.
+      const from = size;
+      for (; size >= 13; size -= 1) {
+        rows = wrap(text, fit, size, bold);
+        if (rows && home.h >= size * (1.25 * rows.length + 0.4)) break;
+        rows = null;
+      }
+      size = Math.max(13, size);
+      if (size < from) (p.size = size), (p.tight = true);
+      rows ??= [text];
+      w = Math.max(...rows.map((t) => textWidth(t, size, bold)));
+      p.y = Math.max(home.y + size * 1.1, Math.min(home.y + home.h - size * (1.25 * (rows.length - 1) + 0.4), at - size * 0.62 * (rows.length - 1)));
+      if (w > fit) (p.x = (lo + hi) / 2), (p.anchor = "middle");
+    }
+    // Centred in its room it can lean out on neither side.
+    if (home && w <= fit + 1 && (left(w) < lo - 1 || left(w) + w > hi + 1)) (p.x = (lo + hi) / 2), (p.anchor = "middle");
+    const inHome = (b: Box) => !home || (b.x >= home.x - 1 && b.x + b.w <= home.x + home.w + 1 && b.y >= home.y - 1 && b.y + b.h <= home.y + home.h + 1);
+    const face = heads.find((h) => left(w) < h.x + h.r && left(w) + w > h.x - h.r && at > h.top - 4 && at - size * 0.8 < h.top + h.h);
+    const start = face ? face.top - 12 : num(p.y, 0);
+    // Boxes around the label's own box are its background, not in its way.
+    const around = (b: Box & { solid?: boolean }) => home && !b.solid && b.x <= home.x + 1 && b.y <= home.y + 1 && b.x + b.w >= home.x + home.w - 1 && b.y + b.h >= home.y + home.h - 1;
+    const wide = (b: Box) => !home && b.w > 300 && b.h > 120 && mid.x > b.x && mid.x < b.x + b.w && mid.y > b.y && mid.y < b.y + b.h;
+    const hits = (y: number) => {
+      const me = box(y, rows?.length);
+      return [...boxes.filter((b) => b !== home && !around(b) && !wide(b)), ...placed].filter((b) => overlap(me, b)).concat(heads.map((h) => ({ x: h.x - h.r, y: h.top, w: h.r * 2, h: h.h })).filter((b) => overlap(me, b)));
+    };
+    let y = start;
+    if (hits(y).length) {
+      // Just above or just below whatever is in the way, the nearest free one first.
+      const near = [...boxes, ...placed]
+        .flatMap((b) => [b.y - size * 0.3 - 4, b.y + b.h + size * 0.86 + 5])
+        .filter((c) => Math.abs(c - start) < 96 && (!face || c <= start + 1) && inHome({ ...box(c, rows?.length), x: home?.x ?? 0, w: 1 }))
+        .sort((a, b) => Math.abs(a - start) - Math.abs(b - start));
+      const free = near.find((c) => !hits(c).length);
+      // No free place: it stays, but never on top of another label.
+      if (free !== undefined) y = free;
+      else for (let n = 0; n < 6 && placed.some((b) => overlap(box(y), b)); n++) y += (face ? -1 : 1) * size * 1.3;
+    }
+    placed.push(box(y, rows?.length));
+    p.y = y;
+    // On the open ground a label gets a rim in the ground's colour, so a line behind it does not cross the words.
+    if (!home && !boxes.some((b) => !b.solid && overlap(box(y), b))) p.rim = true;
+    if (rows && rows.length > 1) p.rows = rows;
+    labels.push({ ...k, p });
+  }
+  return [...things.filter((k) => typeof k === "string" || k.t !== "SvgText"), ...labels];
+}
+
+/** A label in at most three lines that fit, broken at spaces and marks, in Chinese also between characters. */
+function wrap(text: string, room: number, size: number, bold: boolean): string[] | null {
+  const parts = text.match(/[\u2e80-\u9fff][，。、）」！？]?|[^\s\u2e80-\u9fff]+|\s+/g) ?? [text];
+  const rows = [""];
+  for (const part of parts) {
+    if (textWidth((rows.at(-1) + part).trim(), size, bold) <= room) rows[rows.length - 1] += part;
+    else rows.push(part);
+  }
+  const out = rows.map((r) => r.replace(/^[\s·/]+|[\s·/]+$/g, "")).filter(Boolean);
+  return out.length <= 3 && out.every((r) => textWidth(r, size, bold) <= room) ? out : null;
+}
+
+const CLOTHES = ["theme", "c1", "c2", "c3"];
+
+/** Two people in one drawing never share hair or the colour of their clothes, or they melt into one shape. */
+function apart(p: Record<string, any>, met: Map<string, Record<string, any>>): Record<string, any> {
+  const who = String(p.who || `${met.size}`);
+  const known = met.get(who);
+  if (known) return { ...p, ...known };
+  const others = [...met.values()];
+  const mine = { hair: looks(p).hair as string, tone: str(p.tone, "theme") };
+  if (others.some((o) => o.hair === mine.hair)) mine.hair = HAIRS.find((h) => !others.some((o) => o.hair === h)) ?? mine.hair;
+  if (others.some((o) => o.tone === mine.tone)) mine.tone = CLOTHES.find((t) => !others.some((o) => o.tone === t)) ?? mine.tone;
+  met.set(who, mine);
+  return { ...p, ...mine };
 }
 
 /** True while the block is still being written. */

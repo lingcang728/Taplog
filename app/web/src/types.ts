@@ -15,11 +15,30 @@ export interface TalkMeta {
   hasLiveNote: boolean;
   hasFinalNote: boolean;
   hasFrozenNote: boolean;
+  /** The note "write again" replaced last can be brought back. */
+  hasPreviousNote?: boolean;
   titleByUser?: boolean;
   tags?: string[];
   progress?: { step: "asr" | "plan" | "sections"; done?: number; total?: number };
   /** When the list picture was last saved; only in the talk list. */
   thumbAt?: number;
+}
+
+/** What the server is doing for a talk right now; only what has really begun. */
+export interface Work {
+  /** Cutting a piece out of the file, or waiting for its transcription. */
+  hear?: "cut" | "listen";
+  /** The words were sent and no answer is here yet, the answer is coming in, or it failed and is tried again. */
+  agent?: "asked" | "writing" | "retry";
+  planning?: boolean;
+}
+
+/** What the listener chose about their notes. Kept by the server, because the prompts use it. */
+export interface Settings {
+  noteLang: "talk" | "zh" | "en";
+  detail: "short" | "normal" | "full";
+  people: "some" | "none";
+  autoFinal: boolean;
 }
 
 export interface TranscriptSentence {
@@ -47,6 +66,8 @@ export type PlainItem = string | { text: string; s?: [number, number] };
 
 export interface NoteBlock {
   id: string;
+  /** Still from the note that is being replaced. */
+  old?: boolean;
   section: string;
   title: string;
   /** The idea in a few words, for labels on the talk bar. Older notes may not have it. */

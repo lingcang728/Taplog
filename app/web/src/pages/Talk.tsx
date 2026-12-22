@@ -6,7 +6,7 @@ import { PANE_CLOSE, PANE_OPEN, POP, POP_BACK, reduced, Spring, spring } from ".
 import { cancelZoom, origin, takeLoaded, zoomIn, zoomOut } from "../lib/zoom";
 import { PageFade, useFade } from "../ui/Fade";
 import { Morph } from "../ui/Morph";
-import { stepShare, stepText } from "../lib/progress";
+import { agentText, type Doing, stepShare, stepText } from "../lib/progress";
 import { Rail, type RailData } from "../lib/rail";
 import { RecError, type Recorder, type Stopped, type Trouble } from "../lib/recorder";
 import { fmt, saved, T } from "../lib/text";
@@ -15,23 +15,27 @@ import type { NoteDocument, TalkDetailResponse } from "../types";
 import { Ask } from "../ui/Ask";
 import { dialog } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
+import { Finale } from "../ui/Finale";
 import { Note, Script, withStream } from "../ui/Note";
+import { Outline } from "../ui/Outline";
 import { Popover } from "../ui/Popover";
 import { ServerDown } from "../ui/ServerDown";
+import { Settings } from "../ui/Settings";
 import { Transcript } from "../ui/Transcript";
+import { Elapsed, Waiting } from "../ui/Waiting";
 import { Waves } from "../ui/Waves";
 import { GlassLayer } from "../components/liquid-glass/glass-layer";
 import { darkGlass, Glass } from "../ui/Glass";
 
-const ALERTS: Record<Trouble, [color: "red" | "yel", icon: string, text: string]> = {
+const ALERTS: Record<Trouble, [color: "red" | "plain", icon: string, text: string]> = {
   silent: ["red", "mic-off", T.silent],
-  server: ["yel", "server-off", T.serverGone],
-  offline: ["yel", "wifi-off", T.offline],
-  auth: ["yel", "key-round", T.asrAuth],
-  nokey: ["yel", "key-round", T.asrNoKey],
-  failed: ["yel", "captions-off", T.asrFailed],
-  sysended: ["yel", "volume-x", T.sysOnlyEnded],
-  notes: ["yel", "file-clock", T.notesFailed],
+  server: ["plain", "server-off", T.serverGone],
+  offline: ["plain", "wifi-off", T.offline],
+  auth: ["plain", "key-round", T.asrAuth],
+  nokey: ["plain", "key-round", T.asrNoKey],
+  failed: ["plain", "captions-off", T.asrFailed],
+  sysended: ["plain", "volume-x", T.sysOnlyEnded],
+  notes: ["plain", "file-clock", T.notesFailed],
 };
 
 function beep() {
@@ -62,6 +66,9 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const [saving, setSaving] = useState(false);
   const [trouble, setTrouble] = useState<Trouble | null>(null);
   const [interim, setInterim] = useState("");
+  const [doing, setDoing] = useState<Doing>({ since: 0 });
+  // The final note has just been finished while someone was watching.
+  const [finale, setFinale] = useState<"" | "sign" | "told">("");
   const [mics, setMics] = useState<MediaDeviceInfo[] | null>(null);
   // The blocks being written live outside React state: a new word redraws one block, not the page.
   const [stream] = useState(() => new NoteStream());
@@ -91,14 +98,21 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const status = d?.talk.status;
   const working = !recorder && (status === "transcribing" || status === "generating" || status === "recording");
   const active = live || working || saving;
-  // While transcribing / writing / recording, show the transcript on the left and the growing note on the right.
+  const generating = !recorder && status === "generating";
+  // While a note grows, the left column is wide. A recording shows the growing outline there, because its words
+  // already run through the bar. A file is heard far faster than that, so its words stand on the left.
   const split = live || (!recorder && (status === "transcribing" || status === "generating"));
+  const reading = split && !recorder && d?.talk.sourceType === "import" && !d.finalNote;
   // A recording, an import and "write again" are shown the same way: the newest version there is, with the
   // block being written in it.
   const kept = d ? (status === "ready" || status === "error" ? d.finalNote ?? d.draftNote ?? d.liveNote : d.draftNote ?? d.finalNote ?? d.liveNote) : null;
   const note = useMemo<NoteDocument | null>(
-    () => (kept || items.length ? withStream(kept ?? EMPTY, stream) : null),
-    [kept, items, stream]
+    () => {
+      // From the moment the final note is being made, what is there is the old version, before the first new block too.
+      const base = generating && kept && kept.version !== "draft" ? { ...kept, blocks: kept.blocks.map((b) => ({ ...b, old: true })) } : kept;
+      return base || items.length ? withStream(base ?? EMPTY, stream) : null;
+    },
+    [kept, items, stream, generating]
   );
   const blocks = note?.blocks.length ?? 0;
   const pen = items.find((x) => !x.queued)?.draft;
@@ -157,6 +171,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const onMessage = useCallback((m: any) => {
     if (m.type === "sync" || m.type === "finished") {
       setPct(0);
+      if (m.type === "finished") setDoing({ since: 0 });
       // Back after a lost connection: the server sends open blocks again. At the end, the last words finish.
       if (m.type === "sync") stream.reset();
       else stream.finish();
@@ -168,6 +183,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
         load();
       }
     } else if (m.type === "talk") patch(() => ({ talk: m.talk }));
+    else if (m.type === "work") setDoing({ ...m.work, since: performance.now() - m.ms });
     else if (m.type === "progress") setPct(m.pct);
     else if (m.type === "transcript") patch((x) => ({ sentences: m.sentences, liveNote: m.liveNote ?? x.liveNote }));
     else if (m.type === "interim") setInterim(m.text);
@@ -366,7 +382,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     if (!el) return;
     following.current = false;
     el.scrollIntoView({ block: "center", behavior: reduced() ? "instant" : "smooth" });
-    if (!reduced()) el.animate([{ background: "var(--q-soft)" }, { background: "var(--q-soft)", offset: 0.7 }, {}], 1600);
+    if (!reduced()) el.animate([{ background: "var(--main-soft)" }, { background: "var(--main-soft)", offset: 0.7 }, {}], 1600);
   };
 
   // Picking blocks: the note shows which blocks can be clicked and which are already quoted.
@@ -396,15 +412,18 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
 
   // ---------- layout ----------
   const settle = useCallback(() => {
-    // Where the note sits in the layout, ignoring any motion it is in, so the bar never shrinks with it.
+    // Runs on every frame of a scroll: read first, then write, and write only what changed.
     const el = article.current;
-    if (el && bar.current) {
-      bar.current.style.left = `${el.offsetLeft + el.offsetWidth / 2 - scrollX}px`;
-      bar.current.style.setProperty("--note", `${el.offsetWidth + 24}px`);
-    }
-    const secs = [...(article.current?.querySelectorAll<HTMLElement>("[data-sec]") ?? [])];
+    const secs = [...(el?.querySelectorAll<HTMLElement>("[data-sec]") ?? [])];
     const atEnd = innerHeight + scrollY > document.documentElement.scrollHeight - 4 && scrollY > 0;
-    const cur = atEnd ? secs.at(-1) : secs.filter((s) => s.getBoundingClientRect().top <= innerHeight * 0.35).at(-1) ?? secs[0];
+    const cur = atEnd ? secs.at(-1) : secs.findLast((s) => s.getBoundingClientRect().top <= innerHeight * 0.35) ?? secs[0];
+    if (el && bar.current) {
+      // Where the note sits in the layout, ignoring any motion it is in, so the bar never shrinks with it.
+      const left = `${el.offsetLeft + el.offsetWidth / 2 - scrollX}px`;
+      const width = `${el.offsetWidth + 24}px`;
+      if (bar.current.style.left !== left) bar.current.style.left = left;
+      if (bar.current.style.getPropertyValue("--note") !== width) bar.current.style.setProperty("--note", width);
+    }
     railData.current.section = cur?.dataset.sec ?? "";
     setSection(railData.current.section);
     rail.current?.drawMap();
@@ -591,6 +610,10 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     rail.current?.drawMap();
     linkTranscript(el);
   }
+  const goTo = useCallback((selector: string) => {
+    following.current = false;
+    article.current?.querySelector(selector)?.scrollIntoView({ behavior: reduced() ? "instant" : "smooth" });
+  }, []);
   const dropTip = () => (saved.set("rightClick", true), setTipSeen(true));
   useEffect(() => {
     if (tipSeen || recorder) return;
@@ -605,7 +628,6 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const scriptBox = useRef<HTMLDivElement>(null);
   const outline = useRef<HTMLElement>(null);
   useFade(scriptBox, script);
-  useFade(outline, !!d);
   useEffect(() => {
     const b = scriptBox.current;
     const el = b?.querySelectorAll<HTMLElement>("button")[at];
@@ -614,10 +636,29 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
 
   const failed = !recorder && status === "error";
   const alert: [string, string, string] | null =
-    saving && trouble === "server" ? ["yel", "server-off", T.serverWait]
+    saving && trouble === "server" ? ["plain", "server-off", T.serverWait]
     : live && trouble ? ALERTS[trouble]
-    : failed ? ["yel", "circle-alert", d!.talk.errorMessage === "no-speech" ? T.noSpeech : T.failed] : null;
-  const step = stepText(d?.talk.progress);
+    : failed ? ["red", "circle-alert", d!.talk.errorMessage === "no-speech" ? T.noSpeech : T.failed] : null;
+  // Watching the final note being made ends with a sign: it is ready. Not after stopping, and not on opening a page.
+  const madeFrom = useRef<string | null>(null);
+  const finalAt = d?.finalNote?.generatedAt ?? "";
+  useEffect(() => {
+    if (generating) {
+      madeFrom.current ??= finalAt;
+      setFinale("");
+    } else if (status === "ready" && madeFrom.current !== null && !items.length) {
+      if (finalAt !== madeFrom.current) setFinale("sign");
+      madeFrom.current = null;
+    }
+  }, [generating, status, finalAt, items.length]);
+  useEffect(() => {
+    if (!finale) return;
+    const t = setTimeout(() => setFinale(finale === "sign" ? "told" : ""), finale === "sign" ? 4200 : 5000);
+    return () => clearTimeout(t);
+  }, [finale]);
+  const palette = note?.palette;
+  const confetti = useMemo(() => (palette ? [palette.theme, palette.c1, palette.c2, palette.c3] : ["#008C9A", "#5FC2C9", "#A9DFE2"]), [palette]);
+  const step = stepText(d?.talk.progress, doing);
   const share = stepShare(d?.talk.progress);
   const waiting = saving ? T.saving : working ? step ?? (status === "generating" ? `${T.writing}${pct ? ` ${pct}%` : ""}` : status === "transcribing" ? T.transcribing : T.listening) : "";
 
@@ -627,7 +668,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const pic = origin(id)?.pic;
   return (
     <>
-      <PageFade />
+      <PageFade over="#note" />
       <div id="page" className={split ? "split" : undefined}>
         <aside className="left">
           <div className="btns">
@@ -646,6 +687,8 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
                   );
                   return (
                     <>
+                      {!v.finalNote && v.liveNote && status === "ready" && item("sparkles", T.makeFinal, () => void api.rewrite(id, true))}
+                      {v.finalNote && v.talk.hasPreviousNote && item("undo-2", T.previous, () => void api.previous(id))}
                       {v.finalNote && item("refresh-cw", T.again, () =>
                         dialog({ icon: "refresh-cw", calm: true, title: T.againAsk, text: T.againWhat, actions: [{ label: T.cancel }, { label: T.again, run: () => api.rewrite(id, true) }] }))}
                       {item("trash-2", T.del, () =>
@@ -655,32 +698,19 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
                 }}
               </Popover>
             )}
+            <Settings cls="from-left" />
           </div>
-          {split ? (
+          {reading ? (
             <Transcript
               sentences={sentences}
               interim={interim}
-              growing={live || status === "transcribing"}
+              growing={status === "transcribing"}
               writing={penRanges}
+              onPlay={playAt}
               innerRef={transcriptList}
             />
           ) : (
-            <nav ref={outline} aria-label={T.outline}>
-              {note?.sections.map((s) => (
-                <a
-                  key={s.id}
-                  href={location.hash}
-                  className={s.id === section ? "on" : ""}
-                  onClick={(e) => (
-                    e.preventDefault(),
-                    (following.current = false),
-                    article.current!.querySelector(`[data-sec="${s.id}"]`)?.scrollIntoView()
-                  )}
-                >
-                  {s.title}
-                </a>
-              ))}
-            </nav>
+            <Outline note={note} section={section} growing={split} pen={pen?.id} onGo={goTo} innerRef={outline} />
           )}
         </aside>
 
@@ -750,14 +780,10 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
           {live && !blocks && (
             <motion.div className="listen" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={spring(POP)}>
               <Waves source={recorder.wave} bands={18} bar={7} gap={6} color="#008C9A" cls="bigwave" />
-              <p>{T.listenHint}</p>
+              <p>{agentText(doing) ?? (sentences.length ? T.needMore : T.listenHint)}{doing.agent && <Elapsed key={doing.agent} since={doing.since} />}</p>
             </motion.div>
           )}
-          {(working || saving) && !blocks && (
-            <div className="listen">
-              <Icon n="loader-circle" />
-            </div>
-          )}
+          {!live && (working || saving) && !blocks && d && (saving ? <div className="listen"><p>{T.saving}</p></div> : <Waiting talk={d.talk} doing={doing} heard={sentences.length} />)}
           <AnimatePresence>
             {!d && pic && <motion.img key="fly" className="flyimg" src={pic} alt="" exit={{ opacity: 0, transition: { duration: 0.15, ease: "easeOut" } }} />}
           </AnimatePresence>
@@ -782,29 +808,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
               <canvas ref={mini} role="img" aria-label={T.thumb} />
             </div>
             <svg ref={map} aria-label={T.map} />
-            <div ref={miniLens} className="mini-lens" data-glass-host="">
-              <GlassLayer
-                material="clear"
-                tint={0.04}
-                backdrop="#stage"
-                swell={false}
-                pull={false}
-                except=".mini-lens, .rail-handle"
-                optics={{
-                  tintColor: "#FFFFFF",
-                  refraction: 0.7,
-                  clearBlur: 0.2,
-                  clearBlurEdge: 1.2,
-                  borderColor: "#14212B",
-                  borderAlpha: 0.22,
-                  borderWidth: 1.5,
-                  shadow: 0.24,
-                  inner: 0.16,
-                  // Nothing beside it is worth mirroring, and a mirror reads the page back from the GPU at every change.
-                  mirror: 0,
-                }}
-              />
-            </div>
+            <div ref={miniLens} className="mini-lens" />
             <div ref={railHandle} className="rail-handle hit grab" data-bar="" data-handle="" data-glass-host="">
               <GlassLayer
                 material="clear"
@@ -877,21 +881,23 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             </Morph>
           )}
         </AnimatePresence>
+        <AnimatePresence>{finale === "sign" && <Finale key="finale" colors={confetti} />}</AnimatePresence>
         <div className={`in ${alert?.[0] ?? ""}`} data-glass-host="">
           {/* An alert colours the bar: tinted glass in that colour instead of the dark clear glass. */}
-          {alert ? <GlassLayer key="alert" material="tinted" swell={false} pull={false} /> : <GlassLayer key="dark" {...dark} swell={false} pull={false} />}
+          {alert ? <GlassLayer key="alert" material="tinted" swell={false} pull={false} /> : <GlassLayer key="dark" {...dark} swell={false} pull={false} except=".old" />}
+          {/* A glass button takes its colour when it is made, so it is made anew when the bar changes colour. */}
           {saving ? (
             <span className="round big"><Icon n="loader-circle" /></span>
           ) : live ? (
-            <button className="round big stop" data-glass-host="" aria-label={T.stop} title={T.stop} onClick={finish}><Glass /><Icon n="square" /></button>
+            <button key={`stop-${alert?.[0]}`} className="round big stop" data-glass-host="" aria-label={T.stop} title={T.stop} onClick={finish}><Glass /><Icon n="square" /></button>
           ) : (
-            <button className="round big" data-glass-host="" aria-label={playing ? T.pause : T.play} title={playing ? T.pause : T.play} onClick={toggle}>
+            <button key={`play-${alert?.[0]}`} className="round big" data-glass-host="" aria-label={playing ? T.pause : T.play} title={playing ? T.pause : T.play} onClick={toggle}>
               <Glass />
               <Icon n={playing ? "pause" : "play"} />
             </button>
           )}
           <span className="time">{fmt(now)}</span>
-          {live && trouble !== "silent" && <Waves source={recorder.wave} bands={7} bar={3} gap={3} color={alert ? "#14212B" : "#fff"} cls="wave" />}
+          {live && trouble !== "silent" && <Waves source={recorder.wave} bands={7} bar={3} gap={3} color={alert?.[0] === "plain" ? "#14212B" : "#fff"} cls="wave" />}
           {alert ? (
             <div className="alert" role="alert">
               <Icon n={alert[1]} />
@@ -909,6 +915,11 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
                 </span>
               )}
             </span>
+          ) : finale ? (
+            <button className="cap ready" onClick={() => (setFinale(""), scrollTo({ top: 0, behavior: reduced() ? "instant" : "smooth" }))}>
+              <Icon n="check" />
+              {T.finalDone}
+            </button>
           ) : (
             <button className="cap" title={T.transcript} aria-expanded={script} onClick={() => setScript(!script)}>{caption}</button>
           )}
@@ -916,6 +927,12 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             <button className={`round ${picture ? "on" : ""}`} data-glass-host="" aria-label={T.picture} title={T.picture} aria-pressed={picture} onClick={() => setPicture(!picture)}>
               <Glass />
               <Icon n="video" />
+            </button>
+          )}
+          {generating && blocks > 0 && (v.finalNote || v.liveNote) && (
+            <button className="round" data-glass-host="" aria-label={T.stopWriting} title={T.stopWritingWhat} onClick={() => api.stopRewrite(id).catch(() => {})}>
+              <Glass />
+              <Icon n="square" />
             </button>
           )}
           {!saving && !alert && (

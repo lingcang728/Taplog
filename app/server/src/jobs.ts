@@ -1,13 +1,23 @@
 import path from "node:path";
-import { runFullRewriteAgent } from "./agents/rewrite-agent.js";
+import { dropCheckpoint, runFullRewriteAgent } from "./agents/rewrite-agent.js";
 import { transcribeMedia } from "./asr.js";
-import { broadcast, noteBroadcast } from "./hub.js";
+import { broadcast, noteBroadcast, setWork } from "./hub.js";
+import { readSettings } from "./settings.js";
 import { readMeta, readNote, readTranscript, talkDir, updateMeta, writeNote, writeTranscript } from "./store.js";
 import { TalkNotes } from "./talk-notes.js";
 import type { TalkMeta, TranscriptSentence } from "./types.js";
 
 const active = new Set<string>();
 export const isBusy = (talkId: string) => active.has(talkId);
+
+/** Rewrites that can be stopped, because the note from before is still there. */
+const stops = new Map<string, AbortController>();
+/** Stops writing the final note and goes back to the note from before. */
+export function stopRewrite(talkId: string): boolean {
+  const stop = stops.get(talkId);
+  stop?.abort();
+  return Boolean(stop);
+}
 
 /** The live note points at sentences by number, and filling a gap shifts the numbers. */
 function renumberLiveNote(talkId: string, ids: Map<number, number>): void {
@@ -65,8 +75,9 @@ async function hearGaps(talkId: string, step: (p: TalkMeta["progress"]) => void)
           updateMeta(talkId, { gaps: [...gaps] });
         } else middle.push(...heard);
         step({ step: "asr", done: heardTo, total });
-      });
+      }, (hear) => setWork(talkId, { hear }));
     } finally {
+      setWork(talkId, { hear: undefined });
       await notes?.close();
     }
     if (!notes) insert(talkId, [from, to], middle);
@@ -82,6 +93,7 @@ async function hearGaps(talkId: string, step: (p: TalkMeta["progress"]) => void)
 export async function finishTalk(talkId: string, opts: { rewrite?: boolean; model?: string } = {}): Promise<void> {
   if (active.has(talkId)) return;
   active.add(talkId);
+  const rewrite = opts.rewrite ?? readSettings().autoFinal;
   const step = (p: TalkMeta["progress"]) => broadcast(talkId, { type: "talk", talk: updateMeta(talkId, { progress: p }) });
   try {
     const meta = readMeta(talkId)!;
@@ -92,20 +104,29 @@ export async function finishTalk(talkId: string, opts: { rewrite?: boolean; mode
     }
     const sentences = readTranscript(talkId);
     if (sentences.length === 0) throw new Error("no-speech");
-    if (opts.rewrite !== false) {
+    if (rewrite) {
+      const stop = new AbortController();
+      const back = readNote(talkId, "final") ?? readNote(talkId, "live");
+      if (back?.blocks.length) stops.set(talkId, stop);
       updateMeta(talkId, { status: "generating", errorMessage: undefined });
       step({ step: "plan" });
       await runFullRewriteAgent(talkId, sentences, opts.model, {
         ...noteBroadcast(talkId),
         step: (done, total) => step({ step: "sections", done, total }),
-      });
+        planning: (state) => setWork(talkId, { planning: state !== null, agent: state ?? undefined }),
+      }, undefined, stop.signal);
     } else {
       updateMeta(talkId, { status: "ready", progress: undefined });
     }
   } catch (err: any) {
-    updateMeta(talkId, { status: "error", errorMessage: err?.message || String(err), progress: undefined });
+    if (stops.get(talkId)?.signal.aborted) {
+      dropCheckpoint(talkId);
+      updateMeta(talkId, { status: "ready", errorMessage: undefined, progress: undefined });
+    } else updateMeta(talkId, { status: "error", errorMessage: err?.message || String(err), progress: undefined });
   } finally {
     active.delete(talkId);
+    stops.delete(talkId);
+    setWork(talkId, null);
     broadcast(talkId, { type: "finished" });
   }
 }

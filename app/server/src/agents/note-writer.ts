@@ -2,11 +2,11 @@ import { CONFIG } from "../config.js";
 import { appendLog, fmtMs, writeNote } from "../store.js";
 import { plainText, type NoteBlock, type NoteDocument, type TranscriptSentence } from "../types.js";
 import { uiText } from "../validate.js";
-import { type DraftEvents, mergeSources, modelWriter, noteSystemPrompt, runBlocks, type NoteKeeper, type TextModel } from "./note-run.js";
+import { type DraftEvents, mergeSources, modelWriter, noteSystemPrompt, peopleNow, runBlocks, type NoteKeeper, type TextModel } from "./note-run.js";
 
 export interface WriterEvents extends DraftEvents {
   saved: (note: NoteDocument, id: string) => void;
-  status: (status: "idle" | "generating" | "error") => void;
+  status: (status: "idle" | "asked" | "writing" | "retry" | "error") => void;
 }
 
 /** New speech needed before the pen moves again. The first block comes sooner. */
@@ -143,20 +143,22 @@ export class NoteWriter {
         ? `LAST BLOCK, still open. If the new sentences carry on the same idea, continue it with @@more:\n${open.ui}`
         : "The last block is full. Do not use @@more; start a new @@block.",
       `HEARD BEFORE (already in the note, for context):\n${fmtLines(before) || "(start of the talk)"}`,
+      peopleNow(this.note.blocks),
       `NEW SENTENCES:\n${fmtLines(piece)}`,
       mustWrite
         ? "Write now. Answer @@wait only if there is nothing but noise or greetings."
         : "If a thought has only just begun and cannot be drawn yet, answer with the single line @@wait. You will see these sentences again together with the next ones.",
     ].join("\n\n");
 
-    this.events.status("generating");
+    this.events.status("asked");
     try {
       const r = await runBlocks({
         model: this.model,
-        system: noteSystemPrompt("live-notes.md"),
+        system: noteSystemPrompt("live-notes.md", this.sentences),
         prompt,
         shown: [...before, ...piece, ...this.sentences.filter((s) => s.id < (before[0]?.id ?? first.id))],
         fallback: [first.id, last.id],
+        answering: () => this.events.status("writing"),
         keeper,
         events: this.events,
       });
@@ -173,7 +175,7 @@ export class NoteWriter {
       });
     } catch (err: any) {
       this.failures++;
-      this.events.status(this.failures >= 2 ? "error" : "idle");
+      this.events.status(this.failures >= 2 ? "error" : "retry");
       appendLog(this.talkId, { kind: "live_note", model: CONFIG.models.liveBlock, durationMs: Date.now() - t0, detail: { error: err?.message || String(err), failures: this.failures } });
       // What was saved before the failure stays; only the rest is written again.
       for (const b of this.note.blocks) for (const s of b.sources) if (s.sentences[1] <= last.id) this.doneId = Math.max(this.doneId, s.sentences[1]);

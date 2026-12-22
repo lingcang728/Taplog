@@ -13,7 +13,7 @@ Lines that start with `@@` are headers. Everything below a block header is that 
 - [15-18] The next fact in plain words
 ```
 
-- **`@@idea`**: one short line before every block, for yourself; the reader never sees it. Decide here which person, object or scene from the talk you draw and what about it shows the point. If all you can name is boxes with words in them, look for the example or the everyday situation behind the sentence.
+- **`@@idea`**: one short line before every block, for yourself; the reader never sees it. Decide here which object, screen, place or number from the talk you draw and what about it shows the point. A person only when the block is about that person's feeling or a relationship; most blocks have none. If all you can name is boxes with words in them, look for the example or the everyday situation behind the sentence.
 - **Title**: a short concept title (at most about 10 words, no slogan of the form "X: Y", no `|`). The page shows it, so never repeat it in the `ui`.
 - **topic**: the idea in 1-4 words (Chinese: at most 8 characters), such as `all-reduce`. Blocks about the same idea share one topic.
 - **Sentence ranges**: the numbers of the sentences this block is about, straight from the transcript (`#12`). The page draws a line from the block to that part of the recording before you have written the first word, so the numbers must be right in the header already. Ranges are `main` unless you add `again`, `caveat` or `example`. Keep them narrow, never write a number you were not shown, never write a time.
@@ -41,21 +41,21 @@ Lines that start with `@@` are headers. Everything below a block header is that 
 They show the format and the level of drawing. Take neither their layout nor their subject.
 
 ```
-@@idea 手机在眼前就会想拿，放到别的房间就想不起来 -> 同一个人在书桌前两次，左边手机在手边，右边手机隔着一堵墙
+@@idea 手机在眼前就会想拿，放到别的房间就想不起来 -> 两张书桌，左边手机亮在书旁边，右边手机隔着一堵墙、变淡
 @@block 手机放远一点，就少看很多次 | 环境 | 31-38
-<Svg viewBox="0 0 640 300" label="手机在手边和在另一个房间时的同一个人" s="31-38">
-  <Line x1="24" y1="236" x2="296" y2="236" stroke="line" strokeWidth={4} />
-  <Person x="104" y="166" size="140" mood="worried" look="right" tone="c1" s="31-33" />
-  <Frame kind="phone" x="196" y="140" width="52" height="96" />
-  <Icon name="bell-ring" x="222" y="194" size="26" tone="c1" />
-  <SvgText x="160" y="274" size="18" fill="ink" anchor="middle" weight="600">在手边</SvgText>
-  <Line x1="344" y1="236" x2="616" y2="236" stroke="line" strokeWidth={4} />
-  <Person x="424" y="166" size="140" mood="calm" tone="theme" s="34-38" />
-  <Rect x="512" y="70" width="14" height="166" fill="soft2" />
-  <Group x="572" y="188" opacity={0.35}>
-    <Frame kind="phone" x="-26" y="-48" width="52" height="96" />
+<Svg viewBox="0 0 640 280" label="手机在书旁边，和在另一个房间" s="31-38">
+  <Line x1="24" y1="210" x2="296" y2="210" stroke="line" strokeWidth={6} />
+  <Icon name="book-open" x="110" y="160" size="84" tone="ink" s="31-33" />
+  <Frame kind="phone" x="206" y="104" width="56" height="102" />
+  <Icon name="bell-ring" x="234" y="160" size="28" tone="c1" />
+  <SvgText x="160" y="248" size="18" fill="ink" anchor="middle" weight="600">在手边</SvgText>
+  <Line x1="344" y1="210" x2="616" y2="210" stroke="line" strokeWidth={6} />
+  <Icon name="book-open" x="410" y="160" size="84" tone="theme" s="34-38" />
+  <Rect x="500" y="50" width="16" height="160" fill="soft2" />
+  <Group x="572" y="155" opacity={0.35}>
+    <Frame kind="phone" x="-28" y="-51" width="56" height="102" />
   </Group>
-  <SvgText x="480" y="274" size="18" fill="ink" anchor="middle" weight="600">在另一个房间</SvgText>
+  <SvgText x="480" y="248" size="18" fill="ink" anchor="middle" weight="600">在另一个房间</SvgText>
 </Svg>
 <Text s="34-38">看得见手机，就得一次次忍住不拿，忍本身就在消耗注意力。放到要起身才拿得到的地方，这件事便不用再靠意志力。</Text>
 @@plain

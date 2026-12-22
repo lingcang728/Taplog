@@ -1,5 +1,6 @@
 import { Agent } from "@mariozechner/pi-agent-core";
 import { createPiModel, loadPrompt } from "../config.js";
+import { choicesPrompt, readSettings } from "../settings.js";
 import type { NoteBlock, NoteDraft, NoteSource, PlainItem, TranscriptSentence } from "../types.js";
 import { repairUi, uiText, validateBlock } from "../validate.js";
 import { type Directive, NoteParser } from "./note-format.js";
@@ -11,7 +12,7 @@ export type TextModel = (system: string, prompt: string, onText: (delta: string)
  * request would hold up everything behind it. */
 const SILENCE_MS = 25_000;
 
-export const modelWriter = (modelId: string, sessionId: string): TextModel => async (systemPrompt, prompt, onText) => {
+export const modelWriter = (modelId: string, sessionId: string, signal?: AbortSignal): TextModel => async (systemPrompt, prompt, onText) => {
   const { model, apiKey } = createPiModel(modelId);
   const agent = new Agent({
     // Thinking first would add some 20 seconds before the first word.
@@ -31,19 +32,32 @@ export const modelWriter = (modelId: string, sessionId: string): TextModel => as
     if (ev.assistantMessageEvent.type === "text_delta") onText(ev.assistantMessageEvent.delta);
   });
   alive();
+  const stop = () => agent.abort();
+  signal?.addEventListener("abort", stop);
   try {
+    signal?.throwIfAborted();
     await agent.prompt(prompt);
     await agent.waitForIdle();
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
   }
+  signal?.throwIfAborted();
   if (silent) throw new Error(`No answer from ${modelId} for ${SILENCE_MS / 1000} s`);
   if (agent.state.errorMessage) throw new Error(agent.state.errorMessage);
 };
 
 /** The rules both passes share: what a good block is, and how to write it down. */
-export const noteSystemPrompt = (task: "live-notes.md" | "final-notes.md") =>
-  [loadPrompt("visual-note-rules.md"), loadPrompt("note-format.md"), loadPrompt(task)].join("\n\n---\n\n");
+export const noteSystemPrompt = (task: "live-notes.md" | "final-notes.md", talk: TranscriptSentence[]) =>
+  [loadPrompt("visual-note-rules.md"), loadPrompt("note-format.md"), loadPrompt(task), choicesPrompt(talk.map((s) => s.text))].join("\n\n---\n\n");
+
+/** People are easy to draw and soon all over a note. What the last blocks show decides, not the model's memory. */
+export const peopleNow = (blocks: NoteBlock[], choice = readSettings().people): string =>
+  choice === "none"
+    ? "PEOPLE: none. The listener turned them off."
+    : blocks.slice(-4).some((b) => b.ui?.includes("<Person"))
+    ? "PEOPLE: one of the last blocks already shows a person. Draw this one without any Person: show the things, screens, places or numbers."
+    : "PEOPLE: only if this part of the talk is about a person's feeling or a relationship. Otherwise none.";
 
 /** What a page needs to draw a block while it is being written. */
 export interface DraftEvents {
@@ -100,6 +114,8 @@ export async function runBlocks(opts: {
   shown: TranscriptSentence[];
   /** Where new material comes from when a block does not say. */
   fallback: [number, number];
+  /** The first words of the answer are here. */
+  answering?: () => void;
   keeper: NoteKeeper;
   events: DraftEvents;
 }): Promise<RunResult> {
@@ -163,7 +179,11 @@ export async function runBlocks(opts: {
   });
 
   try {
-    await opts.model(opts.system, opts.prompt, (delta) => parser.push(delta));
+    let answered = false;
+    await opts.model(opts.system, opts.prompt, (delta) => {
+      if (!answered) (answered = true), opts.answering?.();
+      parser.push(delta);
+    });
     parser.end();
   } finally {
     // A connection lost half way still leaves a readable block: unfinished tags close by themselves.

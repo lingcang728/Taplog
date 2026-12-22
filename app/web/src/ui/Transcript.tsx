@@ -1,7 +1,7 @@
 import { animate } from "motion";
 import { memo, type RefObject, useEffect, useMemo, useRef } from "react";
 import { reduced, spring } from "../lib/motion";
-import { T } from "../lib/text";
+import { fmt, T } from "../lib/text";
 import type { TranscriptSentence } from "../types";
 import { useFade } from "./Fade";
 import { paragraphs } from "./Note";
@@ -9,15 +9,19 @@ import { paragraphs } from "./Note";
 /** Latin text needs a space between sentences, Chinese does not. */
 const gap = (text: string) => (/[\x21-\x7e]$/.test(text) ? " " : "");
 
+/** A time stands above the first paragraph and then about once a minute, enough to find a place again. */
+const STAMP_MS = 60_000;
+
 /**
- * What is being said, beside the growing note: running text in the place and type of the outline. The
- * sentences the pen is working on take the outline's colour for "here".
+ * The words of an imported file, beside the growing note: running text in the place and type of the outline.
+ * The sentences the pen is working on take the outline's colour for "here".
  */
 export const Transcript = memo(function Transcript({
   sentences,
   interim,
   growing,
   writing,
+  onPlay,
   innerRef,
 }: {
   sentences: TranscriptSentence[];
@@ -25,10 +29,18 @@ export const Transcript = memo(function Transcript({
   /** New words are still coming in at the end. */
   growing: boolean;
   writing: Array<[number, number]>;
+  /** A press on a time plays the talk from there. */
+  onPlay: (ms: number) => void;
   innerRef: RefObject<HTMLDivElement | null>;
 }) {
   useFade(innerRef);
   const paras = useMemo(() => paragraphs(sentences, 160), [sentences]);
+  const stamps = useMemo(() => {
+    const out = new Set<number>();
+    let last = -Infinity;
+    for (const [{ startMs }] of paras) if (startMs - last >= STAMP_MS) out.add((last = startMs));
+    return out;
+  }, [paras]);
   const on = (id: number) => writing.some(([a, b]) => id >= a && id <= b);
 
   // Follows the newest words, or the pen once everything is transcribed, until the reader scrolls.
@@ -69,7 +81,8 @@ export const Transcript = memo(function Transcript({
   return (
     <div className="spoken" ref={innerRef} role="log" aria-label={T.transcript}>
       {paras.map((p, i) => (
-        <p key={p[0].startMs}>
+        <p key={p[0].startMs} className={stamps.has(p[0].startMs) ? "timed" : undefined}>
+          {stamps.has(p[0].startMs) && <button title={T.play} onClick={() => onPlay(p[0].startMs)}>{fmt(p[0].startMs)}</button>}
           {p.map((s) => (
             <span key={s.id} data-sid={s.id} className={on(s.id) ? "on" : undefined}>
               {s.text + gap(s.text)}

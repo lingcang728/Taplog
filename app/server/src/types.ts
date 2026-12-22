@@ -22,6 +22,8 @@ export interface TalkMeta {
   hasLiveNote: boolean;
   hasFinalNote: boolean;
   hasFrozenNote: boolean;
+  /** The note that "write again" replaced last is still there. */
+  hasPreviousNote?: boolean;
   /** The user typed the title, so the model must not replace it. */
   titleByUser?: boolean;
   /** Parts of the sound nobody has transcribed yet; [from, null] means until the end. A new import is one
@@ -60,6 +62,8 @@ export const plainText = (p: PlainItem): string => (typeof p === "string" ? p : 
 
 export interface NoteBlock {
   id: string;
+  /** Still from the note that is being replaced. Only in a draft, never saved. */
+  old?: boolean;
   section: string;
   title: string;
   /** The idea in a few words, for labels on the talk bar. */
@@ -86,6 +90,16 @@ export interface NoteDraft {
   sources: NoteSource[];
   /** How much of the text was already on the page (a block that is being continued). */
   before: number;
+}
+
+/** What is going on right now for a talk that is being worked on. Only what has really begun. */
+export interface Work {
+  /** Getting words out of the sound: cutting out a piece, or waiting for the transcription. */
+  hear?: "cut" | "listen";
+  /** The agent that writes: sent the words and waiting, answering, or trying again after a failure. */
+  agent?: "asked" | "writing" | "retry";
+  /** The agent is laying out the whole note, not writing a block. */
+  planning?: boolean;
 }
 
 export interface TalkPalette {

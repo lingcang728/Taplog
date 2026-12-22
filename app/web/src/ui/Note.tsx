@@ -1,5 +1,7 @@
-import { memo, useCallback, useSyncExternalStore } from "react";
+import { animate } from "motion";
+import { memo, useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { isLate } from "../lib/note";
+import { reduced, spring } from "../lib/motion";
 import type { NoteStream } from "../lib/stream";
 import { fmt } from "../lib/text";
 import type { NoteBlock, NoteDocument, TranscriptSentence } from "../types";
@@ -10,6 +12,8 @@ const Block = memo(function Block({
   b,
   writing,
   fresh,
+  old,
+  leaving,
   stream,
   onUiRendered,
 }: {
@@ -17,14 +21,28 @@ const Block = memo(function Block({
   writing: boolean;
   /** Written from nothing, as opposed to a block the pen goes on with. */
   fresh: boolean;
+  /** From the note that is being replaced: pale and soft, until the pen gets here. */
+  old: boolean;
+  /** Its new version has started: it folds away. Called when it is gone. */
+  leaving?: (id: string) => void;
   stream: NoteStream;
   onUiRendered?: (blockId: string) => void;
 }) {
   const subscribe = useCallback((f: () => void) => stream.subscribeText(b.id)(f), [stream, b.id]);
   const typed = useSyncExternalStore(subscribe, () => stream.text(b.id));
   const ui = typed ?? b.ui;
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!leaving || !el) return;
+    if (reduced()) return leaving(b.id);
+    el.style.overflow = "clip";
+    const run = animate(el, { height: [el.offsetHeight, 0], marginBottom: [32, 0], opacity: [null, 0] }, spring(["navigation", { duration: 0.5, bounce: 0 }]));
+    run.finished.then(() => leaving(b.id)).catch(() => {});
+    return () => run.stop();
+  }, [leaving, b.id]);
   return (
-    <div className={`blk${isLate(b) ? " late" : ""}${writing ? " writing" : ""}${fresh ? " fresh" : ""}`} data-b={b.id}>
+    <div ref={box} className={`blk${old ? " old" : ""}${isLate(b) ? " late" : ""}${writing ? " writing" : ""}${fresh ? " fresh" : ""}`} data-b={b.id}>
       <h3>{b.title}</h3>
       {ui !== undefined && (
         <div className="body iu-body">
@@ -82,8 +100,40 @@ export function withStream(note: NoteDocument, stream: NoteStream): NoteDocument
   return { ...note, sections, blocks };
 }
 
+/** Old blocks the new note has just replaced. They stay for the moment it takes them to fold away. */
+function useLeaving(note: NoteDocument) {
+  const before = useRef(note);
+  const [gone, setGone] = useState<NoteBlock[]>([]);
+  const left = useRef<{ gone: NoteBlock[]; sections: NoteDocument["sections"] }>({ gone: [], sections: [] });
+  let list = gone;
+  if (before.current !== note) {
+    const ids = new Set(note.blocks.map((b) => b.id));
+    const fresh = before.current.blocks.filter((b) => b.old && !ids.has(b.id));
+    // Only while one block after another is replaced. When everything changes at once, nothing is held back.
+    if (fresh.length && note.blocks.some((b) => !b.old)) list = [...gone.filter((b) => !ids.has(b.id)), ...fresh];
+    left.current = { gone: list, sections: [...before.current.sections, ...left.current.sections] };
+    before.current = note;
+  }
+  useLayoutEffect(() => void (left.current.gone !== gone && setGone(left.current.gone)));
+  const done = useCallback((id: string) => {
+    left.current = { ...left.current, gone: left.current.gone.filter((b) => b.id !== id) };
+    setGone(left.current.gone);
+  }, []);
+  if (!list.length) return { note, leaving: null, done };
+  const firstOld = note.blocks.findIndex((b) => b.old);
+  const at = firstOld < 0 ? note.blocks.length : firstOld;
+  const sections = [...note.sections];
+  for (const b of list) {
+    if (sections.some((s) => s.id === b.section)) continue;
+    const s = left.current.sections.find((x) => x.id === b.section);
+    const next = sections.findIndex((x) => note.blocks.some((k) => k.old && k.section === x.id));
+    if (s) sections.splice(next < 0 ? sections.length : next, 0, s);
+  }
+  return { note: { ...note, sections, blocks: [...note.blocks.slice(0, at), ...list, ...note.blocks.slice(at)] }, leaving: new Set(list.map((b) => b.id)), done };
+}
+
 export const Note = memo(function Note({
-  note,
+  note: given,
   stream,
   onUiRendered,
 }: {
@@ -92,6 +142,7 @@ export const Note = memo(function Note({
   stream: NoteStream;
   onUiRendered?: (blockId: string) => void;
 }) {
+  const { note, leaving, done } = useLeaving(given);
   const p = note.palette;
   const colors = p && {
     "--theme": p.theme, "--theme-soft": p.themeSoft, "--c1": p.c1, "--c1-soft": p.c1Soft,
@@ -104,10 +155,10 @@ export const Note = memo(function Note({
         const blocks = note.blocks.filter((b) => b.section === s.id);
         if (!blocks.length) return null;
         return (
-          <section key={s.id} className={`part sec-${s.id}`} data-sec={s.id}>
+          <section key={s.id} className={`part sec-${s.id}${blocks.every((b) => b.old) ? " old" : ""}`} data-sec={s.id}>
             <h2>{s.title}</h2>
             {blocks.map((b) => (
-              <Block key={b.id} b={b} writing={pen?.id === b.id} fresh={pen?.id === b.id && !pen.before} stream={stream} onUiRendered={onUiRendered} />
+              <Block key={b.id} b={b} writing={pen?.id === b.id} fresh={pen?.id === b.id && !pen.before} old={!!b.old} leaving={leaving?.has(b.id) ? done : undefined} stream={stream} onUiRendered={onUiRendered} />
             ))}
           </section>
         );

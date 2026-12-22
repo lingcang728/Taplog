@@ -67,6 +67,7 @@
  * constant everywhere (straight edges AND corners, < 0.015px deviation).
  * Configure via `--r` (outer radius), `--bw` (stroke width), `--bc` (stroke color). */
 .thumb::after,
+.mini-lens::after,
 .pop::after,
 .menu::after,
 .hist-pop::after,
@@ -284,6 +285,11 @@ svg.i:has(path[d="M21 12a9 9 0 1 1-6.219-8.56"]) { animation: spin 1s linear inf
 .tile:focus-visible { --r: var(--r-tile); --bw: var(--stroke-ring); --bc: var(--main); }
 .tile .i { width: 24px; height: 24px; }
 .tile.on { background: var(--main); color: #fff; }
+.pop.from-left { right: auto; left: 0; transform-origin: top left; }
+.settings { display: grid; gap: 16px; margin: 0 2px; transition: opacity .2s; }
+.setting > span { display: block; margin-bottom: 7px; font-size: 14px; font-weight: 600; } .setting > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.setting .chip { --h: 34px; } .setting .chip.on { background: var(--main); color: #fff; }
+.pop p.bad { color: var(--rec-dark); }
 .pop select { width: 100%; --h: 38px; border: 0; background: var(--soft); font: inherit; color: var(--ink); padding: 0 16px; appearance: none; text-overflow: ellipsis; vertical-align: top; }
 .pop { transform-origin: top right; } .menu { transform-origin: top left; }
 .menu { left: 0; top: 44px; width: 184px; padding: var(--pad-menu); border-radius: var(--r-menu); --r: var(--r-menu); }
@@ -316,6 +322,13 @@ svg.i:has(path[d="M21 12a9 9 0 1 1-6.219-8.56"]) { animation: spin 1s linear inf
 #page > .left nav a { color: var(--ink2); text-decoration: none; line-height: 1.45; font-size: 14px; }
 #page > .left nav a:hover { color: var(--main); }
 #page > .left nav a.on { color: var(--main); font-weight: 700; }
+/* While the note grows: every part with its blocks, new ones fading in as the pen starts them. */
+#page > .left nav.growing { gap: 9px; min-height: 0; scrollbar-width: none; }
+#page > .left nav.growing a { color: var(--ink); font-weight: 700; animation: written .32s ease-out; transition: color .3s, opacity .6s; }
+#page > .left nav.growing a:not(:first-child):not(.line) { margin-top: 13px; }
+#page > .left nav.growing a.line { color: var(--ink2); font-weight: 400; }
+#page > .left nav.growing a.on { color: var(--main); font-weight: 600; }
+#page > .left nav.growing a.old { opacity: .45; }
 .btns { display: flex; gap: 8px; }
 /* Opaque, so while the note grows out of its thumbnail nothing behind it shows through. */
 #note { position: relative; background: var(--paper); padding: 26px 0 150px; min-width: 0; min-height: 100vh; }
@@ -344,6 +357,13 @@ svg.i:has(path[d="M21 12a9 9 0 1 1-6.219-8.56"]) { animation: spin 1s linear inf
   12% { transform: translateY(-8px); opacity: 1; animation-timing-function: cubic-bezier(.3, 0, .6, 1); }
   26% { transform: translateY(0); opacity: .55; }
 }
+/* Waiting for the first words: two steps, each with what is really going on. */
+.waiting { list-style: none; width: fit-content; max-width: 100%; margin: 0 auto; padding: 22vh 0 0; display: grid; gap: 24px; }
+.waiting li { display: flex; gap: 14px; transition: opacity .3s; } .waiting li.next { opacity: .45; }
+.waiting .mark { width: 26px; height: 26px; flex: none; display: grid; place-items: center; color: var(--main); font-size: 22px; }
+.waiting .next .mark::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--ink2); }
+.waiting b { font-size: 18px; line-height: 26px; } .waiting p { margin: 3px 0 0; color: var(--ink2); font-size: 15px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.elapsed { margin-left: 10px; opacity: .75; font-variant-numeric: tabular-nums; }
 .bigwave { width: 260px; height: 88px; }
 .tipbox { position: fixed; z-index: 50; pointer-events: none; }
 .mousetip { display: flex; align-items: center; gap: 6px; --h: 30px; max-width: 360px; padding: 0 12px 0 9px; background: var(--ink); color: #fff; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -358,6 +378,11 @@ svg.i:has(path[d="M21 12a9 9 0 1 1-6.219-8.56"]) { animation: spin 1s linear inf
 .blk.fresh .iu-root > .iu-stack > *, .blk.fresh :is(.iu-stack, .iu-row, .iu-card) > *, .blk.fresh .iu-svg > *, .blk.fresh :is(.iu-table tr, .iu-code-line), .blk.fresh > h3 { animation: written .32s ease-out; }
 @keyframes written { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .blk.fresh * { animation: none !important; } }
+/* The version that is being replaced: pale and a little out of focus, still readable enough to know it. The
+   blur weighs bright pixels more, like the page edges, so the ink thins out and never turns grey and dirty. */
+.blk, .part > h2 { transition: opacity .7s ease-out; }
+.blk.old, .part.old > h2 { opacity: .5; filter: url(#old-note); }
+.blk.old { pointer-events: none; }
 /* The models draw for 17px text. Zoom keeps their layouts intact while everything gets smaller. */
 .body { zoom: .86; font-size: 17px; line-height: 1.75; }
 .body, .body * { overflow-wrap: break-word; }
@@ -405,6 +430,8 @@ g.playing { background: none !important; outline: var(--stroke-svg) solid var(--
 .spoken::-webkit-scrollbar { display: none; }
 .spoken p { margin: 0 0 14px; }
 .spoken p:last-child { margin-bottom: 0; }
+.spoken p.timed:not(:first-child) { margin-top: 24px; }
+.spoken button { display: block; margin-bottom: 2px; padding: 0; background: none; color: var(--ink2); font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; opacity: .7; } .spoken button:hover { color: var(--main); opacity: 1; }
 .spoken span { transition: color .3s; }
 .spoken .now { color: var(--ink); }
 .spoken :is(.on, .linked) { color: var(--main); }
@@ -429,7 +456,8 @@ g.playing { background: none !important; outline: var(--stroke-svg) solid var(--
 #stage .grab { cursor: grab; }
 body.scrubbing, body.scrubbing * { cursor: grabbing !important; user-select: none; }
 .grip { position: absolute; top: 0; bottom: 0; width: 12px; margin-left: -6px; cursor: ew-resize; touch-action: none; z-index: 4; }
-.mini-lens { position: absolute; z-index: 2; pointer-events: none; border-radius: 11px; background: rgb(20 33 43 / .07); }
+/* The part of the note on screen: a plain frame, moved by transform only. */
+.mini-lens { position: absolute; z-index: 2; left: 0; top: 0; pointer-events: none; will-change: transform; border-radius: var(--r-lens); corner-shape: var(--corner); background: rgb(20 33 43 / .05); --r: var(--r-lens); --bw: var(--stroke-thin); --bc: rgb(20 33 43 / .42); }
 .rail-handle { position: absolute; z-index: 3; --h: 18px; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 2.3px; background: #8B979E; touch-action: none; }
 .rail-handle.dragging { background: #69767E; }
 .rail-grip-lines { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 2.3px; pointer-events: none; }
@@ -437,6 +465,15 @@ body.scrubbing, body.scrubbing * { cursor: grabbing !important; user-select: non
 .rail-handle:not([data-glass-ready]) .rail-grip-lines i { background: #fff; }
 .vidbox { overflow: hidden; flex: none; }
 #page > .rail video { width: 100%; aspect-ratio: 16/9; border-radius: var(--r-video); background: #000; display: block; }
+
+/* ---------- The final note is ready ---------- */
+/* Behind the bar, so the sign and the pieces come out of it. */
+/* Cut off at the middle of the bar: the sign comes from behind it and never shows below. */
+.finale { clip-path: inset(-100vh -50vw -26px); position: absolute; z-index: -1; left: 0; right: 0; bottom: 100%; display: grid; justify-items: center; pointer-events: none; }
+.sign { margin-bottom: 12px; display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 24px 0 20px; background: var(--main); color: #fff; font-size: 18px; font-weight: 700; border-radius: var(--r-md); corner-shape: var(--corner); transform-origin: 50% 160%; }
+.sign .i { width: 24px; height: 24px; }
+.burst { position: absolute; left: 50%; bottom: 6px; } .burst svg { position: absolute; will-change: transform; }
+#bar .cap.ready { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 
 /* ---------- Bottom bar ---------- */
 #bar { position: fixed; z-index: 30; bottom: 20px; left: 50%; translate: -50% 0; width: min(600px, var(--note, 100vw)); }
@@ -451,7 +488,7 @@ body.scrubbing, body.scrubbing * { cursor: grabbing !important; user-select: non
 .cap.busy { display: flex; align-items: center; gap: 10px; }
 .meter { --h: 4px; flex: none; margin-left: auto; width: 72px; background: #3A4B57; overflow: hidden; }
 .meter i { --h: 4px; display: block; background: #fff; transform-origin: left; }
-#bar .askb { background: var(--q); color: var(--ink); } #bar .askb:hover { background: #FFB700; }
+#bar .askb { background: #fff; color: var(--ink); } #bar .askb:hover { background: var(--soft2); }
 /* The card keeps its edges; only the lines inside fade where there is more to scroll. */
 #script { background: var(--ink); color: #C7D1D8; border-radius: var(--r-sheet); margin-bottom: 8px; position: relative; z-index: 0; overflow: hidden; }
 #script > .morph-in { max-height: 46vh; overflow-y: auto; padding: 18px 24px; scrollbar-width: none; }
@@ -459,8 +496,8 @@ body.scrubbing, body.scrubbing * { cursor: grabbing !important; user-select: non
 #bar .cap:focus-visible { outline: none; color: #fff; }
 #script button { display: block; text-align: left; width: 100%; padding: 4px 0; line-height: 1.55; } #script button:hover, #script .now { color: #fff; } #script .now { font-weight: 700; }
 #bar .in.red, #bar .in.yel { --h: 68px; padding: 0 16px; }
-#bar .in.red { background: var(--rec); } #bar .in.yel { background: var(--q); color: var(--ink); }
-#bar .in.red :is(.big, .big.stop:hover) { background: #fff; color: var(--rec); } #bar .in.yel .round { color: #fff; }
+#bar .in.red { background: var(--rec); } #bar .in.plain { background: #fff; color: var(--ink); }
+#bar .in.red :is(.big, .big.stop:hover) { background: #fff; color: var(--rec); } #bar .in.plain .round { color: #fff; } #bar .in.plain .alert > .i { color: var(--rec); } #bar .in.plain .pill { background: var(--soft); }
 /* Coloured glass at rest is a touch lighter and more vivid than its flat colour (--glass-lift, --glass-chroma),
    and keeps it under the pointer: the glass itself answers hover and press with its own light. */
 .pill.rec[data-glass-host] { --fill: var(--rec); }
@@ -469,7 +506,7 @@ body.scrubbing, body.scrubbing * { cursor: grabbing !important; user-select: non
 #bar .in .big[data-glass-host] { --fill: var(--main); }
 #bar .in .big.stop[data-glass-host] { --fill: var(--rec); }
 #bar .in.red .big[data-glass-host] { --fill: #fff; }
-#bar .askb[data-glass-host] { --fill: var(--q); }
+#bar .askb[data-glass-host] { --fill: #fff; }
 :is(.pill.rec, #bar .in .round, #bar .askb)[data-glass-host] {
   background: oklch(from var(--fill) calc(l + var(--glass-lift)) calc(c * var(--glass-chroma)) h);
 }
@@ -549,7 +586,7 @@ body.sizing, body.sizing * { cursor: ew-resize !important; user-select: none; }
 .me-acts .recall-btn { width: 30px; height: 30px; background: none; color: var(--ink2); transition: background .16s, color .16s; flex: none; }
 .me-acts .recall-btn .i { width: 15px; height: 15px; }
 .me-acts .recall-btn:hover { background: #fff; color: var(--rec); }
-.me { align-self: flex-end; background: var(--q); --h: 40px; min-height: var(--h); line-height: 24px; padding: 8px 18px; max-width: 82%; font-weight: 600; overflow-wrap: anywhere; }
+.me { align-self: flex-end; background: #fff; --h: 40px; min-height: var(--h); line-height: 24px; padding: 8px 18px; max-width: 82%; font-weight: 600; overflow-wrap: anywhere; }
 .me.multi { line-height: 1.65; border-radius: var(--r-bubble); corner-shape: var(--corner); clip-path: none; padding: 10px 18px; }
 .ai { line-height: 1.7; } .ai p { margin: 0 0 11px; } .ai code { font: .94em ui-monospace, "SF Mono", Menlo, monospace; }
 @keyframes ai-reveal {
@@ -651,15 +688,11 @@ body.asking #bar { width: min(600px, var(--note, 100vw)); }
 .eblur { position: absolute; inset: 0; pointer-events: none; --fade: var(--paper, #fff); }
 .eblur.top { --dir: to top; --veil: var(--veil-top); }
 .eblur.low { --dir: to bottom; --veil: var(--veil-low); }
-/* Each layer (its filter set in EdgeBlur) covers a band of three sevenths: it eases in, holds, and hands over to
-   the next, which blurs twice as much. Neighbouring bands differ by one step, so no sharp line shows through a
-   blurred one as a halo. Opacity sits on the layer itself, not a parent, so the backdrop stays reachable. */
-.eblur i { position: absolute; inset: 0; --u: calc(100% / 7); opacity: var(--blur-k);
-  mask-image: linear-gradient(var(--dir), transparent calc(var(--n) * var(--u)), #000 calc((var(--n) + 1) * var(--u)),
-    #000 calc((var(--n) + 2) * var(--u)), transparent calc((var(--n) + 3) * var(--u))); }
-.eblur i:nth-child(1) { --n: 0; } .eblur i:nth-child(2) { --n: 1; } .eblur i:nth-child(3) { --n: 2; }
-.eblur i:nth-child(4) { --n: 3; } .eblur i:nth-child(5) { --n: 4; }
-.eblur i:nth-child(6) { --n: 5; mask-image: linear-gradient(var(--dir), transparent calc(5 * var(--u)), #000 calc(6 * var(--u))); }
+/* The light layer (its filter set in EdgeBlur) eases in first, the strong one over it toward the edge. Opacity
+   sits on the layer itself, not a parent, so the backdrop stays reachable. */
+.eblur i { position: absolute; inset: 0; opacity: var(--blur-k); mask-image: linear-gradient(var(--dir), transparent 4%, #000 42%); }
+.eblur i:last-of-type { mask-image: linear-gradient(var(--dir), transparent 38%, #000 80%); }
+.pagefade.moving .eblur i:last-of-type { display: none; }
 /* The wash starts at once and eases toward --veil at the edge, so text turns paler before it turns soft. */
 .eblur::after { content: ""; position: absolute; inset: 0; opacity: var(--blur-k);
   background: linear-gradient(var(--dir),

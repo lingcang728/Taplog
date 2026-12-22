@@ -1,4 +1,4 @@
-import type { LiveQuestion, ResolvedCitation, TalkDetailResponse, TalkMeta } from "./types";
+import type { LiveQuestion, ResolvedCitation, Settings, TalkDetailResponse, TalkMeta } from "./types";
 
 async function call<V>(path: string, init?: RequestInit): Promise<V> {
   const r = await fetch(`/api${path}`, init);
@@ -27,6 +27,11 @@ export const api = {
     }).then((r) => r.talk),
   rename: (id: string, title: string) => call(`/talks/${id}`, json("PATCH", { title })),
   rewrite: (id: string, again: boolean) => call(`/talks/${id}/rewrite`, json("POST", { again })),
+  /** Leaves the unfinished rewrite; the note from before stays. */
+  stopRewrite: (id: string) => call(`/talks/${id}/stop`, { method: "POST" }),
+  previous: (id: string) => call(`/talks/${id}/previous`, { method: "POST" }),
+  settings: () => call<Settings>("/settings"),
+  saveSettings: (change: Partial<Settings>) => call<Settings>("/settings", json("PUT", change)),
   remove: (id: string) => call(`/talks/${id}`, { method: "DELETE" }),
   thumb: (id: string, png: Blob) => call(`/talks/${id}/thumb`, { method: "PUT", body: png }),
 };
