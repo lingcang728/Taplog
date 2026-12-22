@@ -13,7 +13,6 @@ export function runtimeMain(): void {
   var stateStore: any[] = [];
   var handlers: Record<string, Record<string, (...args: any[]) => void>> = Object.create(null);
   var currentProgram: string | null = null;
-  var counter = 0;
   var hookIndex = 0;
   var running = false;
   var pendingRun = false;
@@ -51,9 +50,11 @@ export function runtimeMain(): void {
     });
   } catch (e) {}
 
+  /** Handlers of the nodes built in this run, until every node has its name. */
+  var bound = new WeakMap<object, Record<string, (...args: any[]) => void>>();
+
   function h(tag: string, props: Record<string, any> | null): any {
     var children = Array.prototype.slice.call(arguments, 2);
-    var vid = "n" + counter++;
     var p: Record<string, any> = {};
     var hs: Record<string, (...args: any[]) => void> | null = null;
     if (props) {
@@ -68,7 +69,6 @@ export function runtimeMain(): void {
         }
       }
     }
-    if (hs) handlers[vid] = hs;
 
     var flat: any[] = [];
     (function push(list: any[]): void {
@@ -81,9 +81,25 @@ export function runtimeMain(): void {
       }
     })(children);
 
-    var node: any = { t: tag, p: p, c: flat, v: vid };
-    if (hs) node.e = Object.keys(hs);
+    var node: any = { t: tag, p: p, c: flat, v: "" };
+    if (hs) {
+      node.e = Object.keys(hs);
+      bound.set(node, hs);
+    }
     return node;
+  }
+
+  /**
+   * Names each node by its place in the tree. A block grows at its end while it is written, so what is
+   * already there keeps its name, and the page keeps the element, its state and its position.
+   */
+  function name(node: any, path: string): void {
+    node.v = path;
+    var hs = bound.get(node);
+    if (hs) handlers[path] = hs;
+    for (var i = 0; i < node.c.length; i++) {
+      if (typeof node.c[i] === "object") name(node.c[i], path + "." + i);
+    }
   }
 
   function useState(initial: any): [any, (next: any) => void] {
@@ -149,7 +165,6 @@ export function runtimeMain(): void {
     running = true;
     pendingRun = false;
     try {
-      counter = 0;
       hookIndex = 0;
       for (var k in handlers) delete handlers[k];
 
@@ -179,6 +194,7 @@ export function runtimeMain(): void {
         post({ type: "runtime-error", phase: "run", message: String((e && e.message) || e) });
         return;
       }
+      if (tree) name(tree, "0");
       post({ type: "tree", tree: tree });
     } finally {
       running = false;

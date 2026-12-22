@@ -13,6 +13,14 @@ function esc(s: unknown): string {
   });
 }
 
+let reader: HTMLTextAreaElement | undefined;
+/** Models write "caf&eacute;" now and then. A textarea reads such names and never makes elements of them. */
+export function unescape(s: string): string {
+  if (!/&#?\w+;/.test(s) || typeof document === "undefined") return s;
+  reader ??= document.createElement("textarea");
+  return s.replace(/&#?\w{2,10};/g, (m) => ((reader!.innerHTML = m), reader!.value));
+}
+
 function balanceInline(s: string): string {
   let out = s;
   if ((out.match(/\*\*/g) || []).length % 2 === 1) out += "**";
@@ -22,7 +30,7 @@ function balanceInline(s: string): string {
 
 /** Models sometimes slip inline HTML into Text children; turn common tags into Markdown, drop the rest. */
 function softenInlineHtml(raw: unknown): string {
-  return (raw === null || raw === undefined ? "" : String(raw))
+  return unescape(raw === null || raw === undefined ? "" : String(raw))
     .replace(/<\s*\/?\s*(?:strong|b)\b[^>]*>/gi, "**")
     .replace(/<\s*\/?\s*(?:em|i)\b[^>]*>/gi, "*")
     .replace(/<\s*\/?\s*code\b[^>]*>/gi, "`")
@@ -46,6 +54,8 @@ export function renderInline(raw: unknown): string {
 
   text = text.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   text = text.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
+
+  text = text.replace(/~~([^~\n]+)~~/g, "<del>$1</del>");
 
   text = text.replace(/\u0000(\d+)\u0000/g, (_m, idx: string) => "<code>" + codes[Number(idx)] + "</code>");
   return text;

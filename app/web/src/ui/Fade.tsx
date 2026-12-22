@@ -36,13 +36,16 @@ export function useFade(ref: RefObject<HTMLElement | null>, on = true, size?: nu
   }, [on, ref.current]);
 }
 
-/** Six blur steps per edge, as fractions of that edge's largest blur; each step doubles the one before. */
-const STEPS = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1];
+/**
+ * Two blur steps per edge, as fractions of that edge's largest blur. Every layer reads back what is behind it
+ * on each frame of a scroll: six per edge across the window halved the frame rate. Two, only over the text,
+ * under the same wash of the surface colour, look the same and cost next to nothing.
+ */
+const STEPS = [0.3, 1];
 
 /**
  * A progressive blur toward one edge: the content washes toward the surface colour (`--fade`) from the strip's
- * start, while six layers, each blurring twice as much as the one before, take over band by band. The layers
- * use the filters from EdgeBlurFilters.
+ * start, while two layers take over one after the other. The layers use the filters from EdgeBlurFilters.
  */
 export function EdgeBlur({ edge, className = "" }: { edge: "top" | "low"; className?: string }) {
   return (
@@ -75,6 +78,11 @@ export function EdgeBlurFilters() {
   );
   return (
     <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden>
+      <filter id="old-note" x="-0.02" y="-0.02" width="1.04" height="1.04" colorInterpolationFilters="linearRGB">
+        {power(t.p)}
+        <feGaussianBlur stdDeviation="1.1" />
+        {power(1 / t.p)}
+      </filter>
       {(["low", "top"] as const).flatMap((edge) =>
         STEPS.map((f, i) => (
           <filter key={`${edge}${i}`} id={`eblur-${edge}-${i + 1}`} x="0" y="0" width="1" height="1" colorInterpolationFilters="linearRGB">
@@ -91,38 +99,62 @@ export function EdgeBlurFilters() {
 /**
  * The same edges for the page itself, which scrolls the window. Two progressive blurs sit over the content
  * but under the side columns and the bottom bar; the lower one reaches under the bar to the window's edge, so
- * the note passes beneath the bar instead of being cut off above it.
+ * the note passes beneath the bar instead of being cut off above it. They are only as wide as the text,
+ * `over`, and while the page moves one layer per edge is enough.
  */
-export function PageFade() {
+export function PageFade({ over, only }: { over: string; only?: "low" }) {
+  // The note stands on its own surface, which its edges wash out into.
+  const sheet = over === "#note" ? " sheet" : "";
   const top = useRef<HTMLDivElement>(null);
   const low = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let raf = 0;
+    let still = 0;
+    let place = "";
+    const edges = [top.current, low.current].filter((e) => e !== null);
     const update = () => {
       raf = 0;
+      // Offsets, not the drawn box: opening a talk scales the note for a moment.
+      const text = document.querySelector<HTMLElement>(over);
+      const at = text ? `${text.offsetLeft - scrollX}px ${text.offsetWidth}px` : "";
+      if (at && at !== place) {
+        place = at;
+        const [left, width] = at.split(" ");
+        for (const e of edges) Object.assign(e.style, { left, width });
+      }
       const end = document.documentElement.scrollHeight - innerHeight;
-      top.current?.classList.toggle("on", scrollY > 1);
+      // Not before the surface itself has reached the window's edge: above it there is nothing to fade.
+      top.current?.classList.toggle("on", scrollY > Math.max(1, text?.offsetTop ?? 0));
       low.current?.classList.toggle("on", end - scrollY > 1);
     };
     const soon = () => (raf ||= requestAnimationFrame(update));
+    const moved = () => {
+      if (!still) edges.forEach((e) => e.classList.add("moving"));
+      clearTimeout(still);
+      still = window.setTimeout(() => ((still = 0), edges.forEach((e) => e.classList.remove("moving"))), 160);
+      soon();
+    };
     update();
-    addEventListener("scroll", soon, { passive: true });
+    addEventListener("scroll", moved, { passive: true });
     addEventListener("resize", soon);
     const grow = new ResizeObserver(soon);
     grow.observe(document.body);
     return () => {
-      removeEventListener("scroll", soon);
+      removeEventListener("scroll", moved);
+      clearTimeout(still);
       removeEventListener("resize", soon);
       grow.disconnect();
       cancelAnimationFrame(raf);
     };
-  }, []);
+  }, [over]);
   return (
     <>
-      <div ref={top} className="pagefade top" aria-hidden>
-        <EdgeBlur edge="top" />
-      </div>
-      <div ref={low} className="pagefade low" aria-hidden>
+      {only !== "low" && (
+        <div ref={top} className={`pagefade top${sheet}`} aria-hidden>
+          <EdgeBlur edge="top" />
+        </div>
+      )}
+      <div ref={low} className={`pagefade low${sheet}`} aria-hidden>
         <EdgeBlur edge="low" />
       </div>
     </>

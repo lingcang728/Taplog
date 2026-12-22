@@ -46,7 +46,6 @@ const UI_FORBIDDEN: Array<[RegExp, string]> = [
   [/sessionStorage/i, "Forbidden sessionStorage"],
   [/\beval\s*\(/i, "Forbidden eval()"],
   [/new\s+Function/i, "Forbidden new Function"],
-  [/new\s+Function/i, "Forbidden new Function"],
   [/\bimport\s*\(/i, "Forbidden dynamic import()"],
   [/\bsetTimeout\s*\(/i, "Forbidden setTimeout()"],
   [/\bsetInterval\s*\(/i, "Forbidden setInterval()"],
@@ -103,6 +102,48 @@ const UI_COLOR_TOKENS = new Set([
   "exampleSoft",
 ]);
 
+const cites = /\bs(\s*[=:]\s*)(["'])([^"']*)\2/g;
+
+/**
+ * A block is already on the page when it is finished, so small slips are put right here instead of
+ * sending the block back and writing it again. Sentence numbers the model was never shown are taken
+ * out: a part without a sound is better than one that plays the wrong sound.
+ */
+export function repairUi(raw: string, shown: Set<number>, range: [number, number]): string {
+  let ui = sanitizeUiSource(raw).trim();
+  if (!ui) return "";
+  ui = ui
+    .replace(/https?:\/\/[^\s"'<)]+/gi, "")
+    .replace(new RegExp(EMOJI_RE.source, "gu"), "")
+    .replace(/(?<![-\w])(fill|stroke)(\s*=\s*)(["'])([^"']+)\3/g, (all, name, eq, q, v) =>
+      UI_COLOR_TOKENS.has(v.trim()) || v.includes("${") ? all : `${name}${eq}${q}${name === "fill" ? "soft2" : "ink2"}${q}`)
+    .replace(/(["'])#[0-9a-fA-F]{3,8}\1/g, "$1theme$1")
+    .replace(cites, (all, eq, q, v) => {
+      const m = /^\s*#?(\d+)(?:\s*[-–—,，~]\s*#?(\d+))?\s*$/.exec(v);
+      if (!m) return /\d/.test(v) && /^[\s#\d,，\-–—~]+$/.test(v) ? `s${eq}${q}${q}` : all;
+      const [a, b] = [Number(m[1]), Number(m[2] ?? m[1])].sort((x, y) => x - y);
+      return shown.has(a) && shown.has(b) ? `s${eq}${q}${a}-${b}${q}` : `s${eq}${q}${q}`;
+    });
+  // Only Markdown: give each paragraph its own part, so it can be heard as well.
+  if (!/<[A-Z][A-Za-z0-9]*\b/.test(ui))
+    ui = ui.split(/\n{2,}/).map((x) => x.trim()).filter(Boolean).map((x) => `<Text s="${range[0]}-${range[1]}">${x.replace(/^[#>\-*\s]+/, "").replace(/\s*\n\s*/g, " ")}</Text>`).join("\n");
+  if (!/\bs\s*[=:]\s*["']\d/.test(ui)) ui = ui.replace(/<([A-Z][A-Za-z0-9]*)\b(?:\s+s\s*=\s*(["'])\2)?/, `<$1 s="${range[0]}-${range[1]}"`);
+  return ui;
+}
+
+/** The words of a block without its markup, for blocks whose text version is missing. */
+export function uiText(ui: string, max = 400): string {
+  return ui
+    .replace(/\{\{[\s\S]*?\}\}/g, " ")
+    .replace(/<[A-Z][A-Za-z0-9]*\b((?:"[^"]*"|'[^']*'|\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}|[^>"'{])*)>/g, (_, attrs: string) =>
+      ` ${[...attrs.matchAll(/\b(?:label|value)\s*=\s*(?:"([^"]*)"|\{([^{}]*)\})/g)].map((m) => m[1] ?? m[2]).join(" ")} `)
+    .replace(/<\/?[A-Za-z][^>]*>/g, " ")
+    .replace(/\$\{[^}]*\}|\*\*|`/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+}
+
 /** Validates an Intelligent UI block: Markdown + {{ JS }} + JSX primitives with s="start-end" citations. */
 export function validateUi(ui: string, validSentenceIds?: Set<number>): string[] {
   const errors: string[] = [];
@@ -138,7 +179,7 @@ export function validateUi(ui: string, validSentenceIds?: Set<number>): string[]
 
   for (const m of ui.matchAll(/(?<![-\w])(?:fill|stroke)\s*=\s*["']([^"']+)["']/g)) {
     const token = m[1].trim();
-    if (!UI_COLOR_TOKENS.has(token)) {
+    if (!UI_COLOR_TOKENS.has(token) && !token.includes("${")) {
       errors.push(`Unknown color token "${token}" for fill/stroke (use palette tokens)`);
     }
   }

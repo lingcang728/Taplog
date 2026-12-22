@@ -130,6 +130,27 @@ export function writeNote(talkId: string, note: NoteDocument): void {
   }
 }
 
+const previousPath = (talkId: string) => path.join(talkDir(talkId), "note.previous.json");
+
+/** Keeps the finished note before a new one takes its place, so that "write again" can be undone. */
+export function keepPrevious(talkId: string): void {
+  const old = readNote(talkId, "final");
+  if (!old) return;
+  fs.writeFileSync(previousPath(talkId), JSON.stringify(old, null, 2), "utf8");
+  updateMeta(talkId, { hasPreviousNote: true });
+}
+
+/** Swaps the finished note with the one before it. Doing it twice changes nothing. */
+export function swapPrevious(talkId: string): boolean {
+  const now = readNote(talkId, "final");
+  if (!now || !fs.existsSync(previousPath(talkId))) return false;
+  const old = JSON.parse(fs.readFileSync(previousPath(talkId), "utf8")) as NoteDocument;
+  writeNote(talkId, old);
+  fs.writeFileSync(previousPath(talkId), JSON.stringify(now, null, 2), "utf8");
+  if (old.title && !readMeta(talkId)?.titleByUser) updateMeta(talkId, { title: old.title });
+  return true;
+}
+
 export function resolveNoteTimestamps(
   note: NoteDocument,
   sentences: TranscriptSentence[]

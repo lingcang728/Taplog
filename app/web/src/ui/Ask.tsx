@@ -148,15 +148,16 @@ function persistChats(talkId: string, store: TalkChats) {
 }
 
 /** Sentence numbers such as [#12, #15] become the play buttons, and [@b4] becomes a link to the note. */
-const prep = (s: string) =>
+const link = (s: string) =>
   s
+    .replace(/`(\[[#@][^\]`]*\])`/g, "$1")
     .replace(/\s*\[#[^\]]*\]?/g, "")
     // [@b4], and the forms models drift into: (@b-04), @b4.
     .replace(/\s*(?:\[@([\w-]+)\]|[（(]@([\w-]+)[）)]|@(b-?\d+)\b)/g, (_, a?: string, b?: string, c?: string) => ` [@](#blk-${(a ?? b ?? c)!.replace(/^b-?0*(\d+)$/, "b$1")})`)
     // The link goes after the sentence's full stop, so a stop never starts a line on its own.
-    .replace(/( \[@\]\(#blk-[\w-]+\))([。，；！？.,;!?])/g, "$2$1")
-    .replace(/\s*`\s*`/g, "")
-    .trim();
+    .replace(/( \[@\]\(#blk-[\w-]+\))([。，；！？.,;!?])/g, "$2$1");
+/** Code blocks stay as they are, also while they are still being written. */
+const prep = (s: string) => s.split(/(```[\s\S]*?(?:```|$))/).map((x, i) => (i % 2 ? x : link(x))).join("").trim();
 const plain = (s: string) => prep(s).replace(/ \[@\]\(#blk-[\w-]+\)/g, "");
 
 /** One button per place in the talk, not one per sentence. */

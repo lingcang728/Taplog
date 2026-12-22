@@ -27,12 +27,14 @@
 
 - `id`：块编号，全局唯一（如 `b1`、`b12`）。
 - `section`：所属节编号（如 `s1`）。
-- `title`：简短概念标题（约 ≤ 10 个词 / 中文短句），不要「X：Y」口号。标题由宿主显示，**不要在 `ui` 里重复它**。
+- `title`：一句说得明白的话（中文约 8–24 字，英文约 5–14 词），单看标题就知道在说谁或什么、发生了什么；不出谜语，不用半句话，不要「X：Y」口号。标题由宿主显示，**不要在 `ui` 里重复它**。
 - `topic`：1–4 个词的概念标签（中文 ≤ 8 字，如 `all-reduce`、`存算分离`）。同一概念的各块用同一个 `topic`。
 - `ui`：**Intelligent UI 源码字符串**（非空）。语法见第二节。
 - `plain`：2–4 条等价纯文字要点，每条 `{ text, s: [start, end] }`；信息量必须与 `ui` 严格等价（图里出现的数字、条件、对比、例子，`plain` 里也要有）。供文字纪要对照版、下一轮生成上下文与无障碍使用。
 - `sources`：整块的原文依据，`[{ sentences: [startId, endId], kind: "main" | "again" | "caveat" | "example" }]`，至少 1 条。句子编号必须是转写稿中真实存在的 ID；**绝不写时间戳**（时间由程序换算）。
 - `rev`：修订号，由宿主维护。
+
+Taplog app 里模型不直接写这个 JSON，而是边想边写一段纯文字，读者会看着它一行行出现；程序再把它变成上面的结构。`@@block 标题 | topic | 12-18, 31-33 caveat` 开一个块，下面是 `ui`，再用 `@@plain` 写等价要点。句子范围写在最前面，块从第一个字起就连得到对应的原声。完整约定见 `app/prompts/note-format.md`。
 
 ## 二、`ui` 源码语法
 
@@ -83,7 +85,7 @@
 
 ### 4. 语言与文本
 
-- 笔记语言跟随讲座：英文讲座用英文，中文讲座用中文；术语可保留原文。
+- 笔记语言默认跟随讲座，听众在设置里选了就用那一种：英文讲座用英文，中文讲座用中文；术语可保留原文。
 - 不用 emoji，不用 HTML 实体凑版式。
 - 不编造原文没有的数字、事实、代码或名字。
 - 一块聚焦一个关系或一张图，一屏能看懂；长内容收进 `plain` 或拆块。
@@ -107,6 +109,7 @@
 |---|---|---|
 | `Heading` | `level?: 2 \| 3 \| 4`（默认 `3`）；children 文本 | 块内小标题；不要用它重复块标题。 |
 | `Text` | `size?: "sm" \| "md" \| "lg"`（默认 `md`）；`tone?: "ink" \| "muted" \| "theme" \| "c1" \| "c2" \| "c3"`（默认 `ink`）；children 文本 | 正文。children 支持行内 Markdown（`**粗体**`、`*斜体*`、`` `代码` ``）。默认 17px、最小 16px（页面统一缩放 .86），不能通过 props 改字号。 |
+| `Bubble` | `side?: "left" \| "right"`（默认 `left`）；`who?: string`；`tone?: "soft" \| "theme" \| "c1" \| "c2" \| "c3"`；children 短句 | 一句说出来的话。对话、提问和回答、心里的话用它，左右各一边；直接放在 `Stack` 里。只写讲者说出来的或他转述的话，不替人编台词；同一个人连着说时只在第一句写 `who`；一块最多 4 句。 |
 | `Badge` | `tone?: "theme" \| "c1" \| "c2" \| "c3" \| "neutral"`（默认 `theme`）；children 短文本 | 短标签/胶囊。 |
 | `Stat` | `value: string \| number`；`label: string`；`tone?: "ink" \| "theme" \| "c1" \| "c2" \| "c3"`；自闭合 | 大数字 + 说明。 |
 | `Icon` | `name: string`（Lucide kebab-case 名，如 `cpu`、`layers`、`server`、`database`、`refresh-cw`、`git-branch`、`clock`、`alert-triangle`、`check`、`x`、`zap`、`shield`、`eye`、`users`、`user`、`search`、`arrow-right`）；`size?: "md" \| "big"`（24px / 40px，默认 `md`）；`tone?: "theme" \| "c1" \| "c2" \| "c3" \| "ink" \| "muted"`；自闭合 | 只用常见 Lucide 图标名；主角图标用 `size="big"`。 |
@@ -125,17 +128,23 @@
 
 ### SVG 图版
 
-`Svg` 只用于形状、空间、拓扑、路径、环形连线等几何本身承载意义的图。常规表格、对照、条形、气泡、步骤优先用上面的布局与展示原语。
+`Svg` 用于画场景（人、物件、界面放在一起）和形状、空间、拓扑、路径本身承载意义的图。常规表格、对照、条形、气泡、步骤优先用上面的布局与展示原语。
 
 | 原语 | Props | 说明 |
 |---|---|---|
-| `Svg` | `viewBox: string`（宽度写 `640`，如 `"0 0 640 360"`）；`label?: string`（图的读屏说明）；`bare?: boolean`（默认 `false`，宿主默认给浅底色图版）；children 只能是下表 6 种图元 | 一张精简的图；建议 ≤ 35 个图元。 |
+| `Svg` | `viewBox: string`（宽度写 `640`，如 `"0 0 640 360"`）；`label?: string`（图的读屏说明）；`bare?: boolean`（默认 `false`，宿主默认给浅底色图版）；children 只能是下表的图元 | 一张精简的图；建议 ≤ 35 个图元。宿主会按画出来的内容裁掉多余空白。 |
 | `Rect` | `x`、`y`、`width`、`height`；`rx?: number`；`fill?`；`stroke?`；`strokeWidth?`；`dash?`；`opacity?` | 矩形/圆角矩形。 |
 | `Circle` | `cx`、`cy`、`r`；`fill?`；`stroke?`；`strokeWidth?`；`opacity?` | 圆。 |
+| `Ellipse` | `cx`、`cy`、`rx`、`ry`；`fill?`；`stroke?`；`strokeWidth?`；`opacity?` | 椭圆：影子、水面、光圈。 |
 | `Line` | `x1`、`y1`、`x2`、`y2`；`stroke?`；`strokeWidth?`；`dash?` | 线段。 |
 | `Path` | `d`；`fill?`；`stroke?`；`strokeWidth?`；`dash?`；`opacity?` | 路径。 |
-| `Arrow` | `x1`、`y1`、`x2`、`y2`；`stroke?`；`strokeWidth?` | 箭头（宿主画线 + 箭头）。起终点落在节点边缘，不要插进圆心里。 |
+| `Arrow` | `x1`、`y1`、`x2`、`y2`；`bend?: number`（中段向旁边弯出多少，正负决定方向）；`stroke?`；`strokeWidth?`；`dash?` | 箭头（宿主画线 + 箭头）。起终点落在节点边缘，不要插进圆心里。 |
 | `SvgText` | `x`、`y`；`size?: number`（默认 16，**必须 ≥ 16**）；`fill?`；`anchor?: "start" \| "middle" \| "end"`；`weight?: 400 \| 600 \| 700`；children 文本 | 图内文字。 |
+| `Person` | `x,y`（中心），`size?: number`（高度，默认 120），`who?: string`（这个人的英文代号，如 `founder`、`wife`、`teacher`；同一个人全篇用同一个代号，长相就保持一致），`mood?: "happy" \| "sad" \| "angry" \| "worried" \| "surprised" \| "tired"`（讲到这种情绪时才写；不写时每个人有自己平常的脸），`look?: "left" \| "right"`，`tone?`（衣服颜色 token），以及长相：`hair?: "short" \| "swept" \| "long" \| "wavy" \| "bob" \| "bun" \| "ponytail" \| "braids" \| "curly" \| "afro" \| "mohawk" \| "bald" \| "beard" \| "cap" \| "scarf"`，`hat?: "beanie" \| "hardhat" \| "chef" \| "grad" \| "sunhat"`，`wear?: "plain" \| "shirt" \| "tie" \| "coat" \| "hoodie" \| "glasses" \| "headphones" \| "neckerchief" \| "apron" \| "labcoat" \| "overalls" \| "stripes" \| "turtleneck"`，`build?: "broad" \| "slim" \| "round" \| "tall"`，`age?: "child" \| "old"`；动作：`pose?: "bust" \| "stand" \| "walk" \| "sit"`（默认半身；站、走、坐是全身），`arms?: "down" \| "hold" \| "wave" \| "point" \| "think" \| "open"`（朝 `look` 的方向），`holding?`（手里拿的东西，写一个 lucide 图标名，如 `"book-open"`、`"smartphone"`、`"cup-soda"`）。人物在 `size` 高的框里，头顶在 `y - size/2` 附近，脚或下沿在 `y + size/2`，半身宽约为高的 0.7 倍。全身人物至少 160 高。名字和说明放在头顶上方 12 以上或地面线下方。半身至少 120 高。按这个人的身份和正在做的事选动作、衣着和手里的东西，不要每个人都是正面半身像。`<Person …>` 里面可以再放 `Path`、`Circle` 等，用人物自己的坐标（框为 -50 到 50，半身的头心在 (0,-31)、头半径约 12，肩在 y=-8）给他加上讲者提到的特征，例如胡子、背包、披风、手里的工具。**也可以完全不用 `Person`，自己用 `Path`、`Circle`、`Ellipse` 画人**：背影、只露一双手、远处的一群小人、趴在桌上的人、机器人、动物，只要更贴这个场景就自己画；画法和其他图一样，扁平、大块面、少线条，皮肤用 `skin-1`…`skin-5`，头发用 `hair-1`…`hair-4`。 | 扁平人物。人只在讲人的时候画。 |
+| `Frame` | `kind?: "window" \| "phone" \| "paper"`；`x`、`y`、`width`、`height`；`title?` | 画好的空窗口、手机或纸，内容画在它上面。 |
+| `Group` | `x`、`y`；`scale?`；`rotate?`（度）；`opacity?`；children 是图元 | 先在原点附近画好一个物件，再整体放到位置上。 |
+
+`Icon` 也能放进 `Svg`：写 `x`、`y`（中心）和数字 `size`，当作场景里的物件。
 
 **SVG 颜色**：`fill` / `stroke` 只接受以下 token 名（区分大小写），不接受 hex、rgb、CSS 变量或颜色名：
 
@@ -322,6 +331,7 @@
 
 ## 九、写完后自检
 
+- 每个块是不是都有一两句必要的讲解（为什么、什么条件下、意味着什么），而不只是图和标签？
 - 只看图、不看正文，能不能看懂七八成？有没有需要猜的隐喻、写满文字的方块列表、或只有「编号 + 一行字」？
 - 有没有先用一段话讲完、又用图再画一遍的重复？有没有超过两三行的正文段？
 - 每张图是否先想清了关系再选原语？数字、条件、对比是否都来自原文，没有编造或补全？

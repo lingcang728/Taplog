@@ -1,12 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { WebSocket } from "ws";
-import { LiveNotesController } from "./agents/live-notes-agent.js";
 import { probeMedia, RealtimeAsrSession, remuxMediaSeekable } from "./asr.js";
 import { broadcast, join } from "./hub.js";
 import { finishTalk } from "./jobs.js";
+import { TalkNotes } from "./talk-notes.js";
 import type { TranscriptSentence } from "./types.js";
-import { appendLog, appendSentence, ensureTalkDir, listTalks, readMeta, readNote, readTranscript, talkDir, updateMeta } from "./store.js";
+import { appendLog, ensureTalkDir, listTalks, readMeta, talkDir, updateMeta } from "./store.js";
 
 /**
  * One recording. It outlives the browser's socket, so a short disconnection loses nothing.
@@ -31,8 +31,7 @@ export class LiveSession {
   private s: Saved = { pcm: 0, media: 0, pcmBytes: 0, mediaBytes: 0 };
   private fd: number;
   private asr: RealtimeAsrSession;
-  private notes: LiveNotesController;
-  private sentences;
+  private notes: TalkNotes;
   private stopping = false;
   private socket: WebSocket | null = null;
   private grace: NodeJS.Timeout | null = null;
@@ -53,30 +52,20 @@ export class LiveSession {
     fs.ftruncateSync(this.fd, keepBytes);
     this.s.mediaBytes = keepBytes;
 
-    this.sentences = readTranscript(talkId);
+    this.notes = new TalkNotes(talkId);
     // Coming back after a restart: what was said but not yet written down is transcribed again at the end.
-    const heardTo = this.sentences.at(-1)?.endMs ?? 0;
+    const heardTo = this.notes.sentences.at(-1)?.endMs ?? 0;
     const resumedAt = this.s.pcmBytes / 32;
     if (resumedAt - heardTo > 1000) updateMeta(talkId, { gaps: [...(readMeta(talkId)?.gaps ?? []), [heardTo, resumedAt]] });
-    this.notes = new LiveNotesController(talkId, readNote(talkId, "live"), {
-      onBlockAdded: (note, block) => broadcast(talkId, { type: "note", note, added: block.id }),
-      onBlockReplaced: (note, block) => broadcast(talkId, { type: "note", note, replaced: block.id }),
-      onStream: (draft) => broadcast(talkId, { type: "note_stream", ...draft }),
-      onStreamEnd: (id) => broadcast(talkId, id === undefined ? { type: "note_stream_end" } : { type: "note_stream_end", id }),
-      onStatus: (status) => broadcast(talkId, { type: "notes_status", status }),
-    });
     this.asr = new RealtimeAsrSession(
       {
         onInterim: (text, startMs) => {
-          this.speaking = { text, startMs };
+          this.speaking = text ? { text, startMs } : null;
           broadcast(talkId, { type: "interim", text });
         },
         onFinal: (sentence) => {
           this.speaking = null;
-          this.sentences.push(sentence);
-          appendSentence(talkId, sentence);
-          broadcast(talkId, { type: "sentence", sentence });
-          if (this.notes.shouldTrigger(this.sentences)) this.notes.runRound(this.sentences).catch(() => {});
+          this.notes.hear(sentence);
         },
         onStatus: (status, problem, detail) => {
           this.asrStatus = { type: "asr_status", status, problem };
@@ -84,7 +73,7 @@ export class LiveSession {
           if (problem) appendLog(talkId, { kind: "asr", detail: { status, problem, detail } });
         },
       },
-      { sentences: this.sentences.length, offsetMs: this.s.pcmBytes / 32 }
+      { sentences: this.notes.sentences.length, offsetMs: this.s.pcmBytes / 32 }
     );
     this.asr.start();
   }
@@ -99,8 +88,9 @@ export class LiveSession {
   /** All finished sentences plus the one being spoken, so a question can be about right now. */
   heard(): TranscriptSentence[] {
     const now = this.speaking;
-    if (!now) return this.sentences;
-    return [...this.sentences, { id: this.sentences.length + 1, ...now, endMs: this.s.pcmBytes / 32 }];
+    const said = this.notes.sentences;
+    if (!now) return said;
+    return [...said, { id: said.length + 1, ...now, endMs: this.s.pcmBytes / 32 }];
   }
 
   attach(ws: WebSocket): void {
@@ -166,8 +156,7 @@ export class LiveSession {
     const gap = await this.asr.stop();
     fs.closeSync(this.fd);
     if (gap !== null && durationMs - gap >= 1000) updateMeta(this.talkId, { gaps: [...(readMeta(this.talkId)?.gaps ?? []), [gap, null]] });
-    await keepMedia(this.talkId);
-    await this.notes.waitForIdle();
+    await Promise.all([keepMedia(this.talkId), this.notes.close()]);
     sessions.delete(this.talkId);
     await finishTalk(this.talkId);
   }

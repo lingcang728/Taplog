@@ -83,6 +83,33 @@
 .iu-body .iu-card.iu-tone-example { background: var(--example-soft); }
 .iu-body .iu-card.iu-tone-none { background: transparent; padding: 0; }
 
+/* ---------- speech ---------- */
+
+.iu-body .iu-bubble-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 78%;
+}
+.iu-body .iu-bubble-row.is-right { align-self: flex-end; align-items: flex-end; margin-left: auto; }
+.iu-body .iu-bubble-who { font-size: 16px; color: var(--ink2); }
+.iu-body p.iu-bubble {
+  margin: 0;
+  padding: 11px 18px;
+  border-radius: var(--r-fig);
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 17px;
+  line-height: 1.55;
+}
+.iu-body .iu-bubble.iu-tone-theme { background: var(--theme-soft); }
+.iu-body .iu-bubble.iu-tone-c1 { background: var(--c1-soft); }
+.iu-body .iu-bubble.iu-tone-c2 { background: var(--c2-soft); }
+.iu-body .iu-bubble.iu-tone-c3 { background: var(--c3-soft); }
+/* In a card the bubble stands on the card's own colour. */
+.iu-body .iu-card .iu-bubble.iu-tone-soft { background: var(--paper); }
+
 /* ---------- typography ---------- */
 
 .iu-body .iu-heading {
@@ -455,6 +482,8 @@
 
 .late .iu-body .iu-figure:not(.is-bare) { background: var(--caveat-soft); }
 
+.iu-body .iu-rim { stroke: var(--soft); stroke-width: 6px; stroke-linejoin: round; paint-order: stroke; }
+.iu-body .iu-figure.is-bare .iu-rim { stroke: var(--sheet); }
 .iu-body .iu-svg {
   display: block;
   width: 100%;
@@ -463,6 +492,8 @@
 }
 
 .iu-body .iu-svg text { font-family: inherit; }
+
+.iu-body .iu-person { display: block; flex: none; }
 
 .iu-body .iu-unknown {
   padding: 10px 14px;

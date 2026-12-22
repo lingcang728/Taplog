@@ -62,6 +62,34 @@ function readBalancedBraces(src: string, start: number): { content: string; end:
   return null;
 }
 
+/**
+ * The finished part of a list that is still being written, such as `{[["a", "b"], ["c"`. Tables and code
+ * then grow line by line instead of appearing all at once when their last bracket arrives.
+ */
+function readPartialList(src: string, start: number): string | null {
+  let i = start + 1;
+  while (i < src.length && isWs(src[i])) i++;
+  if (src[i] !== "[") return null;
+  const from = i;
+  let depth = 0;
+  let good = -1;
+  for (; i < src.length; i++) {
+    const ch = src[i];
+    if (ch === '"' || ch === "'" || ch === "`") {
+      const quote = ch;
+      for (i++; i < src.length && src[i] !== quote; i++) if (src[i] === "\\") i++;
+      if (i >= src.length) break;
+      if (depth === 1) good = i + 1;
+    } else if (ch === "[" || ch === "{" || ch === "(") depth++;
+    else if (ch === "]" || ch === "}" || ch === ")") {
+      depth--;
+      if (depth === 1) good = i + 1;
+      if (depth <= 0) return src.slice(from, i + 1);
+    }
+  }
+  return good < 0 ? null : src.slice(from, good) + "]";
+}
+
 function readJsBlock(src: string, start: number): { content: string; end: number } | null {
   let i = start + 2;
   let depth = 0;
@@ -117,11 +145,19 @@ function isPartialCloseTag(src: string, p: number): boolean {
   );
 }
 
+const attrsExpr = (attrs: Array<[string, string]>) => "{" + attrs.map(([k, v]) => JSON.stringify(k) + ": " + v).join(", ") + "}";
+
 interface ParsedElement {
   expr: string;
   end: number;
   closed: boolean;
 }
+
+/** Attributes that hold a list, which can be shown line by line while it is written. */
+const LISTS = /^(?:rows|lines|head)$/;
+
+/** Names the block has declared in its `{{ }}` parts so far. */
+let declared = new Set<string>();
 
 function parseElement(src: string, start: number): ParsedElement | null {
   let p = start + 1;
@@ -134,9 +170,13 @@ function parseElement(src: string, start: number): ParsedElement | null {
   let selfClosing = false;
   let startTagDone = false;
 
+  /** A tag still being written shows nothing, except a table or a code list whose lines have begun. */
+  const unfinished = (): ParsedElement | null =>
+    attrs.some(([k]) => LISTS.test(k)) ? { expr: makeCall(name, attrsExpr(attrs), []), end: src.length, closed: false } : null;
+
   while (p < src.length) {
     while (p < src.length && isWs(src[p])) p++;
-    if (p >= src.length) return null;
+    if (p >= src.length) return unfinished();
     if (src[p] === "/" && src[p + 1] === ">") {
       selfClosing = true;
       p += 2;
@@ -149,24 +189,37 @@ function parseElement(src: string, start: number): ParsedElement | null {
       break;
     }
     const nm = /^[A-Za-z_][A-Za-z0-9_-]*/.exec(src.slice(p));
-    if (!nm) return null;
+    if (!nm) return unfinished();
     const key = nm[0];
     p += key.length;
     while (p < src.length && isWs(src[p])) p++;
+    // The value may be about to follow.
+    if (p >= src.length) return unfinished();
     let valueExpr = "true";
     if (src[p] === "=") {
       p++;
       while (p < src.length && isWs(src[p])) p++;
-      if (p >= src.length) return null;
+      if (p >= src.length) return unfinished();
       if (src[p] === '"' || src[p] === "'") {
         const q = src[p];
         p++;
         let val = "";
         let closedVal = false;
+        // `"${day * 20}%"` is worked out as well; a value that is nothing but one expression keeps its type.
+        const pieces: string[] = [];
+        const cut = () => (val && pieces.push(JSON.stringify(val)), (val = ""));
         while (p < src.length) {
           if (src[p] === "\\" && p + 1 < src.length) {
             val += src[p + 1];
             p += 2;
+            continue;
+          }
+          if (src[p] === "$" && src[p + 1] === "{") {
+            const r = readBalancedBraces(src, p + 1);
+            if (!r) return unfinished();
+            cut();
+            pieces.push("(" + r.content + ")");
+            p = r.end;
             continue;
           }
           if (src[p] === q) {
@@ -177,25 +230,33 @@ function parseElement(src: string, start: number): ParsedElement | null {
           val += src[p];
           p++;
         }
-        if (!closedVal) return null;
-        valueExpr = JSON.stringify(val);
+        if (!closedVal) return unfinished();
+        if (!pieces.length) valueExpr = JSON.stringify(val);
+        else {
+          cut();
+          valueExpr = pieces.length === 1 ? pieces[0] : "__join(" + pieces.join(", ") + ")";
+        }
       } else if (src[p] === "{") {
         const braced = readBalancedBraces(src, p);
-        if (!braced) return null;
+        if (!braced) {
+          const list = LISTS.test(key) ? readPartialList(src, p) : null;
+          if (list) attrs.push([key, "(" + list + ")"]);
+          return unfinished();
+        }
         valueExpr = "(" + braced.content + ")";
         p = braced.end;
       } else {
         const vm = /^[^\s>]+/.exec(src.slice(p));
-        if (!vm) return null;
+        if (!vm) return unfinished();
         valueExpr = JSON.stringify(vm[0]);
         p += vm[0].length;
       }
     }
     attrs.push([key, valueExpr]);
   }
-  if (!startTagDone) return null;
+  if (!startTagDone) return unfinished();
 
-  const propsExpr = "{" + attrs.map(([k, v]) => JSON.stringify(k) + ": " + v).join(", ") + "}";
+  const propsExpr = attrsExpr(attrs);
 
   if (selfClosing) {
     return { expr: makeCall(name, propsExpr, []), end: p, closed: true };
@@ -246,6 +307,8 @@ function parseElement(src: string, start: number): ParsedElement | null {
         }
         continue;
       }
+      // The very end: a tag may be about to start.
+      if (next === undefined) break;
       parts.push(JSON.stringify("<"));
       p++;
       continue;
@@ -260,8 +323,21 @@ function parseElement(src: string, start: number): ParsedElement | null {
       p = r.end;
       continue;
     }
+    // `{open ? "a" : "b"}` without the dollar sign, as in ordinary JSX. Only when it uses something the
+    // block has declared: a pair of braces in a sentence is just text.
+    if (ch === "{") {
+      const r = readBalancedBraces(src, p);
+      const uses = (code: string) => [...code.matchAll(/[A-Za-z_$][\w$]*/g)].some((m) => declared.has(m[0]));
+      // Still being written: wait for the end rather than show code.
+      if (!r && declared.size && (/^\{[\s!(]*\w*$/.test(src.slice(p)) || uses(src.slice(p)))) break;
+      if (r && uses(r.content)) {
+        parts.push("String((" + r.content + "))");
+        p = r.end;
+        continue;
+      }
+    }
     let q = p + 1;
-    while (q < src.length && src[q] !== "<" && !(src[q] === "$" && src[q + 1] === "{")) q++;
+    while (q < src.length && src[q] !== "<" && src[q] !== "{" && !(src[q] === "$" && src[q + 1] === "{")) q++;
     parts.push(JSON.stringify(src.slice(p, q)));
     p = q;
   }
@@ -305,6 +381,7 @@ function unwrapFencedBlocks(src: string): string {
 export function compile(source: string): CompileResult {
   const src = unwrapFencedBlocks(String(source || ""));
   const jsBlocks: string[] = [];
+  declared = new Set();
   const items: string[] = [];
   const blocks: CompileBlocks = { markdown: 0, jsx: 0, js: 0 };
   const n = src.length;
@@ -319,6 +396,8 @@ export function compile(source: string): CompileResult {
       const block = readJsBlock(src, k);
       if (!block) break;
       jsBlocks.push(block.content);
+      for (const m of block.content.matchAll(/\b(?:const|let|var|function)\s+(?:\[([^\]]*)\]|(\w+))/g))
+        (m[1] ?? m[2]).split(",").forEach((n) => declared.add(n.trim()));
       blocks.js++;
       i = block.end;
       continue;

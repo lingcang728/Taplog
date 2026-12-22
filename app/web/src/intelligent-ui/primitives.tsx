@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { animate } from "motion";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { reduced, spring } from "../lib/motion";
+import { Figure, HAIRS, looks, roomOf } from "./people";
 import { smoothPath } from "../lib/shape";
 import { cornerInset } from "../lib/tokens";
-import { iconSvg } from "../ui/Icon";
-import { markdownToHtml, renderInline } from "./markdown";
+import { iconInner, iconSvg } from "../ui/Icon";
+import { markdownToHtml, renderInline, unescape } from "./markdown";
 
 export interface VNode {
   t: string;
@@ -35,7 +38,7 @@ function childrenText(v: VNode): string {
     else if (typeof c === "number") out += String(c);
   }
   // Raw inline HTML (e.g. <strong>...</strong>) is forbidden; never show the literal tags.
-  return out.replace(/<\/?[a-zA-Z][^>]*>/g, "");
+  return unescape(out.replace(/<\/?[a-zA-Z][^>]*>/g, ""));
 }
 
 function cite(p: Record<string, any>): { "data-s"?: string; "data-k"?: string } {
@@ -68,17 +71,19 @@ const COLOR_TOKEN: Record<string, string> = {
   caveatMid: "var(--caveat-mid)",
   again: "var(--again)",
   againSoft: "var(--again-soft)",
+  "skin-1": "var(--skin-1)", "skin-2": "var(--skin-2)", "skin-3": "var(--skin-3)", "skin-4": "var(--skin-4)", "skin-5": "var(--skin-5)",
+  "hair-1": "var(--hair-1)", "hair-2": "var(--hair-2)", "hair-3": "var(--hair-3)", "hair-4": "var(--hair-4)",
   example: "var(--example)",
   exampleSoft: "var(--example-soft)",
-  q: "var(--q)",
-  qSoft: "var(--q-soft)",
+  q: "var(--main)",
+  qSoft: "var(--main-soft)",
 };
 
 function paint(v: unknown, fallback?: string): string | undefined {
   const token = str(v, "");
   if (!token) return fallback;
   if (token === "none" || token === "currentColor" || token === "transparent") return token;
-  return COLOR_TOKEN[token] ?? token;
+  return COLOR_TOKEN[token] ?? fallback ?? token;
 }
 
 function gap(v: unknown): "sm" | "md" | "lg" {
@@ -93,50 +98,7 @@ function tone(v: unknown, fallback: string): string {
   return v ? String(v) : fallback;
 }
 
-const SVG_PRIMS = new Set(["Rect", "Circle", "Line", "Path", "Arrow", "SvgText"]);
-
-/** Models occasionally put SvgText/Arrow directly at the top level without a <Svg> wrapper. */
-function implicitSvg(run: VNode[]) {
-  let maxX = 0;
-  let maxY = 0;
-  const bump = (x: number, y: number) => {
-    if (Number.isFinite(x)) maxX = Math.max(maxX, x);
-    if (Number.isFinite(y)) maxY = Math.max(maxY, y);
-  };
-  for (const v of run) {
-    const p = v.p || {};
-    const n = (k: string, d = 0) => num(p[k], d);
-    switch (v.t) {
-      case "Rect":
-        bump(n("x") + n("width"), n("y") + n("height"));
-        break;
-      case "Circle":
-        bump(n("cx") + n("r"), n("cy") + n("r"));
-        break;
-      case "Line":
-      case "Arrow":
-        bump(Math.max(n("x1"), n("x2")), Math.max(n("y1"), n("y2")));
-        break;
-      case "SvgText": {
-        const size = Math.max(16, n("size", 16));
-        const text = childrenText(v);
-        const x = n("x");
-        const width = p.anchor === "middle" ? text.length * size * 0.55 : p.anchor === "end" ? 0 : text.length * size * 0.6;
-        bump(x + width, n("y") + size * 0.4);
-        break;
-      }
-      case "Path":
-        for (const m of String(p.d || "").matchAll(/-?\d+(?:\.\d+)?/g)) {
-          const x = Number(m[0]);
-          maxX = Math.max(maxX, x);
-        }
-        break;
-    }
-  }
-  const width = Math.max(640, Math.ceil(maxX + 24));
-  const height = Math.max(140, Math.ceil(maxY + 24));
-  return { width, height };
-}
+const SVG_PRIMS = new Set(["Rect", "Circle", "Ellipse", "Line", "Path", "Arrow", "SvgText", "Group", "Person", "Frame"]);
 
 function renderChildren(v: VNode, fire: Fire): ReactNode {
   const out: ReactNode[] = [];
@@ -146,16 +108,29 @@ function renderChildren(v: VNode, fire: Fire): ReactNode {
     if (!svgRun.length) return;
     const run = svgRun;
     svgRun = [];
-    const { width, height } = implicitSvg(run);
-    out.push(
-      <figure className="iu-figure is-bare" key={"svg" + out.length}>
-        <svg className="iu-svg" viewBox={`0 0 ${width} ${height}`} role="img">
-          {run.map((c, i) => (
-            <SvgShape key={c.v || "s" + i} v={c} />
-          ))}
-        </svg>
-      </figure>
-    );
+    // People next to words, without a drawing around them: each stands on its own, whatever place it was given.
+    if (run.every((c) => c.t === "Person")) {
+      for (const c of run) {
+        const size = Math.min(160, num(c.p.size, 120));
+        out.push(
+          <svg className="iu-person" key={c.v || "p" + out.length} viewBox="-37 -50 74 100" style={{ width: size * 0.74, height: size }} {...cite(c.p)}>
+            <PersonShape p={{ ...c.p, x: 0, y: 0, size: 100 }} own={parts(c)} />
+          </svg>
+        );
+      }
+      return;
+    }
+    // An arrow between two cards has no drawing to stand in: it becomes an arrow of a readable size.
+    if (run.every((c) => c.t === "Arrow" || c.t === "Line")) {
+      const inRow = v.t === "Row";
+      if (run.some((c) => c.t === "Arrow")) {
+        const c = run.find((c) => c.t === "Arrow")!;
+        out.push(<Tree key={c.v || "a" + out.length} v={{ ...c, t: "Icon", p: { name: inRow ? "arrow-right" : "arrow-down", size: "big", tone: "muted", s: c.p.s, k: c.p.k }, c: [] }} fire={fire} />);
+      }
+      return;
+    }
+    // Other parts of a drawing without one around them get it here, and are laid out like any drawing.
+    out.push(<Drawing key={"svg" + out.length} v={{ t: "Svg", v: run[0].v, p: { bare: true }, c: run }} />);
   };
   for (let i = 0; i < kids.length; i++) {
     const c = kids[i];
@@ -290,28 +265,97 @@ function ArrowShape({ p }: { p: Record<string, any> }) {
   const y2 = num(p.y2, 0);
   const color = paint(p.stroke, "var(--ink)")!;
   const sw = num(p.strokeWidth, 2.5);
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const len = Math.hypot(dx, dy) || 1;
-  const ux = dx / len;
-  const uy = dy / len;
+  const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+  // `bend` pushes the middle of the line sideways; the head follows the end of the curve.
+  // More than this would be a hairpin beside its two ends, not a curve between them.
+  const bend = Math.max(-0.7 * len, Math.min(0.7 * len, num(p.bend, 0))) * 2;
+  const cx = (x1 + x2) / 2 - ((y2 - y1) / len) * bend;
+  const cy = (y1 + y2) / 2 + ((x2 - x1) / len) * bend;
+  const [fx, fy] = bend ? [cx, cy] : [x1, y1];
+  const run = Math.hypot(x2 - fx, y2 - fy) || 1;
+  const ux = (x2 - fx) / run;
+  const uy = (y2 - fy) / run;
   const head = Math.min(14, Math.max(8, len * 0.24));
   const half = head * 0.46;
   const bx = x2 - ux * head;
   const by = y2 - uy * head;
-  const px = -uy;
-  const py = ux;
-  const lx = bx + px * half;
-  const ly = by + py * half;
-  const rx = bx - px * half;
-  const ry = by - py * half;
+  const at = (a: number, b: number) => `${a.toFixed(2)},${b.toFixed(2)}`;
   return (
     <g>
-      <line x1={x1} y1={y1} x2={x2 - ux * head * 0.7} y2={y2 - uy * head * 0.7} style={{ stroke: color }} strokeWidth={sw} />
       <path
-        d={`M${x2.toFixed(2)},${y2.toFixed(2)} L${lx.toFixed(2)},${ly.toFixed(2)} L${rx.toFixed(2)},${ry.toFixed(2)} Z`}
-        style={{ fill: color }}
+        d={`M${at(x1, y1)} Q${at(bend ? cx : (x1 + x2) / 2, bend ? cy : (y1 + y2) / 2)} ${at(x2 - ux * head * 0.7, y2 - uy * head * 0.7)}`}
+        style={{ stroke: color, fill: "none" }}
+        strokeWidth={sw}
+        strokeDasharray={p.dash ? str(p.dash) : undefined}
       />
+      <path d={`M${at(x2, y2)} L${at(bx - uy * half, by + ux * half)} L${at(bx + uy * half, by - ux * half)} Z`} style={{ fill: color }} />
+    </g>
+  );
+}
+
+const parts = (v: VNode) => v.c?.filter((c): c is VNode => typeof c !== "string");
+
+/** A person; how they look and stand is in people.tsx. */
+function PersonShape({ p, own }: { p: Record<string, any>; own?: VNode[] }) {
+  const tone = str(p.tone, "theme");
+  return (
+    <g transform={`translate(${num(p.x, 0)} ${num(p.y, 0)}) scale(${num(p.size, 120) / 100})`}>
+      <Figure p={p} color={paint(tone, "var(--theme)")!} soft={paint(COLOR_TOKEN[`${tone}Soft`] ? `${tone}Soft` : "soft2")!}>
+        {/* What the note adds to this person, in the person's own coordinates. */}
+        {own?.map((c, i) => <SvgShape key={c.v || i} v={c} />)}
+      </Figure>
+    </g>
+  );
+}
+
+const LOW_WINDOW = 84;
+
+/** An empty screen, phone or sheet of paper. What is on it is drawn on top. */
+function FrameShape({ p }: { p: Record<string, any> }) {
+  const [x, y, w, h] = [num(p.x, 0), num(p.y, 0), num(p.width, 200), num(p.height, 140)];
+  const box = (a: number, b: number, c: number, d: number, r: number) => smoothPath(a, b, Math.max(1, c), Math.max(1, d), r * cornerInset());
+  const edge = { fill: "var(--paper)", stroke: "var(--line)" };
+  if (p.kind === "phone")
+    return (
+      <g>
+        <path d={box(x, y, w, h, 20)} style={{ fill: "var(--ink)" }} />
+        <path d={box(x + 6, y + 6, w - 12, h - 12, 15)} style={{ fill: "var(--paper)" }} />
+        <path d={`M${x + w / 2 - 14},${y + 15} h28`} style={{ stroke: "var(--ink)" }} strokeWidth={5} strokeLinecap="round" />
+      </g>
+    );
+  if (p.kind === "paper") {
+    const fold = Math.min(24, w / 4, h / 4);
+    return (
+      <g strokeWidth={2} strokeLinejoin="round">
+        <path d={`M${x},${y} H${x + w - fold} L${x + w},${y + fold} V${y + h} H${x} Z`} style={edge} />
+        <path d={`M${x + w - fold},${y} V${y + fold} H${x + w} Z`} style={{ fill: "var(--soft2)", stroke: "var(--line)" }} />
+      </g>
+    );
+  }
+  // Too low for a title bar and something under it: a plain box, its title above.
+  if (h < LOW_WINDOW)
+    return (
+      <g strokeWidth={2}>
+        <path d={box(x, y, w, h, 14)} style={edge} />
+        {p.title ? (
+          <text x={x + w / 2} y={y - 9} fontSize={16} textAnchor="middle" className="iu-rim" style={{ fill: "var(--ink2)", strokeWidth: 6 }}>
+            {str(p.title)}
+          </text>
+        ) : null}
+      </g>
+    );
+  return (
+    <g strokeWidth={2}>
+      <path d={box(x, y, w, h, 14)} style={edge} />
+      {[0, 1, 2].map((i) => (
+        <circle key={i} cx={x + 18 + i * 14} cy={y + 17} r={4} style={{ fill: "var(--line)" }} />
+      ))}
+      {p.title ? (
+        <text x={x + 64} y={y + 23} fontSize={16} style={{ fill: "var(--ink2)" }}>
+          {str(p.title)}
+        </text>
+      ) : null}
+      <path d={`M${x},${y + 34} H${x + w}`} style={{ stroke: "var(--line)" }} />
     </g>
   );
 }
@@ -363,6 +407,37 @@ function SvgShape({ v }: { v: VNode }) {
           {...cite(p)}
         />
       );
+    case "Ellipse":
+      return <ellipse cx={num(p.cx, 0)} cy={num(p.cy, 0)} rx={num(p.rx, 0)} ry={num(p.ry, 0)} style={svgStyle(p)} {...svgStroke(p)} {...cite(p)} />;
+    case "Group":
+      return (
+        <g
+          transform={`translate(${num(p.x, 0)} ${num(p.y, 0)}) rotate(${num(p.rotate, 0)}) scale(${num(p.scale, 1)})`}
+          style={svgStyle(p)}
+          {...cite(p)}
+        >
+          {renderSvgChildren(v)}
+        </g>
+      );
+    case "Person":
+      return <g {...cite(p)}><PersonShape p={p} own={parts(v)} /></g>;
+    case "Frame":
+      return <g {...cite(p)}><FrameShape p={p} /></g>;
+    case "Icon": {
+      // Placed by its middle, like everything a person would point at.
+      const size = p.size === "big" ? 56 : num(p.size, 40);
+      return (
+        <g
+          transform={`translate(${num(p.x, 0) - size / 2} ${num(p.y, 0) - size / 2}) scale(${size / 24})`}
+          style={{ stroke: paint(p.tone ?? p.stroke, "var(--theme)"), fill: "none" }}
+          strokeWidth={1.75}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          {...cite(p)}
+          dangerouslySetInnerHTML={{ __html: iconInner(str(p.name)) }}
+        />
+      );
+    }
     case "Line":
       return (
         <line
@@ -396,12 +471,14 @@ function SvgShape({ v }: { v: VNode }) {
           x={num(p.x, 0)}
           y={num(p.y, 0)}
           textAnchor={anchor}
-          fontSize={Math.max(16, num(p.size, 16))}
+          fontSize={Math.max(p.tight ? 13 : 16, num(p.size, 16))}
           fontWeight={num(p.weight, 400)}
+          className={p.rim ? "iu-rim" : undefined}
           style={{ fill: paint(p.fill, "var(--ink2)") }}
           {...cite(p)}
         >
-          {childrenText(v)}
+          {/* A label that tidy() broke into lines. */}
+          {Array.isArray(p.rows) ? p.rows.map((t: string, i: number) => <tspan key={i} x={num(p.x, 0)} dy={i ? "1.25em" : 0}>{t}</tspan>) : childrenText(v)}
         </text>
       );
     }
@@ -410,9 +487,241 @@ function SvgShape({ v }: { v: VNode }) {
   }
 }
 
+/** What a `When` shows inside a drawing are shapes like the others around it. */
+function shown(kids: Array<string | VNode>): Array<string | VNode> {
+  return kids.flatMap((k) => (typeof k === "string" || k.t !== "When" ? [k] : k.p.show ? shown(k.c || []) : []));
+}
+
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+const textWidth = (text: string, size: number, bold = false) => [...text].reduce((n, c) => n + (c > "\u2e80" ? size : size * (bold ? 0.6 : 0.55)), 0);
+const overlap = (a: Box, b: Box, room = 2) => a.x + room < b.x + b.w && a.x + a.w - room > b.x && a.y + room < b.y + b.h && a.y + a.h - room > b.y;
+
+/** The room a shape takes, for labels to keep clear of. `solid` things never carry a label; others may, if it fits. */
+function boxOf(k: VNode): (Box & { solid: boolean }) | null {
+  const n = (key: string, d = 0) => num(k.p[key], d);
+  const filled = k.p.fill !== undefined && !["none", "transparent"].includes(String(k.p.fill));
+  const bordered = k.p.stroke !== undefined && k.p.stroke !== "none";
+  switch (k.t) {
+    case "Rect":
+      return filled || bordered ? { x: n("x"), y: n("y"), w: n("width"), h: n("height"), solid: false } : null;
+    case "Frame":
+      return { x: n("x"), y: n("y"), w: n("width", 200), h: n("height", 140), solid: false };
+    case "Circle":
+      return filled ? { x: n("cx") - n("r"), y: n("cy") - n("r"), w: n("r") * 2, h: n("r") * 2, solid: false } : null;
+    case "Ellipse":
+      return filled ? { x: n("cx") - n("rx"), y: n("cy") - n("ry"), w: n("rx") * 2, h: n("ry") * 2, solid: false } : null;
+    case "Icon": {
+      const r = (k.p.size === "big" ? 56 : n("size", 40)) / 2;
+      return { x: n("x") - r, y: n("y") - r, w: r * 2, h: r * 2, solid: true };
+    }
+    case "Person": {
+      const size = n("size", 120);
+      const { body } = roomOf(k.p);
+      return { x: n("x") - size * body.r, y: n("y") + size * body.top, w: size * body.r * 2, h: size * (0.5 - body.top), solid: true };
+    }
+    case "Line":
+      // Only level lines, such as the ground: a label crossing one looks struck through.
+      return Math.abs(n("y1") - n("y2")) < 3 ? { x: Math.min(n("x1"), n("x2")), y: n("y1") - 2, w: Math.abs(n("x2") - n("x1")), h: 4, solid: true } : null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * Small slips in a drawing are put right here. Nothing covers a face: a label goes above the head
+ * instead, an object beside it. A label that would lie half over a shape, an icon, a line or an earlier
+ * label moves to the nearest free place; one that belongs into a box but is too wide for it is broken into
+ * two lines or set a little smaller. Labels are drawn last, so nothing drawn later hides them.
+ */
+export function tidy(given: Array<string | VNode>): Array<string | VNode> {
+  const kids = shown(given);
+  const nodes = kids.filter((k): k is VNode => typeof k !== "string");
+  const heads = nodes.flatMap((k) => {
+    if (k.t !== "Person") return [];
+    const size = num(k.p.size, 120);
+    const { head } = roomOf(k.p);
+    return [{ x: num(k.p.x, 0), top: num(k.p.y, 0) + size * head.top, h: size * head.h, r: size * head.r }];
+  });
+  const met = new Map<string, Record<string, any>>();
+  const things = kids.map((k) => {
+    if (typeof k !== "string" && k.t === "Person") return { ...k, p: apart(k.p, met) };
+    if (typeof k === "string" || k.t !== "Icon") return k;
+    const [x, y, r] = [num(k.p.x, 0), num(k.p.y, 0), num(k.p.size, 40) / 2];
+    const h = heads.find((h) => Math.abs(x - h.x) < h.r + r * 0.7 && y + r > h.top + 4 && y - r < h.top + h.h * 0.9);
+    return h ? { ...k, p: { ...k.p, x: h.x + (x < h.x ? -1 : 1) * (h.r + r + 8) } } : k;
+  });
+  // The title bar of a window belongs to its title: what is drawn on it by mistake goes just below.
+  const bars = nodes.flatMap((k) => (k.t === "Frame" && (k.p.kind ?? "window") === "window" && num(k.p.height, 140) >= LOW_WINDOW ? [{ x: num(k.p.x, 0), y: num(k.p.y, 0), w: num(k.p.width, 200), h: 36, solid: true, room: num(k.p.height, 140) - 36 }] : []));
+  things.forEach((k, i) => {
+    if (typeof k === "string" || k.t !== "Icon") return;
+    const me = boxOf(k)!;
+    const bar = bars.find((b) => overlap(me, b) && me.x > b.x && me.x + me.w < b.x + b.w && me.y > b.y && b.room > me.h + 6);
+    if (bar) things[i] = { ...k, p: { ...k.p, y: bar.y + bar.h + 5 + me.h / 2 } };
+  });
+  const boxes = things
+    .flatMap((k) => {
+      const b = typeof k === "string" ? null : boxOf(k);
+      return b && b.w > 0 && b.h > 0 ? [b] : [];
+    })
+    .concat(bars);
+  const placed: Box[] = [];
+  const labels: VNode[] = [];
+  for (const k of things) {
+    if (typeof k === "string" || k.t !== "SvgText") continue;
+    const text = childrenText(k);
+    let size = Math.max(16, num(k.p.size, 16));
+    const bold = num(k.p.weight, 400) >= 600;
+    let w = textWidth(text, size, bold);
+    const p: Record<string, any> = { ...k.p };
+    const left = (width: number) => num(p.x, 0) - (p.anchor === "middle" ? width / 2 : p.anchor === "end" ? width : 0);
+    const at = num(k.p.y, 0);
+    const box = (y: number, rows = 1): Box => ({ x: left(w), y: y - size * 0.86, w, h: size * (1.08 + (rows - 1) * 1.25) });
+    // The smallest box the label starts in carries it, unless that is only a bar or a chart column. Not its
+    // middle: that of a label too long for its box can lie outside.
+    const reach = Math.min(w / 2, size * 1.2);
+    const mid = { x: num(p.x, 0) + (p.anchor === "middle" ? 0 : p.anchor === "end" ? -reach : reach), y: at - size * 0.32 };
+    const home = boxes
+      .filter((b) => !b.solid && mid.x > b.x && mid.x < b.x + b.w && mid.y > b.y && mid.y < b.y + b.h && b.w > w * 0.6 && b.h > size * 1.1)
+      .sort((a, b) => a.w * a.h - b.w * b.h)[0];
+    let rows: string[] | null = null;
+    // The room in the box, beside an icon that stands in the same row.
+    let [lo, hi] = home ? [home.x + 7, home.x + home.w - 7] : [0, 0];
+    if (home)
+      for (const b of boxes) {
+        if (!b.solid || b.w > home.w * 0.7 || b.y > mid.y || b.y + b.h < mid.y || b.x < home.x || b.x + b.w > home.x + home.w) continue;
+        if (b.x + b.w / 2 < mid.x) lo = Math.max(lo, b.x + b.w + 5);
+        else hi = Math.min(hi, b.x - 5);
+      }
+    const fit = hi - lo;
+    if (home && fit > size * 2 && w > fit) {
+      // As large as it can be: first in more lines, then a little smaller.
+      const from = size;
+      for (; size >= 13; size -= 1) {
+        rows = wrap(text, fit, size, bold);
+        if (rows && home.h >= size * (1.25 * rows.length + 0.4)) break;
+        rows = null;
+      }
+      size = Math.max(13, size);
+      if (size < from) (p.size = size), (p.tight = true);
+      rows ??= [text];
+      w = Math.max(...rows.map((t) => textWidth(t, size, bold)));
+      p.y = Math.max(home.y + size * 1.1, Math.min(home.y + home.h - size * (1.25 * (rows.length - 1) + 0.4), at - size * 0.62 * (rows.length - 1)));
+      if (w > fit) (p.x = (lo + hi) / 2), (p.anchor = "middle");
+    }
+    // Centred in its room it can lean out on neither side.
+    if (home && w <= fit + 1 && (left(w) < lo - 1 || left(w) + w > hi + 1)) (p.x = (lo + hi) / 2), (p.anchor = "middle");
+    const inHome = (b: Box) => !home || (b.x >= home.x - 1 && b.x + b.w <= home.x + home.w + 1 && b.y >= home.y - 1 && b.y + b.h <= home.y + home.h + 1);
+    const face = heads.find((h) => left(w) < h.x + h.r && left(w) + w > h.x - h.r && at > h.top - 4 && at - size * 0.8 < h.top + h.h);
+    const start = face ? face.top - 12 : num(p.y, 0);
+    // Boxes around the label's own box are its background, not in its way.
+    const around = (b: Box & { solid?: boolean }) => home && !b.solid && b.x <= home.x + 1 && b.y <= home.y + 1 && b.x + b.w >= home.x + home.w - 1 && b.y + b.h >= home.y + home.h - 1;
+    const wide = (b: Box) => !home && b.w > 300 && b.h > 120 && mid.x > b.x && mid.x < b.x + b.w && mid.y > b.y && mid.y < b.y + b.h;
+    const hits = (y: number) => {
+      const me = box(y, rows?.length);
+      return [...boxes.filter((b) => b !== home && !around(b) && !wide(b)), ...placed].filter((b) => overlap(me, b)).concat(heads.map((h) => ({ x: h.x - h.r, y: h.top, w: h.r * 2, h: h.h })).filter((b) => overlap(me, b)));
+    };
+    let y = start;
+    if (hits(y).length) {
+      // Just above or just below whatever is in the way, the nearest free one first.
+      const near = [...boxes, ...placed]
+        .flatMap((b) => [b.y - size * 0.3 - 4, b.y + b.h + size * 0.86 + 5])
+        .filter((c) => Math.abs(c - start) < 96 && (!face || c <= start + 1) && inHome({ ...box(c, rows?.length), x: home?.x ?? 0, w: 1 }))
+        .sort((a, b) => Math.abs(a - start) - Math.abs(b - start));
+      const free = near.find((c) => !hits(c).length);
+      // No free place: it stays, but never on top of another label.
+      if (free !== undefined) y = free;
+      else for (let n = 0; n < 6 && placed.some((b) => overlap(box(y), b)); n++) y += (face ? -1 : 1) * size * 1.3;
+    }
+    placed.push(box(y, rows?.length));
+    p.y = y;
+    // On the open ground a label gets a rim in the ground's colour, so a line behind it does not cross the words.
+    if (!home && !boxes.some((b) => !b.solid && overlap(box(y), b))) p.rim = true;
+    if (rows && rows.length > 1) p.rows = rows;
+    labels.push({ ...k, p });
+  }
+  return [...things.filter((k) => typeof k === "string" || k.t !== "SvgText"), ...labels];
+}
+
+/** A label in at most three lines that fit, broken at spaces and marks, in Chinese also between characters. */
+function wrap(text: string, room: number, size: number, bold: boolean): string[] | null {
+  const parts = text.match(/[\u2e80-\u9fff][，。、）」！？]?|[^\s\u2e80-\u9fff]+|\s+/g) ?? [text];
+  const rows = [""];
+  for (const part of parts) {
+    if (textWidth((rows.at(-1) + part).trim(), size, bold) <= room) rows[rows.length - 1] += part;
+    else rows.push(part);
+  }
+  const out = rows.map((r) => r.replace(/^[\s·/]+|[\s·/]+$/g, "")).filter(Boolean);
+  return out.length <= 3 && out.every((r) => textWidth(r, size, bold) <= room) ? out : null;
+}
+
+const CLOTHES = ["theme", "c1", "c2", "c3"];
+
+/** Two people in one drawing never share hair or the colour of their clothes, or they melt into one shape. */
+function apart(p: Record<string, any>, met: Map<string, Record<string, any>>): Record<string, any> {
+  const who = String(p.who || `${met.size}`);
+  const known = met.get(who);
+  if (known) return { ...p, ...known };
+  const others = [...met.values()];
+  const mine = { hair: looks(p).hair as string, tone: str(p.tone, "theme") };
+  if (others.some((o) => o.hair === mine.hair)) mine.hair = HAIRS.find((h) => !others.some((o) => o.hair === h)) ?? mine.hair;
+  if (others.some((o) => o.tone === mine.tone)) mine.tone = CLOTHES.find((t) => !others.some((o) => o.tone === t)) ?? mine.tone;
+  met.set(who, mine);
+  return { ...p, ...mine };
+}
+
+/** True while the block is still being written. */
+export const Drafting = createContext(false);
+
+/**
+ * A drawing, framed to what is in it. The model guesses the height before it has drawn anything, which
+ * leaves empty paper or cuts something off. While it is drawn the given frame stays, so nothing jumps.
+ */
+function Drawing({ v }: { v: VNode }) {
+  const p = v.p || {};
+  const drafting = useContext(Drafting);
+  const svg = useRef<SVGSVGElement>(null);
+  const given = str(p.viewBox, "0 0 640 360");
+  const first = useRef(true);
+  useLayoutEffect(() => {
+    const el = svg.current;
+    if (!el) return;
+    if (drafting) {
+      first.current = false;
+      el.setAttribute("viewBox", given);
+      return;
+    }
+    const b = el.getBBox();
+    if (!b.width || !b.height) return void el.setAttribute("viewBox", given);
+    // Labels keep about one size across the note, in a drawing over the full width and in a small one in a card.
+    const w = Math.max(el.clientWidth * 0.56, b.width + 40);
+    const to = [b.x + b.width / 2 - w / 2, b.y - 20, w, Math.max(96, b.height + 40)];
+    const from = (el.getAttribute("viewBox") ?? given).split(/[\s,]+/).map(Number);
+    if (from.every((n, i) => Math.abs(n - to[i]) < 1)) return;
+    const jump = first.current || reduced() || from.length !== 4 || from.some((n) => !Number.isFinite(n));
+    first.current = false;
+    const set = (k: number) => el.setAttribute("viewBox", to.map((n, i) => (from[i] + (n - from[i]) * k).toFixed(2)).join(" "));
+    if (jump) return void el.setAttribute("viewBox", to.map((n) => n.toFixed(2)).join(" "));
+    const run = animate(0, 1, { ...spring("layout"), onUpdate: set });
+    return () => run.stop();
+  }, [v, drafting, given]);
+  return (
+    <figure className={`iu-figure${p.bare ? " is-bare" : ""}`} {...cite(p)}>
+      <svg ref={svg} className="iu-svg" role="img" aria-label={p.label ? str(p.label) : undefined}>
+        {renderSvgChildren(v)}
+      </svg>
+    </figure>
+  );
+}
+
 function renderSvgChildren(v: VNode): ReactNode {
   const out: ReactNode[] = [];
-  const kids = v.c || [];
+  const kids = tidy(v.c || []);
   for (let i = 0; i < kids.length; i++) {
     const c = kids[i];
     if (typeof c === "string") continue;
@@ -492,6 +801,17 @@ export function Tree({ v, fire }: { v: VNode; fire: Fire }) {
         />
       );
     }
+
+    case "Bubble":
+      return (
+        <div className={`iu-bubble-row is-${p.side === "right" ? "right" : "left"}`} {...cite(p)}>
+          {p.who ? <span className="iu-bubble-who">{str(p.who)}</span> : null}
+          <p
+            className={`iu-bubble iu-tone-${tone(p.tone, p.side === "right" ? "theme" : "soft")}`}
+            dangerouslySetInnerHTML={{ __html: renderInline(childrenText(v)) }}
+          />
+        </div>
+      );
 
     case "Divider":
       return <hr className="iu-divider" {...cite(p)} />;
@@ -588,18 +908,7 @@ export function Tree({ v, fire }: { v: VNode; fire: Fire }) {
     }
 
     case "Svg":
-      return (
-        <figure className={`iu-figure${p.bare ? " is-bare" : ""}`} {...cite(p)}>
-          <svg
-            className="iu-svg"
-            viewBox={str(p.viewBox, "0 0 640 360")}
-            role="img"
-            aria-label={p.label ? str(p.label) : undefined}
-          >
-            {renderSvgChildren(v)}
-          </svg>
-        </figure>
-      );
+      return <Drawing v={v} />;
 
     case "When":
       if (!p.show) return null;
