@@ -94,7 +94,13 @@ export function collectSpots(root: HTMLElement, note: NoteDocument, sentences: T
     const el = root.querySelector<HTMLElement>(`[data-b="${b.id}"]`);
     if (!el) continue;
     const base = { block: b.id, section: b.section, topic: b.topic || b.title };
-    for (const s of b.sources) spots.push({ ...base, el, start: s.startMs ?? 0, end: s.endMs ?? 0, kind: s.kind, whole: true });
+    for (const s of b.sources) {
+      // The sentence numbers decide. A source nobody can place gets no line at all.
+      const start = byId.get(s.sentences?.[0])?.startMs ?? s.startMs;
+      const end = byId.get(s.sentences?.[1])?.endMs ?? s.endMs;
+      if (start === undefined || end === undefined || end < start) continue;
+      spots.push({ ...base, el, start, end, kind: s.kind, whole: true });
+    }
     el.querySelectorAll<HTMLElement>("[data-s]").forEach((part) => {
       const [a, z] = part.dataset.s!.split("-").map(Number);
       const first = byId.get(a);

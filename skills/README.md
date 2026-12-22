@@ -19,6 +19,6 @@ The older version turns a transcript, a recording, a WeChat input-method voice-n
 
 Both skills assume two companion skills that are **not** bundled here: `audio-transcribe` (speech-to-text with Aliyun Qwen) and `de-ai-writing` (a Chinese de-AI editing pass). Without them they still run from an existing transcript; skip the corresponding step and say so.
 
-The 20 lecture pages in `wetype-notes/` were produced with `wetype-visual-note`, and `wetype-notes/PROMPT_UNIVERSAL.md` is the prompt version used to drive it. `intelligent-ui-lecture-note` is the format used by the Taplog app's live/final note agents (see `app/prompts/visual-note-rules.md`, `rewrite-plan.md`, `rewrite-section.md`).
+The 20 lecture pages in `wetype-notes/` were produced with `wetype-visual-note`, and `wetype-notes/PROMPT_UNIVERSAL.md` is the prompt version used to drive it. `intelligent-ui-lecture-note` is the format used by the Taplog app's live/final note agents (see `app/prompts/visual-note-rules.md`, `note-format.md`, `live-notes.md`, `rewrite-plan.md`, `final-notes.md`).
 
 Copied here on 2026-12-10 from the author's own skill collection, with the local absolute paths replaced by plain skill names.

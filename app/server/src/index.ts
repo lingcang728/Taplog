@@ -4,7 +4,7 @@ import path from "node:path";
 import { WebSocketServer } from "ws";
 import { runQaAgent } from "./agents/qa-agent.js";
 import { predictFollowup, suggestQuestions } from "./agents/suggest-agent.js";
-import { draftNote } from "./agents/rewrite-agent.js";
+import { draftNote, dropCheckpoint } from "./agents/rewrite-agent.js";
 import { labelTopics, needsTopics } from "./agents/topic-agent.js";
 import { parseSrtOrVtt, probeMedia } from "./asr.js";
 import { CONFIG } from "./config.js";
@@ -225,7 +225,7 @@ const server = http.createServer(async (req, res) => {
         const liveNote = readNote(talkId, "live");
         const finalNote = readNote(talkId, "final");
         const frozenNote = readNote(talkId, "frozen");
-        const draft = !finalNote && !frozenNote ? draftNote(talkId, sentences) : null;
+        const draft = meta.status === "ready" ? null : draftNote(talkId, sentences);
         const questions = readQuestions(talkId);
         // Notes from before topics existed get them in the background; the page reloads when they arrive.
         if (meta.status === "ready" && needsTopics(talkId))
@@ -351,7 +351,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === "POST" && sub === "rewrite") {
         const body = await readJsonBody<{ model?: string; again?: boolean }>(req).catch(() => ({} as { model?: string; again?: boolean }));
         // "again" throws away an unfinished attempt; a plain retry continues it.
-        if (body.again) fs.rmSync(path.join(talkDir(talkId), "rewrite-checkpoint.json"), { force: true });
+        if (body.again) dropCheckpoint(talkId);
         finishTalk(talkId, { model: body.model });
         return sendJson(res, 202, { ok: true });
       }

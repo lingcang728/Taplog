@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { compile } from "./compiler";
-import { Tree, type Fire, type VNode } from "./primitives";
+import { Drafting, Tree, type Fire, type VNode } from "./primitives";
 import { sandboxDocument } from "./runtime-source";
 
 interface Props {
@@ -8,7 +8,7 @@ interface Props {
   source: string;
   /** The source is still streaming in: transient compile/runtime errors are expected until it closes. */
   drafting?: boolean;
-  /** Called once after each source version has produced its first UI tree, so spots can be recollected. */
+  /** Called when a finished source is on the page, so spots can be recollected. */
   onRendered?: (blockId: string) => void;
 }
 
@@ -22,12 +22,14 @@ interface Props {
  */
 export function IntelligentBlock({ blockId, source, drafting, onRendered }: Props) {
   const [tree, setTree] = useState<VNode | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const readyRef = useRef(false);
   const latestCodeRef = useRef<string | null>(null);
   const sentCodeRef = useRef<string | null>(null);
+  const busyRef = useRef(false);
+  const draftingRef = useRef(drafting);
+  draftingRef.current = drafting;
   const sourceRef = useRef(source);
   sourceRef.current = source;
   const onRenderedRef = useRef(onRendered);
@@ -39,26 +41,33 @@ export function IntelligentBlock({ blockId, source, drafting, onRendered }: Prop
     const frame = iframeRef.current;
     const code = latestCodeRef.current;
     if (!frame?.contentWindow || !code) return;
-    if (sentCodeRef.current === code) return;
+    // One program at a time. While one runs, newer ones replace each other and only the last is sent.
+    if (sentCodeRef.current === code || busyRef.current) return;
     sentCodeRef.current = code;
+    busyRef.current = true;
     frame.contentWindow.postMessage({ type: "program", code }, "*");
   }, []);
+
+  /** The finished block is on the page: its parts can be tied to the talk now. */
+  const landed = useCallback(() => {
+    if (draftingRef.current || busyRef.current || notifiedSourceRef.current === sourceRef.current) return;
+    notifiedSourceRef.current = sourceRef.current;
+    onRenderedRef.current?.(blockId);
+  }, [blockId]);
 
   const compileAndPush = useCallback(() => {
     let code: string | null;
     try {
       code = compile(sourceRef.current).code;
     } catch (err: any) {
-      setError(String((err && err.message) || err));
+      // Half written: the last good picture stays until the next words complete it.
+      if (!draftingRef.current) console.warn("Note block", blockId, err?.message || err);
       return;
     }
     latestCodeRef.current = code;
-    if (!code) {
-      setTree(null);
-      return;
-    }
-    pushProgram();
-  }, [pushProgram]);
+    if (code) pushProgram();
+    else if (!draftingRef.current) setTree(null);
+  }, [blockId, pushProgram]);
 
   useEffect(() => {
     const frame = document.createElement("iframe");
@@ -71,7 +80,13 @@ export function IntelligentBlock({ blockId, source, drafting, onRendered }: Prop
     iframeRef.current = frame;
     readyRef.current = false;
     sentCodeRef.current = null;
+    busyRef.current = false;
     notifiedSourceRef.current = null;
+
+    const next = () => {
+      busyRef.current = false;
+      pushProgram();
+    };
 
     const onMessage = (e: MessageEvent) => {
       if (e.source !== frame.contentWindow) return;
@@ -82,13 +97,11 @@ export function IntelligentBlock({ blockId, source, drafting, onRendered }: Prop
         pushProgram();
       } else if (msg.type === "tree") {
         setTree(msg.tree as VNode);
-        setError(null);
-        if (notifiedSourceRef.current !== sourceRef.current) {
-          notifiedSourceRef.current = sourceRef.current;
-          onRenderedRef.current?.(blockId);
-        }
+        next();
+        landed();
       } else if (msg.type === "runtime-error") {
-        setError(String(msg.message || "runtime error"));
+        if (!draftingRef.current) console.warn("Note block", blockId, msg.message);
+        next();
       }
     };
 
@@ -104,11 +117,13 @@ export function IntelligentBlock({ blockId, source, drafting, onRendered }: Prop
       if (iframeRef.current === frame) iframeRef.current = null;
       readyRef.current = false;
     };
-  }, [blockId, compileAndPush, pushProgram]);
+  }, [blockId, compileAndPush, pushProgram, landed]);
 
   useEffect(() => {
     compileAndPush();
-  }, [source, compileAndPush]);
+    // The last words may have been drawn already when the block is saved.
+    if (!drafting && sentCodeRef.current === latestCodeRef.current) landed();
+  }, [source, drafting, compileAndPush, landed]);
 
   const fire = useCallback<Fire>((vid, event, args) => {
     iframeRef.current?.contentWindow?.postMessage({ type: "event", vid, event, args }, "*");
@@ -116,7 +131,7 @@ export function IntelligentBlock({ blockId, source, drafting, onRendered }: Prop
 
   return (
     <div className="iu-root">
-      {tree ? <Tree v={tree} fire={fire} /> : null}
+      <Drafting.Provider value={!!drafting}>{tree ? <Tree v={tree} fire={fire} /> : null}</Drafting.Provider>
     </div>
   );
 }

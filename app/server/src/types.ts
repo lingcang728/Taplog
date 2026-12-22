@@ -24,8 +24,8 @@ export interface TalkMeta {
   hasFrozenNote: boolean;
   /** The user typed the title, so the model must not replace it. */
   titleByUser?: boolean;
-  /** Speech after this point was recorded but never transcribed (the network was down). */
-  /** Parts of the sound that live transcription missed; [from, null] means until the end. */
+  /** Parts of the sound nobody has transcribed yet; [from, null] means until the end. A new import is one
+   * single gap, a recording has them where the network was down. */
   gaps?: [number, number | null][];
   /** Topic tags the final rewrite gives the talk. */
   tags?: string[];
@@ -51,8 +51,6 @@ export interface NoteSection {
   id: string;
   title: string;
   sectionCss?: string;
-  /** In a draft: the section is still being written; it covers these sentences. */
-  pending?: [number, number];
 }
 
 /** One line of the text version. `s` is the sentence range it comes from. */
@@ -75,6 +73,19 @@ export interface NoteBlock {
   rev: number;
   updatedReason?: string;
   fallbackTextOnly?: boolean;
+}
+
+/** A block that is being written right now. Its text follows piece by piece. */
+export interface NoteDraft {
+  id: string;
+  sectionId: string;
+  sectionTitle: string;
+  title: string;
+  topic?: string;
+  /** With times. Empty when the model gave no usable sentence numbers: then nothing is connected. */
+  sources: NoteSource[];
+  /** How much of the text was already on the page (a block that is being continued). */
+  before: number;
 }
 
 export interface TalkPalette {

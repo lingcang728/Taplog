@@ -40,8 +40,6 @@ export interface NoteSection {
   id: string;
   title: string;
   sectionCss?: string;
-  /** In a draft: still being written; it covers these sentences. */
-  pending?: [number, number];
 }
 
 /** One line of the text version, with the sentences it comes from. */
@@ -64,17 +62,16 @@ export interface NoteBlock {
   fallbackTextOnly?: boolean;
 }
 
-/** A live-notes block that is still streaming in over WebSocket before it is validated and saved. */
-export interface LiveDraft {
-  op: "add" | "replace";
+/** A block that is being written. Everything but its words is known from the start. */
+export interface NoteDraft {
   id: string;
   sectionId: string;
-  sectionTitle?: string;
-  title?: string;
+  sectionTitle: string;
+  title: string;
   topic?: string;
-  ui: string;
-  /** Where this streaming block comes from, for the live overview connection. */
-  sources?: NoteSource[];
+  sources: NoteSource[];
+  /** How much of the text was there before, when the pen goes on with an existing block. */
+  before: number;
 }
 
 export interface TalkPalette {

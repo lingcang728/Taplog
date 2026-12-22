@@ -100,11 +100,29 @@ export function parseSrtOrVtt(rawText: string): TranscriptSentence[] {
   return out;
 }
 
+interface HeardWord {
+  begin_time: number;
+  end_time: number;
+  text: string;
+  punctuation?: string;
+  /** The service will not change this word any more. */
+  fixed?: boolean;
+}
+
 interface HeardSentence {
   begin_time?: number;
   end_time?: number;
   text: string;
-  words?: { begin_time: number; end_time: number; text: string; punctuation?: string }[];
+  words?: HeardWord[];
+}
+
+const lettersOf = (w: HeardWord) => w.text + (w.punctuation ?? "");
+
+/** A part ends at a full stop, and at a comma once it is long. */
+function endsPart(first: HeardWord, w: HeardWord): boolean {
+  const long = w.end_time - first.begin_time;
+  const mark = (w.punctuation || w.text).trim().slice(-1);
+  return (/[.?!。？！；;]/.test(mark) && long > 1500) || (/[,，、]/.test(mark) && long > 7000);
 }
 
 /**
@@ -118,15 +136,51 @@ export function splitSentence(s: HeardSentence, offsetMs = 0): Omit<TranscriptSe
   let from = 0;
   s.words.forEach((w, i) => {
     const first = s.words![from];
-    const long = w.end_time - first.begin_time;
-    const mark = (w.punctuation || w.text).trim().slice(-1);
-    const cut = (/[.?!。？！；;]/.test(mark) && long > 1500) || (/[,，、]/.test(mark) && long > 7000);
-    if (!cut && i < s.words!.length - 1) return;
-    const text = s.words!.slice(from, i + 1).map((x) => x.text + (x.punctuation ?? "")).join("").trim();
+    if (!endsPart(first, w) && i < s.words!.length - 1) return;
+    const text = s.words!.slice(from, i + 1).map(lettersOf).join("").trim();
     if (text) parts.push({ startMs: offsetMs + first.begin_time, endMs: offsetMs + w.end_time, text });
     from = i + 1;
   });
   return parts.length ? parts : [whole];
+}
+
+/**
+ * The service ends a sentence only at a pause, often after 30 seconds, and until then nothing could be
+ * noted. But it marks each word as `fixed` about three seconds after it was spoken, and never changes
+ * it again. This hands over every part of a running sentence as soon as all its words are fixed, so
+ * that the note starts with what was said first.
+ */
+export class SentenceCutter {
+  /** How much of the running sentence has been handed over, in characters. */
+  private given = 0;
+
+  /** `done` are parts that are finished now, `rest` is still being spoken. */
+  take(s: HeardSentence, final: boolean): { done: Omit<TranscriptSentence, "id">[]; rest: Omit<TranscriptSentence, "id"> | null } {
+    if (!s.words?.length) {
+      const whole = { startMs: s.begin_time ?? 0, endMs: s.end_time ?? s.begin_time ?? 0, text: s.text.trim() };
+      return final ? { done: splitSentence(s), rest: null } : { done: [], rest: whole };
+    }
+    let at = 0;
+    const words = s.words.filter((w) => (at += lettersOf(w).length) > this.given);
+    const text = (list: HeardWord[]) => list.map(lettersOf).join("").trim();
+    if (final) {
+      this.given = 0;
+      if (!words.length) return { done: [], rest: null };
+      const end = Math.max(words.at(-1)!.end_time, s.end_time ?? 0);
+      const left = splitSentence({ begin_time: words[0].begin_time, end_time: end, text: text(words), words });
+      return { done: left.filter((p) => /[\p{L}\p{N}]/u.test(p.text)), rest: null };
+    }
+    const done: Omit<TranscriptSentence, "id">[] = [];
+    let from = 0;
+    for (let i = 0; i < words.length && words[i].fixed; i++) {
+      if (!endsPart(words[from], words[i])) continue;
+      const part = words.slice(from, (from = i + 1));
+      this.given += part.map(lettersOf).join("").length;
+      done.push({ startMs: part[0].begin_time, endMs: part.at(-1)!.end_time, text: text(part) });
+    }
+    const rest = words.slice(from);
+    return { done, rest: rest.length ? { startMs: rest[0].begin_time, endMs: rest.at(-1)!.end_time, text: text(rest) } : null };
+  }
 }
 
 /** Send one audio file to the file transcription service and wait for its sentences. */
@@ -250,123 +304,73 @@ async function transcribeOne(audioOut: string): Promise<HeardSentence[]> {
 const FIRST_MS = 15_000;
 const PIECE_MS = 30_000;
 const OVERLAP_MS = 3_000;
-const AT_ONCE = 6;
 
 /**
- * Transcribe a recording or an imported file in pieces, several at a time, and hand over what is heard
- * as each piece comes back, so the page can show words within seconds instead of after the whole file.
- * The first piece is short, because it decides how soon the first words appear. Pieces overlap by a
- * few seconds; a sentence belongs to the piece that holds its middle, so nothing is cut or doubled.
+ * Transcribe part of a sound file, piece by piece from its start, and hand over each piece as soon as it
+ * is heard. One piece at a time: the words that come first are what the page and the note wait for, so
+ * later pieces must not compete with them. The first piece is short, because it decides how soon the
+ * first words appear. Pieces overlap by a few seconds; a sentence belongs to the piece that holds its
+ * middle, so nothing is cut or doubled.
  */
-export async function transcribeMediaFile(
+export async function transcribeMedia(
   mediaPath: string,
   workDir: string,
-  onPart?: (
-    sentences: TranscriptSentence[],
-    heardMs: number,
-    totalMs: number,
-    /** Sentences from the contiguous prefix of finished pieces, with stable 1..N ids. */
-    stable: TranscriptSentence[]
-  ) => void
-): Promise<TranscriptSentence[]> {
+  range: { from: number; to: number },
+  onPiece: (heard: Omit<TranscriptSentence, "id">[], heardTo: number) => void
+): Promise<void> {
   if (!CONFIG.qianwenApiKey) {
     throw new Error("Missing QIANWEN_API_KEY in app/.env for audio transcription");
   }
   const tag = crypto.randomBytes(3).toString("hex");
-  const made: string[] = [];
+  let next: Promise<string> | null = null;
+  const pieces: { from: number; to: number; file: string }[] = [];
+  for (let at = range.from; at < range.to; ) {
+    const len = at === range.from ? FIRST_MS : PIECE_MS;
+    const to = range.to - (at + len) < 20_000 ? range.to : at + len;
+    pieces.push({ from: at, to, file: path.join(workDir, `_piece-${tag}-${pieces.length}.m4a`) });
+    at = to;
+  }
+  // Cut each piece straight from the original file: extracting the whole file first delayed a 2-hour
+  // 4K recording by some 40 s. Quiet rooms lose speech in file transcription, so level each piece.
+  const cut = async (p: (typeof pieces)[0]) => {
+    const a = Math.max(0, p.from - OVERLAP_MS);
+    await runFfmpeg([
+      "-y", "-ss", String(a / 1000), "-t", String((p.to + OVERLAP_MS - a) / 1000), "-i", mediaPath,
+      "-vn", "-af", "highpass=f=100,lowpass=f=7500,loudnorm=I=-16:TP=-1.5:LRA=11",
+      "-ar", "16000", "-ac", "1", "-c:a", "aac", "-b:a", "48k", p.file,
+    ]);
+    return p.file;
+  };
   try {
-    // Cut each piece straight from the original file. Extracting the whole file first delayed a
-    // 2-hour 4K recording by ~40 s before a single word could appear.
-    const totalMs = (await probeMedia(mediaPath)).durationMs;
-    const pieces: { from: number; to: number }[] = [];
-    for (let at = 0; at < totalMs; ) {
-      const len = at === 0 ? FIRST_MS : PIECE_MS;
-      const to = totalMs - (at + len) < 20_000 ? totalMs : at + len;
-      pieces.push({ from: at, to });
-      at = to;
-    }
-    const got: Omit<TranscriptSentence, "id">[][] = pieces.map(() => []);
-    let heardMs = 0;
-    const done = new Set<number>();
-    let contiguous = 0;
-    // Finished pieces may come back out of order. Notes need the contiguous prefix only, whose
-    // sequential sentence ids are identical to the final transcript's ids.
-    const stablePrefix = () => {
-      while (contiguous < pieces.length && done.has(contiguous)) contiguous++;
-      return got
-        .slice(0, contiguous)
-        .flat()
-        .sort((a, b) => a.startMs - b.startMs)
-        .map((s, i) => ({ id: i + 1, ...s }));
-    };
-    const report = () => {
-      const all = got.flat().sort((a, b) => a.startMs - b.startMs).map((s, i) => ({ id: i + 1, ...s }));
-      // How much of the talk has been heard so far, counting every finished piece.
-      heardMs = [...done].reduce((n, k) => n + pieces[k].to - pieces[k].from, 0);
-      onPart?.(all, heardMs, totalMs, stablePrefix());
-      return all;
-    };
-
-    let next = 0;
-    const worker = async () => {
-      while (next < pieces.length) {
-        const n = next++;
-        const { from, to } = pieces[n];
-        const a = Math.max(0, from - OVERLAP_MS);
-        const b = Math.min(totalMs, to + OVERLAP_MS);
-        const file = path.join(workDir, `_piece-${tag}-${n}.m4a`);
-        made.push(file);
-        // Quiet phones/rooms lose speech in file transcription too: normalize each piece (not the
-        // whole file, so the first 30 s piece starts fast) before uploading it.
-        await runFfmpeg([
-          "-y",
-          "-ss",
-          String(a / 1000),
-          "-t",
-          String((b - a) / 1000),
-          "-i",
-          mediaPath,
-          "-vn",
-          "-af",
-          "highpass=f=100,lowpass=f=7500,loudnorm=I=-16:TP=-1.5:LRA=11",
-          "-ar",
-          "16000",
-          "-ac",
-          "1",
-          "-c:a",
-          "aac",
-          "-b:a",
-          "48k",
-          file,
-        ]);
-        let heard: HeardSentence[] = [];
-        for (let attempt = 1; ; attempt++) {
-          try {
-            heard = await transcribeOne(file);
-            break;
-          } catch (err) {
-            if (attempt >= 3) throw err;
-            await new Promise((r) => setTimeout(r, 1500 * attempt));
-          }
+    for (const [n, p] of pieces.entries()) {
+      const file = await (next ?? cut(p));
+      // Only the cutting of the next piece runs ahead; it costs the current one nothing.
+      next = pieces[n + 1] ? cut(pieces[n + 1]) : null;
+      next?.catch(() => {});
+      let heard: HeardSentence[] = [];
+      for (let attempt = 1; ; attempt++) {
+        try {
+          heard = await transcribeOne(file);
+          break;
+        } catch (err) {
+          if (attempt >= 3) throw err;
+          await new Promise((r) => setTimeout(r, 1500 * attempt));
         }
-        got[n] = heard
-          .flatMap((s) => splitSentence(s, a))
-          .filter((s) => {
-            const mid = (s.startMs + s.endMs) / 2;
-            return mid >= from && (mid < to || n === pieces.length - 1);
-          });
-        done.add(n);
-        report();
       }
-    };
-    await Promise.all(Array.from({ length: Math.min(AT_ONCE, pieces.length) }, worker));
-    return report();
-  } finally {
-    for (const f of made) {
-      try {
-        fs.rmSync(f, { force: true });
-      } catch {}
+      const offset = Math.max(0, p.from - OVERLAP_MS);
+      const mine = heard
+        .flatMap((s) => splitSentence(s, offset))
+        .filter((s) => {
+          const mid = (s.startMs + s.endMs) / 2;
+          return mid >= p.from && (mid < p.to || n === pieces.length - 1);
+        })
+        .sort((x, y) => x.startMs - y.startMs);
+      onPiece(mine, p.to);
+      fs.rmSync(file, { force: true });
     }
+  } finally {
+    await next?.catch(() => {});
+    for (const p of pieces) fs.rmSync(p.file, { force: true });
   }
 }
 
@@ -481,6 +485,7 @@ export class RealtimeAsrSession {
   private finishing = false;
   private failures = 0;
   private baseMs = 0;
+  private cutter = new SentenceCutter();
   private receivedMs: number;
   private confirmedMs: number;
   private queue: Chunk[] = [];
@@ -568,6 +573,7 @@ export class RealtimeAsrSession {
       if (ev === "task-started") {
         this.queue.forEach((c) => (c.sent = false));
         this.baseMs = this.queue[0]?.startMs ?? this.receivedMs;
+        this.cutter = new SentenceCutter();
         this.ready = true;
         this.failures = 0;
         this.problem = undefined;
@@ -575,15 +581,13 @@ export class RealtimeAsrSession {
       } else if (ev === "result-generated") {
         const s = msg.payload?.output?.sentence;
         if (!s || s.heartbeat || !s.text?.trim()) return;
-        const startMs = this.baseMs + (s.begin_time ?? 0);
-        const endMs = this.baseMs + (s.end_time ?? 0);
-        if (!s.sentence_end) {
-          this.cb.onInterim(s.text.trim(), startMs);
-          return;
+        const { done, rest } = this.cutter.take(s, Boolean(s.sentence_end));
+        for (const p of done) {
+          this.confirmedMs = Math.max(this.confirmedMs, this.baseMs + p.endMs);
+          this.cb.onFinal({ id: this.nextId++, startMs: this.baseMs + p.startMs, endMs: this.baseMs + p.endMs, text: p.text });
         }
-        this.confirmedMs = Math.max(this.confirmedMs, endMs);
         while (this.queue.length && this.queue[0].sent && this.endOf(this.queue[0]) <= this.confirmedMs) this.queue.shift();
-        for (const part of splitSentence(s, this.baseMs)) this.cb.onFinal({ id: this.nextId++, ...part });
+        this.cb.onInterim(rest?.text ?? "", this.baseMs + (rest?.startMs ?? 0));
       } else if (ev === "task-finished") {
         ws.close();
       } else if (ev === "task-failed") {

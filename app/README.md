@@ -22,12 +22,14 @@ The app uses its liquid-glass WebGL interface by default. On Windows, Chrome and
 | `web/src/lib/recorder.ts` | Microphone, computer sound and screen; keeps unsent sound until the server has saved it |
 | `web/src/lib/rail.ts` | Thumbnail, time bar and the lines between them |
 | `web/src/lib/shape.ts` | Corners and capsules with continuous curvature |
-| `server/src/live.ts` | One recording: saves sound, transcribes, adds notes, survives a restart |
+| `server/src/live.ts` | One recording: saves sound, transcribes, survives a restart |
+| `server/src/jobs.ts` | One import, and the final pass of every talk; both go on where they stopped after a restart |
+| `server/src/talk-notes.ts` | From sentences to a growing note, the same for a recording and an import |
 | `web/src/ui/Ask.tsx` | The question panel, built on [assistant-ui](https://www.assistant-ui.com) (MIT) with our own styles |
 | `web/src/intelligent-ui/` | Intelligent UI note blocks: prefix-tolerant compiler, per-block sandbox runtime, React primitive renderer and styles |
 | `server/src/agents/` | Live notes, the final rewrite, questions, suggested questions and block labels |
 | `server/src/validate.ts` | Rules every generated block must pass (Intelligent UI `ui` source, plus legacy `html` notes) |
-| `prompts/` | Instructions for the models (Intelligent UI lecture-note rules, plan and section prompts) |
+| `prompts/` | Instructions for the models (shared drawing rules and format, live notes, plan and final notes) |
 | `experiments/intelligent-ui-playground/` | Standalone zero-dependency prototype that demonstrates token streaming, sandboxing and the escape hatch |
 | `web/preview.html` + `web/src/preview.tsx` | Lightweight dev preview (no liquid glass / WebGL): simulated live speech → Agent streaming the red-black-tree example, plus the finished note |
 
@@ -35,9 +37,19 @@ The app uses its liquid-glass WebGL interface by default. On Windows, Chrome and
 
 New note blocks store an Intelligent UI source string in `ui`: top-level Markdown, `{{ JS }}` blocks (only `useState` state) and JSX primitives such as `Stack`, `Row`, `Card`, `Text`, `Stat`, `Table`, `Svg` and `When`. Every visible part carries `s="start-end"` (and optionally `k="caveat|again|example"`), which the web renderer maps to the `data-s` / `data-k` attributes used for right-click audio replay and the overview rail.
 
-The block source is compiled in the page, executed in a hidden sandboxed iframe (opaque origin, CSP `default-src 'none'`), and drawn with host-controlled React primitives. Palette colours come from `tone` and SVG token names (`theme`, `c1`, `c2`, `c3`, semantic tokens), never raw CSS. Older notes with `html` blocks still render through the existing DOMPurify path. The skill and a worked example live in `skills/intelligent-ui-lecture-note/`.
+The block source is compiled in the page, executed in a hidden sandboxed iframe (opaque origin, CSP `default-src 'none'`), and drawn with host-controlled React primitives. Palette colours come from `tone` and SVG token names (`theme`, `c1`, `c2`, `c3`, semantic tokens), never raw CSS. Blocks of older notes that only have `html` are not drawn any more; write such a note again to get `ui` blocks. The skill and a worked example live in `skills/intelligent-ui-lecture-note/`.
 
-While a live note is being generated, the server reads `toolcall_delta` events from the model, extracts the partial `ui` field and broadcasts `note_stream` messages over the talk WebSocket. The page renders the unfinished block in place with a “正在生成界面…” tag; when the tool finishes, the normal `note` message replaces the draft with the saved block at the same position, so the same block component (and its local interaction state) carries over.
+### One way from words to a note
+
+A recording and an import differ only in where the words come from. Both hand their sentences to `TalkNotes` (`server/src/talk-notes.ts`), and `NoteWriter` writes the note while they come in: one request at a time, always with the earliest sentences that are not in the note yet. When the talk is over, both end in the same final pass (`agents/rewrite-agent.ts`): a plan first, then one section after the other. The live note and the final note share the same rules (`prompts/visual-note-rules.md`), the same format (`prompts/note-format.md`) and the same code (`agents/note-run.ts`).
+
+Nothing is written or transcribed in parallel, so what was said first is always on the page first. The price is that a long import takes longer to finish.
+
+The model answers in plain text. A `@@block Title | topic | 12-18` line opens a block and names its sentences before its first word, so the page can tie it to the sound at once; what follows is the block's `ui`. The server passes this on as `note_open`, `note_text` and `note` (saved) or `note_drop`. The page (`web/src/lib/stream.ts`) shows the words at an even pace, one block after the other, in the same element that stays when the block is saved. A block whose sentences are not known gets no line to the time bar.
+
+## Tests
+
+`npm test` in `app/server` runs the tests in `app/server/test/`: the stream format, the writing order, the note while it is written, cutting long sentences, the block compiler with its sandbox, and the lines to the time bar. They need no key and no network.
 
 ## Lightweight preview (`web/preview.html`)
 

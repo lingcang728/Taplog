@@ -50,6 +50,7 @@ export class Rail {
   private pendingMini = 0;
   private miniTimer = 0;
   private lastMini = 0;
+  private miniEvery = 110;
   private ticking = 0;
   private last = 0;
   private colors: Record<string, string> = {};
@@ -121,10 +122,13 @@ export class Rail {
     if (!this.pendingMini)
       this.pendingMini = requestAnimationFrame(() => {
         this.pendingMini = 0;
-        const wait = Math.max(0, 110 - (performance.now() - this.lastMini));
+        const wait = Math.max(0, this.miniEvery - (performance.now() - this.lastMini));
         const paint = () => {
-          this.lastMini = performance.now();
+          const t = performance.now();
           this.drawMini();
+          this.lastMini = performance.now();
+          // It walks the whole note, so in a long one it must not take time from the words being written.
+          this.miniEvery = Math.min(1500, Math.max(110, (this.lastMini - t) * 12));
         };
         if (wait <= 0) paint();
         else {
@@ -194,7 +198,7 @@ export class Rail {
     const box = (r: DOMRect, radius: number) =>
       new Path2D(smoothPath(g.x(r.left), g.my(r.top + scrollY), Math.max(1.5, r.width * g.s), Math.max(1.5, r.height * g.s), radius));
 
-    for (const el of note.querySelectorAll<HTMLElement>(".blk, .iu-card, .iu-badge, .iu-stat, .iu-progress, .iu-svg, .iu-table, .iu-code, .pending, h1")) {
+    for (const el of note.querySelectorAll<HTMLElement>(".blk, .iu-card, .iu-badge, .iu-stat, .iu-progress, .iu-svg, .iu-table, .iu-code, .iu-bubble, h1")) {
       if (el.closest("svg")) continue;
       const s = getComputedStyle(el);
       if (clear(s.backgroundColor) || el.matches(".playing")) continue;
@@ -264,8 +268,8 @@ export class Rail {
     if (d.hover) return d.spots.filter((s) => s.el === d.hover);
     return d.spots.filter((s) => {
       if (!s.whole) return false;
-      // Streaming draft blocks stay connected even while their section is still being planned.
-      if (s.el.classList.contains("drafting")) return true;
+      // The block being written is always connected: its section may not be the one in view yet.
+      if (s.el.classList.contains("writing")) return true;
       return !d.section || s.section === d.section;
     });
   }
@@ -367,6 +371,8 @@ export class Rail {
       const i = index.get(s) ?? -1;
       const r = s.el.getBoundingClientRect();
       const y0 = g.y(r.top + r.height / 2 + scrollY);
+      // The block is in a part of the miniature that is scrolled away: a line would point at something else.
+      if (!r.height || y0 < PAD - 1 || y0 > PAD + g.H + 1) continue;
       const y1 = (at(s.start) + at(s.end)) / 2;
       const [a, b] = [g.w + 4, X - 4];
       const m = (b - a) / 2;
