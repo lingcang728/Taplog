@@ -1,5 +1,5 @@
 import { animate, motion, motionValue } from "motion/react";
-import { type CSSProperties, type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { PANE_CLOSE, PANE_OPEN, spring } from "../lib/motion";
 import { fmt, T } from "../lib/text";
 import { cssNumber } from "../lib/tokens";
@@ -141,7 +141,8 @@ export function TalkVideo({ ref, src, shown, full, setFull, playing, setPlaying,
               {T.exitFull}
             </button>
             <div className="seek">
-              <input type="range" min={0} max={duration} step={100} value={Math.min(now, duration)} aria-label={T.seek} aria-valuetext={fmt(now)} style={{ "--at": `${duration ? (100 * now) / duration : 0}%` } as CSSProperties} onChange={(e) => seek(+e.target.value)} />
+              <span className="meter"><i style={{ transform: `scaleX(${duration ? Math.min(1, now / duration) : 0})` }} /></span>
+              <input type="range" min={0} max={duration} step={100} value={Math.min(now, duration)} aria-label={T.seek} aria-valuetext={fmt(now)} onChange={(e) => seek(+e.target.value)} />
               <span>{fmt(duration)}</span>
             </div>
           </motion.div>

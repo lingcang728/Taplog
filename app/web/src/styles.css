@@ -489,10 +489,11 @@ body.watching .vidbox { position: relative; z-index: 5; }
 .watch { position: fixed; inset: 0; color: #fff; outline: none; }
 .watch .leave { position: absolute; top: 24px; right: 24px; background: #2B3A45; color: #fff; } .watch .leave:hover { background: #3A4B57; }
 .seek { --h: 34px; position: absolute; left: 50%; bottom: 82px; translate: -50% 0; width: min(600px, calc(100vw - 40px)); display: flex; align-items: center; gap: 12px; padding: 0 16px; background: rgb(20 33 43 / .72); font-size: 14px; font-variant-numeric: tabular-nums; }
-.seek input { flex: 1; min-width: 0; height: 100%; margin: 0; appearance: none; background: none; cursor: pointer; outline: none; --track: linear-gradient(to right, #fff var(--at), rgb(255 255 255 / .3) var(--at)); }
-.seek input::-webkit-slider-runnable-track { height: 4px; background: var(--track); }
-.seek input::-moz-range-track { height: 4px; background: var(--track); }
-.seek input::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border: 0; border-radius: 50%; corner-shape: round; background: #fff; }
+/* The slider lies over the bar that shows how far the talk is; its own track is not drawn. */
+.seek .meter { position: absolute; left: 16px; right: 72px; top: calc(50% - 2px); width: auto; margin: 0; background: rgb(255 255 255 / .3); }
+.seek input { position: absolute; left: 16px; right: 72px; top: 0; width: calc(100% - 88px); height: 100%; margin: 0; appearance: none; background: none; cursor: pointer; outline: none; }
+.seek > span:last-child { margin-left: auto; }
+.seek input::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; border: 0; border-radius: 50%; corner-shape: round; background: #fff; }
 .seek input::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #fff; }
 .seek input:focus-visible::-webkit-slider-thumb { background: var(--main); }
 .watch, body.watching #bar { transition: opacity .25s ease-out; }
