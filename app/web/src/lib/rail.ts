@@ -444,7 +444,6 @@ export class Rail {
         this.railHandle.style.top = `${top}px`;
         this.railHandle.style.width = `${hw}px`;
         this.railHandle.style.height = `${HANDLE}px`;
-        this.railHandle.dispatchEvent(new Event("glass-measure"));
       }
     }
     if (base !== this.lastBase) this.base.innerHTML = this.lastBase = base;

@@ -13,7 +13,7 @@
 .round, .art, .mousetip i, .more-coming i, .bchip button, .pic .x { corner-shape: round; }
 
 /* ---------- Continuous capsules (fixed height = --h) ---------- */
-.pill, .chip, .search, .recset::before, .pop select, .tip, .mousetip, #bar .in, .pickbar, .menu button, .bchip, .meter, .meter i, .rail-handle, .seek {
+.pill, .chip, .search, .recset::before, .pop select, .tip, .mousetip, #bar .in, .pickbar, .menu button, .bchip, .meter, .meter i, .rail-handle, .seek, .old-hint {
   height: var(--h);
   border-radius: calc(var(--h) / 2);
   corner-shape: round;
@@ -156,7 +156,9 @@ body.picking #note [data-b]:hover::after,
 .menu button:focus-visible::after,
 .bchip:focus-visible::after,
 .idea:not(.multi):focus-visible::after,
-.select-wrap:focus-within::after {
+.select-wrap:focus-within::after,
+.rail-handle::after,
+.old-hint::after {
   content: "";
   position: absolute;
   inset: var(--cap-ring-inset, 0px);
@@ -243,7 +245,6 @@ svg.i:has(path[d="M21 12a9 9 0 1 1-6.219-8.56"]) { animation: spin 1s linear inf
 .homebar::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 20px; background: linear-gradient(var(--bg), transparent); pointer-events: none; }
 .top { display: flex; align-items: center; gap: 10px; margin-bottom: 28px; }
 .top h1 { font-size: 30px; line-height: 1.2; margin: 0 auto 0 0; }
-.top > .pill { --h: 46px; }
 /* One grey capsule holds the record button and its settings, so they read as one thing. */
 .recset { --h: 46px; position: relative; isolation: isolate; z-index: 40; display: flex; align-items: center; gap: 10px; height: var(--h); padding: 0 5px; }
 .recset::before { content: ""; position: absolute; z-index: -1; inset: 0; background: var(--soft); }
@@ -391,6 +392,10 @@ svg.i:has(path[d="M21 12a9 9 0 1 1-6.219-8.56"]) { animation: spin 1s linear inf
 .blk, .part > h2 { transition: opacity .7s ease-out; }
 .blk.old, .part.old > h2 { opacity: .5; filter: url(#old-note); }
 .blk.old { pointer-events: none; }
+/* Floating notice centered within the visible slice of the blurred old note while rewriting. */
+.old-hint-wrap { position: fixed; z-index: 25; left: 0; top: 0; pointer-events: none; opacity: 0; transition: opacity .22s ease-out; will-change: transform, opacity; }
+.old-hint { position: relative; --h: 40px; display: inline-flex; align-items: center; gap: 8px; padding: 0 18px 0 14px; background: rgb(255 255 255 / .88); backdrop-filter: blur(14px) saturate(1.25); -webkit-backdrop-filter: blur(14px) saturate(1.25); color: var(--ink); font-size: 14px; font-weight: 600; white-space: nowrap; --cap-ring-w: var(--stroke-hair); --cap-ring-color: rgb(20 33 43 / .14); }
+.old-hint .i { width: 17px; height: 17px; color: var(--main); }
 /* The models draw for 17px text. Zoom keeps their layouts intact while everything gets smaller. */
 .body { zoom: .86; font-size: 17px; line-height: 1.75; }
 .body, .body * { overflow-wrap: break-word; }
@@ -467,26 +472,34 @@ body.scrubbing, body.scrubbing * { cursor: grabbing !important; user-select: non
 .grip { position: absolute; top: 0; bottom: 0; width: 12px; margin-left: -6px; cursor: ew-resize; touch-action: none; z-index: 4; }
 /* The part of the note on screen: a plain frame, moved by transform only. */
 .mini-lens { position: absolute; z-index: 2; left: 0; top: 0; pointer-events: none; will-change: transform; border-radius: var(--r-lens); corner-shape: var(--corner); background: rgb(20 33 43 / .05); --r: var(--r-lens); --bw: var(--stroke-thin); --bc: rgb(20 33 43 / .42); }
-.rail-handle { position: absolute; z-index: 3; --h: 18px; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 2.3px; background: #8B979E; touch-action: none; }
-.rail-handle.dragging { background: #69767E; }
+.rail-handle { position: absolute; z-index: 3; --h: 18px; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 2.3px; background: rgb(244 246 248 / .62); backdrop-filter: blur(8px) saturate(1.25); -webkit-backdrop-filter: blur(8px) saturate(1.25); touch-action: none; --cap-ring-w: var(--stroke-hair); --cap-ring-color: rgb(20 33 43 / .18); transition: scale .24s cubic-bezier(.34, 1.56, .64, 1), background-color .18s ease-out; }
+.rail-handle:hover { scale: 1.04; background: rgb(244 246 248 / .78); }
+.rail-handle:active, .rail-handle.dragging { scale: 1.08; background: rgb(232 238 242 / .86); }
 .rail-grip-lines { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 2.3px; pointer-events: none; }
-.rail-grip-lines i { display: block; width: 12px; height: 1.2px; border-radius: 1px; background: rgb(20 33 43 / .45); }
-.rail-handle:not([data-glass-ready]) .rail-grip-lines i { background: #fff; }
-.vidbox { overflow: hidden; flex: none; }
+.rail-grip-lines i { display: block; width: 12px; height: 1.2px; border-radius: 1px; background: rgb(20 33 43 / .5); }
+.vidslot { display: flex; flex-direction: column; align-items: center; flex: none; }
+.vid-open-wrap { display: flex; justify-content: center; align-items: center; flex: none; }
+.vid-open { --h: 38px; padding: 0 18px 0 15px; background: var(--soft); color: var(--ink); font-size: 14px; font-weight: 600; }
+.vid-open:hover { background: var(--soft2); }
+.vid-open .i { width: 17px; height: 17px; color: var(--main); }
+.vidbox { overflow: hidden; flex: none; width: 100%; transform-origin: 50% 100%; }
 /* Keeps its place in the column while the video itself fills the window. */
 .vid { position: relative; aspect-ratio: 16/9; }
 .vid video { display: block; width: 100%; height: 100%; border-radius: var(--r-video); background: #000; }
-.vid .grow { position: absolute; right: 8px; bottom: 8px; background: rgb(20 33 43 / .72); color: #fff; opacity: 0; transition: opacity .15s; }
-.vid .grow:hover { background: var(--ink); }
-.vid:hover .grow, .vid .grow:focus-visible { opacity: 1; }
-@media (hover: none) { .vid .grow { opacity: 1; } }
+.vid .grow, .vid .hide { position: absolute; width: 32px; height: 32px; background: rgb(20 33 43 / .72); color: #fff; opacity: 0; transition: opacity .15s; }
+.vid .grow { right: 8px; bottom: 8px; }
+.vid .hide { right: 8px; top: 8px; }
+.vid .grow .i, .vid .hide .i { width: 16px; height: 16px; }
+.vid .grow:hover, .vid .hide:hover { background: var(--ink); }
+.vid:hover :is(.grow, .hide), .vid :is(.grow, .hide):focus-visible { opacity: 1; }
+@media (hover: none) { .vid :is(.grow, .hide) { opacity: 1; } }
 /* The whole window: black, the video, its controls, and the bottom bar over them. */
 body.watching #page > .rail { z-index: 70; }
 body.watching #bar { z-index: 71; }
 body.watching .vidbox { position: relative; z-index: 5; }
-.vid .black { position: fixed; inset: 0; background: #000; }
-.vid.full video { position: fixed; inset: 0; border-radius: 0; background: none; object-fit: contain; }
-.watch { position: fixed; inset: 0; color: #fff; outline: none; }
+.vid .black { position: fixed; inset: 0; z-index: 0; background: #000; }
+.vid.full video { position: fixed; inset: 0; z-index: 1; border-radius: 0; background: none; object-fit: contain; }
+.watch { position: fixed; inset: 0; z-index: 2; color: #fff; outline: none; }
 .watch .leave { position: absolute; top: 24px; right: 24px; background: #2B3A45; color: #fff; } .watch .leave:hover { background: #3A4B57; }
 .seek { --h: 34px; position: absolute; left: 50%; bottom: 82px; translate: -50% 0; width: min(600px, calc(100vw - 40px)); display: flex; align-items: center; gap: 12px; padding: 0 16px; background: rgb(20 33 43 / .72); font-size: 14px; font-variant-numeric: tabular-nums; }
 /* The slider lies over the bar that shows how far the talk is; its own track is not drawn. */

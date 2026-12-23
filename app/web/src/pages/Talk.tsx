@@ -16,7 +16,7 @@ import { Ask } from "../ui/Ask";
 import { dialog } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
 import { Finale } from "../ui/Finale";
-import { Note, Script, withStream } from "../ui/Note";
+import { Note, OldNoteHint, Script, withStream } from "../ui/Note";
 import { Outline } from "../ui/Outline";
 import { Popover } from "../ui/Popover";
 import { ServerDown } from "../ui/ServerDown";
@@ -81,9 +81,11 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const [quoted, setQuoted] = useState<string[]>([]);
   const [picking, setPicking] = useState(false);
   const [script, setScript] = useState(false);
-  // The video shows as soon as a talk is opened; it can be put away, or fill the window.
-  const [picture, setPicture] = useState(true);
+  // The video starts hidden as a capsule in the right rail; it can open in place or fill the window.
+  const [picture, setPicture] = useState(false);
   const [full, setFull] = useState(false);
+  const [watching, setWatching] = useState(false);
+  const [awayFromTop, setAwayFromTop] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [now, setNow] = useState(0);
   const [section, setSection] = useState("");
@@ -284,6 +286,15 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     const el = article.current?.querySelector(`[data-b="${at.id}"]`);
     if (el) scrollBy({ top: el.getBoundingClientRect().top - at.top, behavior: "instant" });
   }, [active]);
+
+  // Track whether the reader is scrolled away from the top while the final note is being generated.
+  useEffect(() => {
+    if (!generating) return void setAwayFromTop(false);
+    const check = () => setAwayFromTop(scrollY > 120);
+    check();
+    addEventListener("scroll", check, { passive: true });
+    return () => removeEventListener("scroll", check);
+  }, [generating]);
 
   // Blocks that arrived while the reader was elsewhere in the note.
   useEffect(() => {
@@ -810,6 +821,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
           ) : !split && !live && sentences.length > 0 ? (
             <Script sentences={sentences} />
           ) : null}
+          <OldNoteHint article={article} active={generating} />
           {/* While words are still coming in, three dots under the last block say the note is still growing. */}
           <AnimatePresence>
             {(live || (!recorder && status === "transcribing")) && blocks > 0 && !pen && (
@@ -827,25 +839,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             </div>
             <svg ref={map} aria-label={T.map} />
             <div ref={miniLens} className="mini-lens" />
-            <div ref={railHandle} className="rail-handle hit grab" data-bar="" data-handle="" data-glass-host="">
-              <GlassLayer
-                material="clear"
-                tint={0.2}
-                backdrop="#stage"
-                pull={false}
-                slack={{ y: 700, fixedWidth: true }}
-                except=".mini-lens, .rail-handle"
-                optics={{
-                  tintColor: "#F4F6F8",
-                  refraction: 0.65,
-                  borderColor: "#14212B",
-                  borderAlpha: 0.16,
-                  borderWidth: 1,
-                  shadow: 0.3,
-                  inner: 0.2,
-                  mirror: 0,
-                }}
-              />
+            <div ref={railHandle} className="rail-handle hit grab" data-bar="" data-handle="">
               <span className="rail-grip-lines" aria-hidden="true">
                 <i />
                 <i />
@@ -855,19 +849,41 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             <div ref={grip} className="grip" />
           </div>
           {!recorder && v.talk.status !== "recording" && (
-            <TalkVideo
-              ref={video}
-              src={`/api/talks/${id}/media`}
-              shown={picture && v.talk.hasVideo}
-              full={full}
-              setFull={setFull}
-              playing={playing}
-              setPlaying={setPlaying}
-              toggle={toggle}
-              now={now}
-              duration={v.talk.durationMs}
-              seek={seek}
-            />
+            <div className="vidslot">
+              <AnimatePresence initial={false}>
+                {v.talk.hasVideo && !picture && !watching && (
+                  <motion.div
+                    key="vid-open"
+                    className="vid-open-wrap"
+                    initial={{ opacity: 0, height: 0, scale: 0.94 }}
+                    animate={{ opacity: 1, height: 38, scale: 1 }}
+                    exit={{ opacity: 0, height: 0, scale: 0.92, transition: { duration: 0.2, ease: "easeOut" } }}
+                    transition={spring("layout")}
+                  >
+                    <button className="pill vid-open" data-glass-host="" onClick={() => setPicture(true)}>
+                      <Glass />
+                      <Icon n="video" />
+                      {T.showVideo}
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              <TalkVideo
+                ref={video}
+                src={`/api/talks/${id}/media`}
+                shown={picture && v.talk.hasVideo}
+                onHide={() => setPicture(false)}
+                full={full}
+                setFull={setFull}
+                onWatching={setWatching}
+                playing={playing}
+                setPlaying={setPlaying}
+                toggle={toggle}
+                now={now}
+                duration={v.talk.durationMs}
+                seek={seek}
+              />
+            </div>
           )}
         </aside>
       </div>
@@ -898,7 +914,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
         <div className={`in ${alert?.[0] ?? ""}`} data-glass-host="">
           {/* An alert colours the bar: tinted glass in that colour instead of the dark clear glass. Over the large
               video it is plain dark: the glass is drawn from the page, and would show the note behind the video. */}
-          {alert ? <GlassLayer key="alert" material="tinted" swell={false} pull={false} /> : !full && <GlassLayer key="dark" {...dark} swell={false} pull={false} except=".old" />}
+          {alert ? <GlassLayer key="alert" material="tinted" swell={false} pull={false} /> : !watching && <GlassLayer key="dark" {...dark} swell={false} pull={false} except=".old" />}
           {/* A glass button takes its colour when it is made, so it is made anew when the bar changes colour. */}
           {saving ? (
             <span className="round big"><Icon n="loader-circle" /></span>
@@ -949,12 +965,6 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
                 }
               </Popover>
             )}
-            {!recorder && v.talk.hasVideo && !asking && !full && (
-              <button className={`round ${picture ? "on" : ""}`} data-glass-host="" aria-label={picture ? T.hideVideo : T.showVideo} title={picture ? T.hideVideo : T.showVideo} onClick={() => setPicture(!picture)}>
-                <Glass />
-                <Icon n="video" />
-              </button>
-            )}
             {generating && blocks > 0 && (v.finalNote || v.liveNote) && (
               <button className="round" data-glass-host="" aria-label={T.stopWriting} title={T.stopWritingWhat} onClick={() => api.stopRewrite(id).catch(() => {})}>
                 <Glass />
@@ -978,9 +988,9 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
       </div>
 
       <AnimatePresence>
-        {newCards > 0 && (
+        {generating && blocks > 0 && awayFromTop ? (
           <motion.button
-            key="new-cards"
+            key="to-top"
             className="pill new-cards"
             data-glass-host=""
             initial={{ opacity: 0, y: 12 }}
@@ -988,14 +998,35 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             exit={{ opacity: 0, y: 8 }}
             transition={spring(POP)}
             onClick={() => {
-              following.current = true;
+              following.current = !penEl();
               setNewCards(0);
+              scrollTo({ top: 0, behavior: reduced() ? "instant" : "smooth" });
             }}
           >
             <Glass />
-            {T.newCards(newCards)}
-            <Icon n="arrow-down" />
+            <Icon n="arrow-up" />
+            {T.backToTop}
           </motion.button>
+        ) : (
+          newCards > 0 && (
+            <motion.button
+              key="new-cards"
+              className="pill new-cards"
+              data-glass-host=""
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 8 }}
+              transition={spring(POP)}
+              onClick={() => {
+                following.current = true;
+                setNewCards(0);
+              }}
+            >
+              <Glass />
+              {T.newCards(newCards)}
+              <Icon n="arrow-down" />
+            </motion.button>
+          )
         )}
       </AnimatePresence>
       <AnimatePresence>

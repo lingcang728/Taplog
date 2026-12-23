@@ -479,9 +479,8 @@ export function Home({ onOpen, onRecording, state = "active", talkId = null, ses
       <div className="homebar">
         <header className="top">
           <h1>{T.talks}</h1>
-          <Settings />
           <button className="pill" data-glass-host="" title={T.importWhat} disabled={!!busy} onClick={() => file.current!.click()}>
-            <Glass />
+            <Glass mirror={0} except=".rec, .recset" />
             <Icon n={busy === "import" ? "loader-circle" : "file-play"} />
             {T.import}
           </button>
@@ -511,6 +510,7 @@ export function Home({ onOpen, onRecording, state = "active", talkId = null, ses
               {() => <ModePanel mode={mode} setMode={setMode} />}
             </Popover>
           </div>
+          <Settings />
         </header>
         {!down && !!talks?.length && (
           <div className="find">

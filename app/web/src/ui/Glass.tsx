@@ -20,7 +20,7 @@ export function tintedGlass(): { material: "tinted"; optics: GlassOptics } {
 }
 
 /** Clear glass for a button with no fill (or a white/neutral light fill): stays crisp white with airy shadow. */
-export function clearGlass(tint?: number, white = false): { material: "clear"; tint: number; optics: GlassOptics } {
+export function clearGlass(tint?: number, white = false, mirror?: number): { material: "clear"; tint: number; optics: GlassOptics } {
   return {
     material: "clear",
     tint: tint ?? cssNumber(white ? "--glass-white-cover" : "--glass-clear-cover", white ? 0.78 : 0.24),
@@ -31,6 +31,7 @@ export function clearGlass(tint?: number, white = false): { material: "clear"; t
       borderColor: "#14212B",
       borderAlpha: white ? 0.08 : 0.1,
       borderWidth: 1,
+      ...(mirror !== undefined ? { mirror } : {}),
     },
   };
 }
@@ -79,20 +80,20 @@ const isNeutralLight = (css: string) => {
  * with a coloured fill becomes coloured glass in that colour; one without a colour (transparent, white, or
  * light grey) becomes crisp white clear glass.
  */
-export function Glass({ clear, tint }: { clear?: boolean; tint?: number } = {}) {
+export function Glass({ clear, tint, mirror, except }: { clear?: boolean; tint?: number; mirror?: number; except?: string } = {}) {
   const probe = useRef<HTMLSpanElement>(null);
   const [look, setLook] = useState<ReturnType<typeof tintedGlass> | ReturnType<typeof clearGlass> | null>(null);
   useLayoutEffect(() => {
     const host = probe.current?.parentElement;
     if (!host) return;
     const bg = getComputedStyle(host).backgroundColor;
-    if (clear || unfilled(bg)) setLook(clearGlass(tint, false));
-    else if (isNeutralLight(bg)) setLook(clearGlass(tint, true));
+    if (clear || unfilled(bg)) setLook(clearGlass(tint, false, mirror));
+    else if (isNeutralLight(bg)) setLook(clearGlass(tint, true, mirror));
     else setLook(tintedGlass());
-  }, [clear, tint]);
+  }, [clear, tint, mirror]);
   // The library wants its layer as the host's first child: a hidden probe stands there until the fill is read.
   if (!look) return <span ref={probe} hidden />;
-  return <GlassLayer {...look} />;
+  return <GlassLayer {...look} {...(except ? { except } : {})} />;
 }
 
 /** GlassCard passes `ref` on to its <div> (React 19); its props just do not say so. */

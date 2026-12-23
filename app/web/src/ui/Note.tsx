@@ -1,11 +1,12 @@
 import { animate } from "motion";
-import { memo, useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { isLate } from "../lib/note";
 import { reduced, spring } from "../lib/motion";
 import type { NoteStream } from "../lib/stream";
-import { fmt } from "../lib/text";
+import { fmt, T } from "../lib/text";
 import type { NoteBlock, NoteDocument, TranscriptSentence } from "../types";
 import { IntelligentBlock } from "../intelligent-ui/IntelligentBlock";
+import { Icon } from "./Icon";
 
 /** One block, the same element from its first word to its last change, so nothing jumps when it is saved. */
 const Block = memo(function Block({
@@ -166,3 +167,77 @@ export const Note = memo(function Note({
     </div>
   );
 });
+
+/**
+ * Floating notice centered inside the *visible* slice of the blurred old note while the final note is
+ * being generated. As the reader scrolls up and less than half the notice fits, it rides the edge of
+ * the blurred region straight off-screen instead of sticking.
+ */
+export function OldNoteHint({ article, active }: { article: RefObject<HTMLElement | null>; active: boolean }) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const pill = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const w = wrap.current;
+    const p = pill.current;
+    const root = article.current;
+    if (!active || !w || !p || !root) {
+      if (w) w.style.opacity = "0";
+      return;
+    }
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const oldEls = root.querySelectorAll<HTMLElement>(".part.old > h2, .blk.old");
+      let oldTop = Infinity;
+      let oldBottom = -Infinity;
+      for (const el of oldEls) {
+        const r = el.getBoundingClientRect();
+        if (r.height <= 0) continue;
+        if (r.top < oldTop) oldTop = r.top;
+        if (r.bottom > oldBottom) oldBottom = r.bottom;
+      }
+      if (!Number.isFinite(oldTop) || oldBottom <= oldTop) {
+        w.style.opacity = "0";
+        return;
+      }
+      const h = p.offsetHeight || 40;
+      const half = h / 2;
+      const visTop = Math.max(oldTop, 0);
+      const visBottom = Math.min(oldBottom, innerHeight);
+      const center = (visTop + visBottom) / 2;
+      // Clamp within the old region itself so once less than half fits, it moves out with the region.
+      const y = Math.max(oldTop + half, Math.min(oldBottom - half, center));
+      const nr = root.getBoundingClientRect();
+      const x = nr.left + nr.width / 2;
+      const hidden = y + half <= 0 || y - half >= innerHeight;
+      w.style.transform = `translate3d(${x.toFixed(1)}px, ${(y - half).toFixed(1)}px, 0) translateX(-50%)`;
+      w.style.opacity = hidden ? "0" : "1";
+    };
+    const soon = () => (raf ||= requestAnimationFrame(update));
+    update();
+    addEventListener("scroll", soon, { passive: true });
+    addEventListener("resize", soon);
+    const ro = new ResizeObserver(soon);
+    ro.observe(root);
+    const mo = new MutationObserver(soon);
+    mo.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+    return () => {
+      cancelAnimationFrame(raf);
+      removeEventListener("scroll", soon);
+      removeEventListener("resize", soon);
+      ro.disconnect();
+      mo.disconnect();
+    };
+  }, [article, active]);
+
+  if (!active) return null;
+  return (
+    <div ref={wrap} className="old-hint-wrap" role="status" aria-live="polite">
+      <div ref={pill} className="old-hint">
+        <Icon n="loader-circle" />
+        <span>{T.rewritingHere}</span>
+      </div>
+    </div>
+  );
+}

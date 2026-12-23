@@ -1,4 +1,4 @@
-import { animate, motion, motionValue } from "motion/react";
+import { AnimatePresence, animate, motion, motionValue } from "motion/react";
 import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { PANE_CLOSE, PANE_OPEN, spring } from "../lib/motion";
 import { fmt, T } from "../lib/text";
@@ -13,8 +13,10 @@ interface Props {
   ref: Ref<HTMLVideoElement>;
   src: string;
   shown: boolean;
+  onHide: () => void;
   full: boolean;
   setFull: (on: boolean) => void;
+  onWatching?: (on: boolean) => void;
   playing: boolean;
   setPlaying: (on: boolean) => void;
   toggle: () => void;
@@ -27,7 +29,7 @@ interface Props {
  * The talk's video at the foot of the overview. It can fill the window: the same element grows out of its place
  * in the column and shrinks back into it, so it keeps playing. The bottom bar stays on top of it.
  */
-export function TalkVideo({ ref, src, shown, full, setFull, playing, setPlaying, toggle, now, duration, seek }: Props) {
+export function TalkVideo({ ref, src, shown, onHide, full, setFull, onWatching, playing, setPlaying, toggle, now, duration, seek }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const black = useRef<HTMLDivElement>(null);
@@ -69,11 +71,15 @@ export function TalkVideo({ ref, src, shown, full, setFull, playing, setPlaying,
     return () => (off(), run.stop());
   }, [full, large, t]);
 
-  // The bottom bar rises above the video for as long as that is large.
-  useEffect(() => {
+  // The bottom bar rises above the video for as long as that is large (and keeps its flat dark fill until shrinking ends).
+  useLayoutEffect(() => {
     document.body.classList.toggle("watching", large);
-    return () => document.body.classList.remove("watching");
-  }, [large]);
+    onWatching?.(large);
+    return () => {
+      document.body.classList.remove("watching");
+      onWatching?.(false);
+    };
+  }, [large, onWatching]);
 
   useEffect(() => {
     if (!full) return;
@@ -115,9 +121,15 @@ export function TalkVideo({ ref, src, shown, full, setFull, playing, setPlaying,
 
   return (
     // The video grows out of the bottom of the column, and the overview makes room as it does.
-    <motion.div className="vidbox" initial={false} animate={{ height: shown ? "auto" : 0, opacity: shown ? 1 : 0 }} transition={spring("layout")} inert={!shown}>
+    <motion.div
+      className="vidbox"
+      initial={false}
+      animate={{ height: shown || large ? "auto" : 0, opacity: shown || large ? 1 : 0, scale: shown || large ? 1 : 0.94 }}
+      transition={spring("layout")}
+      inert={!shown && !large}
+    >
       <div ref={box} className={`vid ${large ? "full" : ""}`}>
-        {large && <div ref={black} className="black" />}
+        {large && <div ref={black} className="black" style={{ opacity: 0 }} />}
         <video
           ref={video}
           src={src}
@@ -129,24 +141,43 @@ export function TalkVideo({ ref, src, shown, full, setFull, playing, setPlaying,
           onPause={() => setPlaying(false)}
         />
         {!large && (
-          <button className="round grow" aria-label={T.fullScreen} title={T.fullScreen} onClick={() => setFull(true)}>
-            <Icon n="maximize-2" />
-          </button>
-        )}
-        {full && (
-          <motion.div ref={watch} className="watch" role="region" aria-label={T.fullScreen} tabIndex={-1} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={spring("control", 0.15)} onClick={(e) => e.target === e.currentTarget && toggle()}>
-            <button className="pill leave" data-glass-host="" title={`${T.exitFull} (Esc)`} onClick={() => setFull(false)}>
-              <Glass />
-              <Icon n="minimize-2" />
-              {T.exitFull}
+          <>
+            <button className="round hide" aria-label={T.hideVideo} title={T.hideVideo} onClick={onHide}>
+              <Icon n="x" />
             </button>
-            <div className="seek">
-              <span className="meter"><i style={{ transform: `scaleX(${duration ? Math.min(1, now / duration) : 0})` }} /></span>
-              <input type="range" min={0} max={duration} step={100} value={Math.min(now, duration)} aria-label={T.seek} aria-valuetext={fmt(now)} onChange={(e) => seek(+e.target.value)} />
-              <span>{fmt(duration)}</span>
-            </div>
-          </motion.div>
+            <button className="round grow" aria-label={T.fullScreen} title={T.fullScreen} onClick={() => setFull(true)}>
+              <Icon n="maximize-2" />
+            </button>
+          </>
         )}
+        <AnimatePresence>
+          {full && (
+            <motion.div
+              key="watch"
+              ref={watch}
+              className="watch"
+              role="region"
+              aria-label={T.fullScreen}
+              tabIndex={-1}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0, transition: { duration: 0.16, ease: "easeOut" } }}
+              transition={spring("control", 0.12)}
+              onClick={(e) => e.target === e.currentTarget && toggle()}
+            >
+              <button className="pill leave" data-glass-host="" title={`${T.exitFull} (Esc)`} onClick={() => setFull(false)}>
+                <Glass />
+                <Icon n="minimize-2" />
+                {T.exitFull}
+              </button>
+              <div className="seek">
+                <span className="meter"><i style={{ transform: `scaleX(${duration ? Math.min(1, now / duration) : 0})` }} /></span>
+                <input type="range" min={0} max={duration} step={100} value={Math.min(now, duration)} aria-label={T.seek} aria-valuetext={fmt(now)} onChange={(e) => seek(+e.target.value)} />
+                <span>{fmt(duration)}</span>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </motion.div>
   );
