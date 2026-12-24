@@ -104,7 +104,9 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const dwellTimer = useRef<number>(0);
   const dwellEl = useRef<HTMLElement | null>(null);
   const dwellOrigin = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const modeAnchor = useRef<{ bid: string; top: number } | null>(null);
+  // The block the reader was on when the view was switched, and where it stood in the window. `y` is where
+  // the page came to rest: still there at the next switch, the reader has not moved, and the block still counts.
+  const modeAnchor = useRef<{ bid: string; top: number; y: number; held: boolean } | null>(null);
 
   const live = !!recorder && !saving;
   const status = d?.talk.status;
@@ -515,11 +517,15 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     if (!article.current) return;
     spots.current = note ? collectSpots(article.current, note, d!.sentences) : [];
     railData.current.spots = spots.current;
-    if (modeAnchor.current) {
-      const { bid, top } = modeAnchor.current;
-      modeAnchor.current = null;
-      const target = article.current.querySelector<HTMLElement>(`[data-b="${bid}"]`);
-      if (target) scrollBy(0, target.getBoundingClientRect().top - top);
+    const at = modeAnchor.current;
+    if (at?.held) {
+      const target = article.current.querySelector<HTMLElement>(`[data-b="${at.bid}"]`);
+      if (target) scrollBy({ top: target.getBoundingClientRect().top - at.top, behavior: "instant" });
+      at.y = scrollY;
+      // Pictures come back empty and fill in one by one from their sandboxes, each running this again
+      // before it is painted. The block is held in place until the last one is drawn.
+      if (!target) modeAnchor.current = null;
+      else if (!article.current.querySelector(".iu-root:empty")) at.held = false;
     }
     settle();
     rail.current?.refresh();
@@ -527,6 +533,16 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     const t = setTimeout(() => rail.current && stage.current?.clientWidth && rail.current.thumb().then((b) => b && api.thumb(id, b)).catch(() => {}), 900);
     return () => clearTimeout(t);
   }, [note, d?.sentences, live, working, uiEpoch, split, viewMode, settle]);
+
+  // The reader's own scroll, click or key ends the hold at once: the page never pulls against them.
+  useEffect(() => {
+    const release = () => {
+      if (modeAnchor.current) modeAnchor.current.held = false;
+    };
+    const events = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+    events.forEach((e) => addEventListener(e, release, { capture: true, passive: true }));
+    return () => events.forEach((e) => removeEventListener(e, release, true));
+  }, []);
 
   // Opening questions: the panel, the note and the bottom bar all start moving in the same frame, on the
   // same spring. The outline and the overview are pinned where they are and fade out as the note leaves
@@ -774,8 +790,12 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
                     <>
                       {note?.blocks.some((b) => Array.isArray(b.plain) && b.plain.length > 0) &&
                         item(viewMode === "text" ? "layout-grid" : "file-text", viewMode === "text" ? T.seePictures : T.seeText, () => {
-                          const first = [...(article.current?.querySelectorAll<HTMLElement>("[data-b]") ?? [])].find((b) => b.getBoundingClientRect().bottom > 80);
-                          modeAnchor.current = first ? { bid: first.dataset.b!, top: first.getBoundingClientRect().top } : null;
+                          const was = modeAnchor.current;
+                          if (was && Math.abs(scrollY - was.y) < 2) was.held = true;
+                          else {
+                            const first = [...(article.current?.querySelectorAll<HTMLElement>("[data-b]") ?? [])].find((b) => b.getBoundingClientRect().bottom > 80);
+                            modeAnchor.current = first ? { bid: first.dataset.b!, top: first.getBoundingClientRect().top, y: scrollY, held: true } : null;
+                          }
                           setViewMode((m) => (m === "text" ? "visual" : "text"));
                         })}
                       {!v.finalNote && v.liveNote && status === "ready" && item("sparkles", T.makeFinal, () => void api.rewrite(id, true))}
