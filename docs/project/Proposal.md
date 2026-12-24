@@ -1,8 +1,8 @@
-# Project Proposal — Group 17
+# Project Proposal — Group 9
 
 **Course:** BTH003 Usability and Interaction Design
 **Project type:** Design project
-**Group 17:** Huang Yitao (Product Owner), Li Anyi (Scrum Master), Huang Yixiang, Li Qikai, Lin Weicheng
+**Group 9:** Huang Yitao (Product Owner), Li Anyi (Scrum Master), Huang Yixiang, Li Qikai, Lin Weicheng
 **Date:** 2026-11-23
 
 ## Title
