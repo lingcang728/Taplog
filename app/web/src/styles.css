@@ -327,14 +327,14 @@ svg.i:has(path[d="M21 12a9 9 0 1 1-6.219-8.56"]) { animation: spin 1s linear inf
 #page > .left { position: sticky; z-index: 35; top: 0; height: 100vh; padding: 24px 0; }
 #page > .left nav { margin-top: 30px; display: flex; flex-direction: column; gap: 13px; max-height: calc(100vh - 150px); overflow-y: auto; }
 #page > .left nav a { color: var(--ink2); text-decoration: none; line-height: 1.45; font-size: 14px; }
-#page > .left nav a:hover { color: var(--main); }
-#page > .left nav a.on { color: var(--main); font-weight: 700; }
+#page > .left nav a:hover { color: var(--main-dark); }
+#page > .left nav a.on { color: var(--main-dark); font-weight: 700; }
 /* While the note grows: every part with its blocks, new ones fading in as the pen starts them. */
 #page > .left nav.growing { gap: 9px; min-height: 0; scrollbar-width: none; }
 #page > .left nav.growing a { color: var(--ink); font-weight: 700; animation: written .32s ease-out; transition: color .3s, opacity .6s; }
 #page > .left nav.growing a:not(:first-child):not(.line) { margin-top: 13px; }
 #page > .left nav.growing a.line { color: var(--ink2); font-weight: 400; }
-#page > .left nav.growing a.on { color: var(--main); font-weight: 600; }
+#page > .left nav.growing a.on { color: var(--main-dark); font-weight: 600; }
 #page > .left nav.growing a.old { opacity: .45; }
 .btns { display: flex; gap: 8px; }
 /* Opaque, so while the note grows out of its thumbnail nothing behind it shows through. */
@@ -376,6 +376,12 @@ svg.i:has(path[d="M21 12a9 9 0 1 1-6.219-8.56"]) { animation: spin 1s linear inf
 .mousetip { display: flex; align-items: center; gap: 6px; --h: 30px; max-width: 360px; padding: 0 12px 0 9px; background: var(--ink); color: #fff; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* On the talk's bar the label stands right beside it, its dot next to the part it names. */
 .tipbox.beside { translate: 0 -50%; } .tipbox.beside .mousetip { flex-direction: row-reverse; padding: 0 9px 0 12px; }
+.tipbox.dwell { translate: -50% calc(-100% - 14px); }
+.tipbox.dwell .mousetip { padding: 0 13px; gap: 7px; font-size: 13px; }
+.dwell-hover { background: var(--soft); border-radius: var(--r-md); corner-shape: var(--corner); transition: background .2s ease; }
+.rail-legend { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 10px; margin-top: 8px; padding-right: 2px; font-size: 11px; color: var(--ink2); line-height: 1.2; }
+.rail-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.rail-legend i { width: 7px; height: 7px; border-radius: 50%; corner-shape: round; flex: none; }
 .mousetip i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 
 /* ---------- Generated note ---------- */

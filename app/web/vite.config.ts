@@ -38,7 +38,7 @@ function localRealTestData(): Plugin {
 export default defineConfig({
   plugins: [react(), tailwindcss(), localRealTestData()],
   server: {
-    host: "127.0.0.1",
+    host: true,
     port: 5173,
     strictPort: true,
     fs: {

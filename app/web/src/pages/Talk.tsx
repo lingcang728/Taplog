@@ -81,6 +81,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const [quoted, setQuoted] = useState<string[]>([]);
   const [picking, setPicking] = useState(false);
   const [script, setScript] = useState(false);
+  const [viewMode, setViewMode] = useState<"visual" | "text">("visual");
   // The video starts hidden as a capsule in the right rail; it can open in place or fill the window.
   const [picture, setPicture] = useState(false);
   const [full, setFull] = useState(false);
@@ -99,6 +100,11 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   // Intelligent UI blocks draw asynchronously from their sandbox; recount their cited spots when they land.
   const uiRendered = useCallback(() => setUiEpoch((n) => n + 1), []);
   const [tip, setTip] = useState<{ right: number; y: number; text: string; color?: string } | null>(null);
+  const [dwell, setDwell] = useState<{ x: number; y: number } | null>(null);
+  const dwellTimer = useRef<number>(0);
+  const dwellEl = useRef<HTMLElement | null>(null);
+  const dwellOrigin = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const modeAnchor = useRef<{ bid: string; top: number } | null>(null);
 
   const live = !!recorder && !saving;
   const status = d?.talk.status;
@@ -459,7 +465,15 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     // The overview draws the whole note once; that waits until the note's own first frames are out.
     let r: Rail | null = null;
     let raf = 0;
-    const onScroll = () => (raf ||= requestAnimationFrame(() => ((raf = 0), settle())));
+    const onScroll = () => {
+      if (hover.current) {
+        hover.current = null;
+        railData.current.hover = null;
+        linkTranscript(null);
+      }
+      clearDwell();
+      raf ||= requestAnimationFrame(() => ((raf = 0), settle()));
+    };
     const start = () => {
       r = new Rail(article.current!, stage.current!, mini.current!, map.current!, miniLens.current!, railHandle.current!, grip.current!, () => railData.current, {
         play: (ms, spot) => actions.current.play(ms, spot),
@@ -501,12 +515,18 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     if (!article.current) return;
     spots.current = note ? collectSpots(article.current, note, d!.sentences) : [];
     railData.current.spots = spots.current;
+    if (modeAnchor.current) {
+      const { bid, top } = modeAnchor.current;
+      modeAnchor.current = null;
+      const target = article.current.querySelector<HTMLElement>(`[data-b="${bid}"]`);
+      if (target) scrollBy(0, target.getBoundingClientRect().top - top);
+    }
     settle();
     rail.current?.refresh();
     if (!note || live || working) return;
     const t = setTimeout(() => rail.current && stage.current?.clientWidth && rail.current.thumb().then((b) => b && api.thumb(id, b)).catch(() => {}), 900);
     return () => clearTimeout(t);
-  }, [note, d?.sentences, live, working, uiEpoch, split, settle]);
+  }, [note, d?.sentences, live, working, uiEpoch, split, viewMode, settle]);
 
   // Opening questions: the panel, the note and the bottom bar all start moving in the same frame, on the
   // same spring. The outline and the overview are pinned where they are and fade out as the note leaves
@@ -589,11 +609,13 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
       const t = e.target as HTMLElement;
       if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("dialog[open], .popwrap [aria-expanded=true], .menu.floating")) {
         if (full) script ? setScript(false) : setFull(false);
-        else if (t.closest("input, textarea, [contenteditable]")) t.blur();
         else if (picking) setPicking(false);
+        else if (asking) {
+          if (t.closest("input, textarea, [contenteditable]")) t.blur();
+          setAsk(false);
+        } else if (t.closest("input, textarea, [contenteditable]")) t.blur();
         else if (script || mics) (setScript(false), setMics(null));
-        else if (asking) setAsk(false);
-        else leave();
+        else if (playing && !live) toggle();
       }
       if (full && !t.closest(".popwrap") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
         e.preventDefault();
@@ -625,7 +647,40 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
       x.classList.toggle("linked", ranges.some(([a, b]) => sid >= a && sid <= b));
     });
   };
+  const clearDwell = useCallback(() => {
+    if (dwellTimer.current) {
+      clearTimeout(dwellTimer.current);
+      dwellTimer.current = 0;
+    }
+    if (dwellEl.current) {
+      dwellEl.current.classList.remove("dwell-hover");
+      dwellEl.current = null;
+    }
+    setDwell(null);
+  }, []);
+  useEffect(() => clearDwell, [clearDwell, id, asking, full, picking, live, viewMode]);
+
+  function trackDwell(spot: Spot | undefined, e: React.MouseEvent) {
+    if (live || picking || asking || full || !spot) return clearDwell();
+    const el = spot.el;
+    const dx = e.clientX - dwellOrigin.current.x;
+    const dy = e.clientY - dwellOrigin.current.y;
+    if (dwellEl.current === el && dx * dx + dy * dy < 64) return;
+    clearDwell();
+    dwellOrigin.current = { x: e.clientX, y: e.clientY };
+    const x = Math.max(96, Math.min(innerWidth - 96, e.clientX));
+    const y = Math.max(48, e.clientY);
+    dwellTimer.current = window.setTimeout(() => {
+      dwellTimer.current = 0;
+      dwellEl.current = el;
+      el.classList.add("dwell-hover");
+      setDwell({ x, y });
+    }, 2500);
+  }
+
   function point(spot?: Spot, e?: React.MouseEvent) {
+    if (e) trackDwell(spot, e);
+    else clearDwell();
     let el = live ? null : spot?.el ?? null;
     const prev = hover.current;
     // Between two lines of one part the pointer briefly lands on the block; keep the part, so the
@@ -717,6 +772,12 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
                   );
                   return (
                     <>
+                      {note?.blocks.some((b) => Array.isArray(b.plain) && b.plain.length > 0) &&
+                        item(viewMode === "text" ? "layout-grid" : "file-text", viewMode === "text" ? T.seePictures : T.seeText, () => {
+                          const first = [...(article.current?.querySelectorAll<HTMLElement>("[data-b]") ?? [])].find((b) => b.getBoundingClientRect().bottom > 80);
+                          modeAnchor.current = first ? { bid: first.dataset.b!, top: first.getBoundingClientRect().top } : null;
+                          setViewMode((m) => (m === "text" ? "visual" : "text"));
+                        })}
                       {!v.finalNote && v.liveNote && status === "ready" && item("sparkles", T.makeFinal, () => void api.rewrite(id, true))}
                       {v.finalNote && v.talk.hasPreviousNote && item("undo-2", T.previous, () => void api.previous(id))}
                       {v.finalNote && item("refresh-cw", T.again, () =>
@@ -764,6 +825,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             const said = (e.target as Element).closest<HTMLElement>("[data-ms]");
             if (!s && !said) return;
             e.preventDefault();
+            clearDwell();
             play(s ? s.start : Number(said!.dataset.ms));
             if (!tipSeen) dropTip();
           }}
@@ -817,7 +879,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             {!d && pic && <motion.img key="fly" className="flyimg" src={pic} alt="" exit={{ opacity: 0, transition: { duration: 0.15, ease: "easeOut" } }} />}
           </AnimatePresence>
           {note ? (
-            <Note note={note} stream={stream} onUiRendered={uiRendered} />
+            <Note note={note} stream={stream} mode={viewMode} onUiRendered={uiRendered} />
           ) : !split && !live && sentences.length > 0 ? (
             <Script sentences={sentences} />
           ) : null}
@@ -848,6 +910,23 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             </div>
             <div ref={grip} className="grip" />
           </div>
+          {note && (() => {
+            const present = (["main", "again", "caveat", "example"] as const).filter((k) =>
+              note.blocks.some((b) => b.sources.some((s) => s.kind === k)),
+            );
+            if (!present.length) return null;
+            const colorOf = { main: note.palette?.theme || "var(--main)", again: "var(--again)", caveat: "var(--caveat)", example: "var(--example)" };
+            return (
+              <div className="rail-legend" aria-hidden="true">
+                {present.map((k) => (
+                  <span key={k}>
+                    <i style={{ background: colorOf[k] }} />
+                    {T.kinds[k]}
+                  </span>
+                ))}
+              </div>
+            );
+          })()}
           {!recorder && v.talk.status !== "recording" && (
             <div className="vidslot">
               <AnimatePresence initial={false}>
@@ -951,7 +1030,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
               {T.finalDone}
             </button>
           ) : (
-            <button className="cap" title={T.transcript} aria-expanded={script} onClick={() => setScript(!script)}>{caption}</button>
+            <button className="cap" title={caption || T.transcript} aria-expanded={script} onClick={() => setScript(!script)}>{caption}</button>
           )}
           <div className="tools">
             {!recorder && status === "ready" && !alert && (
@@ -1065,6 +1144,23 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             <div className="mousetip">
               {tip.color ? <i style={{ background: tip.color }} /> : tip.text.match(/^\d+:\d+$/) && <Icon n="play" />}
               {tip.text}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {dwell && !tip && (
+          <motion.div
+            key="dwell"
+            className="tipbox dwell"
+            style={{ left: dwell.x, top: dwell.y }}
+            initial={{ opacity: 0, y: 6, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1, transition: spring(POP) }}
+            exit={{ opacity: 0, y: 4, scale: 0.97, transition: spring(POP_BACK) }}
+          >
+            <div className="mousetip">
+              <Icon n="volume-2" />
+              {T.dwellHint}
             </div>
           </motion.div>
         )}

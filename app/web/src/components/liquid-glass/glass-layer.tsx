@@ -213,7 +213,7 @@ export type GlassLayerProps = {
 }
 
 /** Size of the hover/press response. Matches the kit's Button. */
-// PATCH (Group 17): how far a hover and a press swell the host, open to tuning from outside (ui/Glass.tsx).
+// PATCH (Group 9): how far a hover and a press swell the host, open to tuning from outside (ui/Glass.tsx).
 export const HOST_SCALE = { press: 1.08, hover: 1.04 }
 const HOVER_GROW = 0.08
 const MAX_GROW_PX = 6

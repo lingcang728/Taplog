@@ -1,6 +1,6 @@
 # Rules for AI coding agents
 
-This repository holds the **Taplog v0.7.0 demo** (`src/`, `public/`, `test/`) and the Group 17 course project documents (`docs/project/`).
+This repository holds the **Taplog v0.7.0 demo** (`src/`, `public/`, `test/`) and the Group 9 course project documents (`docs/project/`).
 
 ## Do not reuse Taplog code without asking
 

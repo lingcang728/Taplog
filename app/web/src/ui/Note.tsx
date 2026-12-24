@@ -1,6 +1,6 @@
 import { animate } from "motion";
 import { memo, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { isLate } from "../lib/note";
+import { isLate, plain } from "../lib/note";
 import { reduced, spring } from "../lib/motion";
 import type { NoteStream } from "../lib/stream";
 import { fmt, T } from "../lib/text";
@@ -14,6 +14,7 @@ const Block = memo(function Block({
   writing,
   fresh,
   old,
+  textOnly,
   leaving,
   stream,
   onUiRendered,
@@ -24,6 +25,8 @@ const Block = memo(function Block({
   fresh: boolean;
   /** From the note that is being replaced: pale and soft, until the pen gets here. */
   old: boolean;
+  /** Render the plain-text bullet summary instead of diagrams/UI. */
+  textOnly?: boolean;
   /** Its new version has started: it folds away. Called when it is gone. */
   leaving?: (id: string) => void;
   stream: NoteStream;
@@ -42,13 +45,28 @@ const Block = memo(function Block({
     run.finished.then(() => leaving(b.id)).catch(() => {});
     return () => run.stop();
   }, [leaving, b.id]);
+  const showPlain = textOnly && Array.isArray(b.plain) && b.plain.length > 0;
   return (
     <div ref={box} className={`blk${old ? " old" : ""}${isLate(b) ? " late" : ""}${writing ? " writing" : ""}${fresh ? " fresh" : ""}`} data-b={b.id}>
       <h3>{b.title}</h3>
-      {ui !== undefined && (
-        <div className="body iu-body">
-          <IntelligentBlock blockId={b.id} source={ui} drafting={writing} onRendered={onUiRendered} />
-        </div>
+      {showPlain ? (
+        <ul className="plain">
+          {b.plain.map((item, i) => {
+            const p = plain(item);
+            const range = p.s && p.s.length >= 2 ? `${p.s[0]}-${p.s[1]}` : p.s?.[0] !== undefined ? `${p.s[0]}-${p.s[0]}` : undefined;
+            return (
+              <li key={i} data-s={range}>
+                {p.text}
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        ui !== undefined && (
+          <div className="body iu-body">
+            <IntelligentBlock blockId={b.id} source={ui} drafting={writing} onRendered={onUiRendered} />
+          </div>
+        )
       )}
     </div>
   );
@@ -136,11 +154,13 @@ function useLeaving(note: NoteDocument) {
 export const Note = memo(function Note({
   note: given,
   stream,
+  mode = "visual",
   onUiRendered,
 }: {
   /** Already joined with the stream. */
   note: NoteDocument;
   stream: NoteStream;
+  mode?: "visual" | "text";
   onUiRendered?: (blockId: string) => void;
 }) {
   const { note, leaving, done } = useLeaving(given);
@@ -159,7 +179,7 @@ export const Note = memo(function Note({
           <section key={s.id} className={`part sec-${s.id}${blocks.every((b) => b.old) ? " old" : ""}`} data-sec={s.id}>
             <h2>{s.title}</h2>
             {blocks.map((b) => (
-              <Block key={b.id} b={b} writing={pen?.id === b.id} fresh={pen?.id === b.id && !pen.before} old={!!b.old} leaving={leaving?.has(b.id) ? done : undefined} stream={stream} onUiRendered={onUiRendered} />
+              <Block key={b.id} b={b} writing={pen?.id === b.id} fresh={pen?.id === b.id && !pen.before} old={!!b.old} textOnly={mode === "text"} leaving={leaving?.has(b.id) ? done : undefined} stream={stream} onUiRendered={onUiRendered} />
             ))}
           </section>
         );

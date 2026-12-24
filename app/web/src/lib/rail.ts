@@ -473,7 +473,7 @@ export class Rail {
     on(this.stage, "mousemove", (e) => {
       if (this.dragging !== null) return;
       const { spot, q, bar } = pick(e);
-      if (spot) this.act.tip(beside(e), T.about[spot.kind as SourceKind](spot.topic), this.colors[spot.kind]);
+      if (spot) this.act.tip(beside(e), `${fmt(spot.start)} · ${T.about[spot.kind as SourceKind](spot.topic)}`, this.colors[spot.kind]);
       else if (q) this.act.tip(beside(e), q.question);
       else this.act.tip(bar ? beside(e) : null, fmt(timeAt(e)));
     });

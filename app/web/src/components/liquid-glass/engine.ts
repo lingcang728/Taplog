@@ -943,7 +943,7 @@ export const DESIGN_HEIGHT = 120
 /** The shader's uniforms for a row of droplets (GlassLens.droplets): four at most. */
 const DROP_NAMES = ['uDrops[0]', 'uDrops[1]', 'uDrops[2]', 'uDrops[3]']
 
-// PATCH (Group 17): one of two changes to this file, see the compile of FRAGMENT below and `cohere`.
+// PATCH (Group 9): one of two changes to this file, see the compile of FRAGMENT below and `cohere`.
 import { withAppCorners } from "../../lib/glassCorners";
 
 const VERTEX = `#version 300 es
@@ -1717,7 +1717,7 @@ function openShaderSeed(): ShaderSeed | null {
   const gl = glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false })
   if (!gl) return null
   const vs = compileShader(gl, gl.VERTEX_SHADER, VERTEX)
-  // PATCH (Group 17): our continuous-curvature corners in place of roundRect (lib/glassCorners.ts).
+  // PATCH (Group 9): our continuous-curvature corners in place of roundRect (lib/glassCorners.ts).
   const fs = compileShader(gl, gl.FRAGMENT_SHADER, withAppCorners(FRAGMENT))
   const program = gl.createProgram()
   if (!vs || !fs || !program) return null
@@ -2548,7 +2548,7 @@ function createEngine(seed?: ShaderSeed): GlassEngine | null {
       const found: { b: Melt; gap: number; k: number; join: number }[] = []
       for (const b of pool) {
         if (b === a || a.host.contains(b.host) || b.host.contains(a.host)) continue
-        // PATCH (Group 17): glass melts only into glass on the same surface. A button on a popover lies
+        // PATCH (Group 9): glass melts only into glass on the same surface. A button on a popover lies
         // above the page, and must not melt into the page's buttons under the popover.
         if (a.host.parentElement?.closest('[data-glass-host]') !== b.host.parentElement?.closest('[data-glass-host]')) continue
         const soft = cohesionSoftness(Math.min(a.rest, b.rest))

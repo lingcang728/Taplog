@@ -1,4 +1,4 @@
-# Talk notes prototype (Group 17)
+# Talk notes prototype (Group 9)
 
 A web app for one computer. It records or imports a talk, writes illustrated notes while the talk goes on, and plays the original sound when you right-click any part of the notes. Everything is stored in `app/data/` on this computer. The server only listens on `127.0.0.1`.
 

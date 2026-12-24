@@ -39,11 +39,12 @@ function sendJson(res: http.ServerResponse, status: number, data: unknown): void
   res.end(JSON.stringify(data));
 }
 
-/** The server has no login, so only our own page may call it. */
+/** The server has no login, so only our own page (on localhost or a local network) may call it. */
+const OWN_HOST =
+  /^(127\.0\.0\.1|localhost|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|[a-zA-Z0-9-]+\.local)(:\d+)?$/;
 function sameOrigin(req: http.IncomingMessage): boolean {
-  const own = /^(127\.0\.0\.1|localhost)(:\d+)?$/;
   const origin = req.headers.origin;
-  return own.test(req.headers.host || "") && (!origin || own.test(origin.replace(/^https?:\/\//, "")));
+  return OWN_HOST.test(req.headers.host || "") && (!origin || OWN_HOST.test(origin.replace(/^https?:\/\//, "")));
 }
 
 async function readBodyBuffer(req: http.IncomingMessage): Promise<Buffer> {

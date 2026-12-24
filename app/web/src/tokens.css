@@ -72,8 +72,8 @@
   /* ---------- Glass: Liquid Glass UI (components/liquid-glass, copied verbatim; see liquid-glass.css) ----------
      The look, the bend and the feel are the library's own. Only the dark glass's tint is ours. */
   --glass-dark: var(--ink);   /* tint of the dark clear glass: the bottom bar and the transcript card */
-  --glass-dark-cover: .55;    /* how much of it covers what is behind on the bar (0 clear, 1 solid) */
-  --glass-bar-frost: 1;       /* px of frost behind the bar: just enough that busy text behind it settles */
+  --glass-dark-cover: .76;    /* how much of it covers what is behind on the bar (0 clear, 1 solid) */
+  --glass-bar-frost: 4;       /* px of frost behind the bar: keeps busy text behind it calm */
   --glass-clear-cover: .24;   /* clear glass on buttons with no fill of their own (an icon alone)… */
   --glass-clear-shadow: .1;   /* …and its drop shadow, very light */
   --glass-white-cover: .78;   /* white/neutral glass buttons: stay bright white, not muddy grey */
