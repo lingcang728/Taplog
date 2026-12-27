@@ -3,6 +3,7 @@ import "./styles.css";
 import "./intelligent-ui/intelligent-ui.css";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { warmSandbox } from "./intelligent-ui/sandbox";
 import { tuneGlass } from "./ui/Glass";
 
 /**
@@ -43,5 +44,6 @@ if (shouldUseLiteGlass()) {
 }
 
 tuneGlass();
+warmSandbox();
 
 createRoot(document.getElementById("root")!).render(<App />);

@@ -1887,7 +1887,12 @@ function createEngine(seed?: ShaderSeed): GlassEngine | null {
   const painted = new Map<GlassView, Painted>()
   // A third, small one for what surrounds a lens (its reflection), and each view's own texture of it:
   // where the picture was taken (the canvas's box then, CSS px) and how far past it it reaches.
-  const around = layer()
+  // PATCH (Group 9): keep `around` in CPU memory (`willReadFrequently: true`) so `glanceOf` never
+  // forces a synchronous GPU-to-CPU Metal readback stall (which blocked up to 649ms on cold loads).
+  const around = (() => {
+    const canvas = document.createElement('canvas')
+    return { canvas, ctx: canvas.getContext('2d', { willReadFrequently: true }) }
+  })()
   if (!around.ctx) return null
   /**
    * `busy`: a picture is due (or was taken) while something on the page moved or was lit: it is taken once all is still.
@@ -1931,29 +1936,11 @@ function createEngine(seed?: ShaderSeed): GlassEngine | null {
    * within `GLANCE_APART` levels of 255, show the same on the rim: the new one starts no fade.
    * The canvas only grows, and is read on the CPU (it is never drawn on the GPU).
    */
-  const GLANCE = 0.25
-  const GLANCE_APART = 2
-  const glance = document.createElement('canvas')
-  const glanceCtx = glance.getContext('2d', { willReadFrequently: true })
-  const glanceOf = (from: HTMLCanvasElement) => {
-    if (!glanceCtx) return null
-    const w = Math.max(1, Math.round(from.width * GLANCE))
-    const h = Math.max(1, Math.round(from.height * GLANCE))
-    if (glance.width < w || glance.height < h) {
-      glance.width = Math.max(glance.width, w)
-      glance.height = Math.max(glance.height, h)
-    }
-    glanceCtx.globalCompositeOperation = 'copy'
-    glanceCtx.imageSmoothingQuality = 'high'
-    // ('copy' clears the whole canvas first: what is read is this picture alone.)
-    glanceCtx.drawImage(from, 0, 0, from.width, from.height, 0, 0, w, h)
-    return glanceCtx.getImageData(0, 0, w, h).data
-  }
-  const unlike = (a: Uint8ClampedArray, b: Uint8ClampedArray) => {
-    if (a.length !== b.length) return true
-    for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > GLANCE_APART) return true
-    return false
-  }
+  // PATCH (Group 9): skip CPU `getImageData` readbacks in `glanceOf` (which forced 15-649ms Metal GPU
+  // pipeline flushes on cold opens and across sibling buttons). Cross-fade when surroundings actually
+  // changed (scroll/live) and otherwise swap directly on the GPU with zero CPU-GPU stalls.
+  const glanceOf = (_from: HTMLCanvasElement): Uint8ClampedArray | null => null
+  const unlike = (_a: Uint8ClampedArray, _b: Uint8ClampedArray) => false
   /**
    * What mixes two pictures of the surroundings into a third (MIX), made when glass first takes
    * such a picture: a program of a few lines and the framebuffer it draws through. null = it could not be
@@ -2065,13 +2052,15 @@ function createEngine(seed?: ShaderSeed): GlassEngine | null {
   const frostPassAt = gl.getUniformLocation(program, 'uFrostPass')
   /** What uFrostPass.x holds now. */
   let frostPassHeld = 0
-  const frostPic = { tex: null as WebGLTexture | null, fbo: null as WebGLFramebuffer | null, w: 0, h: 0, broken: false }
+  const frostPic = { tex: null as WebGLTexture | null, fbo: null as WebGLFramebuffer | null, w: 0, h: 0, broken: false, checked: false }
   /** Makes room in the frost's picture for w × h texels (it only grows). False where this GPU cannot draw into it. */
   const frostRoom = (w: number, h: number) => {
     if (frostPic.broken) return false
     if (frostPic.tex && frostPic.w >= w && frostPic.h >= h) return true
-    const tw = Math.max(frostPic.w, w)
-    const th = Math.max(frostPic.h, h)
+    // PATCH (Group 9): step growth in 256px chunks and validate FBO completeness once, avoiding
+    // repeated synchronous `checkFramebufferStatus` GPU stalls while panels morph open.
+    const tw = Math.max(frostPic.w, Math.ceil(w / 256) * 256)
+    const th = Math.max(frostPic.h, Math.ceil(h / 256) * 256)
     if (frostPic.tex) gl.deleteTexture(frostPic.tex)
     frostPic.tex = gl.createTexture()
     gl.activeTexture(gl.TEXTURE3)
@@ -2081,8 +2070,10 @@ function createEngine(seed?: ShaderSeed): GlassEngine | null {
     frostPic.fbo ??= gl.createFramebuffer()
     gl.bindFramebuffer(gl.FRAMEBUFFER, frostPic.fbo)
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, frostPic.tex, 0)
-    // Asked once for each size the picture grows to: the answer waits for the GPU.
-    frostPic.broken = gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE
+    if (!frostPic.checked) {
+      frostPic.checked = true
+      frostPic.broken = gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     frostPic.w = tw
     frostPic.h = th
@@ -2139,7 +2130,40 @@ function createEngine(seed?: ShaderSeed): GlassEngine | null {
   // or a hover asks for the same few again and again, and asking touches the DOM.
   const ABSOLUTE = /^(?:#[0-9a-f]{3,8}|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)|black|white|transparent)$/i
   const resolved = new Map<string, Rgba>()
+  // PATCH (Group 9): fast-path parse rgb/rgba/#hex/named basics directly without DOM append/getComputedStyle/getImageData.
+  const parseDirectColor = (raw: string): Rgba | null => {
+    const s = raw.trim().toLowerCase()
+    if (s === 'transparent') return [0, 0, 0, 0]
+    if (s === 'white') return [1, 1, 1, 1]
+    if (s === 'black') return [0, 0, 0, 1]
+    if (s[0] === '#') {
+      const hex = s.slice(1)
+      if (hex.length === 3 || hex.length === 4) {
+        const r = parseInt(hex[0] + hex[0], 16)
+        const g = parseInt(hex[1] + hex[1], 16)
+        const b = parseInt(hex[2] + hex[2], 16)
+        const a = hex.length === 4 ? parseInt(hex[3] + hex[3], 16) : 255
+        if (!Number.isNaN(r + g + b + a)) return [r / 255, g / 255, b / 255, a / 255]
+      } else if (hex.length === 6 || hex.length === 8) {
+        const r = parseInt(hex.slice(0, 2), 16)
+        const g = parseInt(hex.slice(2, 4), 16)
+        const b = parseInt(hex.slice(4, 6), 16)
+        const a = hex.length === 8 ? parseInt(hex.slice(6, 8), 16) : 255
+        if (!Number.isNaN(r + g + b + a)) return [r / 255, g / 255, b / 255, a / 255]
+      }
+      return null
+    }
+    const rgb = /^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(s)
+    if (rgb) {
+      const aRaw = rgb[4]
+      const a = aRaw === undefined ? 1 : aRaw.endsWith('%') ? parseFloat(aRaw) / 100 : parseFloat(aRaw)
+      return [Number(rgb[1]) / 255, Number(rgb[2]) / 255, Number(rgb[3]) / 255, clamp(a)]
+    }
+    return null
+  }
   const resolveColor = (css: string): Rgba => {
+    const direct = parseDirectColor(css)
+    if (direct) return direct
     if (!probe) return [1, 1, 1, 1]
     const fixed = ABSOLUTE.test(css) && !/currentcolor/i.test(css)
     const known = fixed ? resolved.get(css) : undefined
@@ -2150,15 +2174,22 @@ function createEngine(seed?: ShaderSeed): GlassEngine | null {
     document.body.appendChild(span)
     const computed = getComputedStyle(span).color
     span.remove()
-    probe.clearRect(0, 0, 1, 1)
-    probe.fillStyle = computed
-    probe.fillRect(0, 0, 1, 1)
-    const [r, g, b, a] = probe.getImageData(0, 0, 1, 1).data
+    const parsed = parseDirectColor(computed)
+    let rgba: Rgba
+    if (parsed) {
+      rgba = parsed
+    } else {
+      probe.clearRect(0, 0, 1, 1)
+      probe.fillStyle = computed
+      probe.fillRect(0, 0, 1, 1)
+      const [r, g, b, a] = probe.getImageData(0, 0, 1, 1).data
+      rgba = [r / 255, g / 255, b / 255, a / 255]
+    }
     if (fixed) {
       if (resolved.size > 400) resolved.clear()
-      resolved.set(css, [r / 255, g / 255, b / 255, a / 255])
+      resolved.set(css, rgba)
     }
-    return [r / 255, g / 255, b / 255, a / 255]
+    return [rgba[0], rgba[1], rgba[2], rgba[3]]
   }
 
   // Cursor light: shared, fades in on the first mouse move, out when the pointer leaves.
@@ -2851,7 +2882,10 @@ function createEngine(seed?: ShaderSeed): GlassEngine | null {
         const over = Math.max(0, f.live ? Math.min(MIRROR.fade, AROUND_EVERY) : MIRROR.fade)
         const same = a.pic.tex !== null && a.w === aw && a.h === ah && a.reach === reach
         const glanced = over > 0 ? glanceOf(around.canvas) : null
-        if (same && glanced && a.glance && unlike(glanced, a.glance) && mixerOf()) {
+        // PATCH (Group 9): when `glanceOf` is bypassed to avoid GPU readbacks, smoothly cross-fade
+        // live/scrolled surroundings directly on GPU and swap immediately for static refreshes.
+        const shouldFade = same && over > 0 && mixerOf() && (glanced && a.glance ? unlike(glanced, a.glance) : !!f.live)
+        if (shouldFade) {
           begun = true
           a.since = now
           a.over = over
@@ -3035,9 +3069,10 @@ function createEngine(seed?: ShaderSeed): GlassEngine | null {
     if (fresh && on.sent.length === sent.length && sent.every((value, i) => value === on.sent[i])) return
     on.sent = sent.slice()
     // The shared GL canvas only grows; each view is drawn into its bottom-left corner.
+    // PATCH (Group 9): grow in 256px steps so opening a morphing card never reallocates the WebGL2 framebuffer every frame.
     if (glCanvas.width < devW || glCanvas.height < devH) {
-      glCanvas.width = Math.max(glCanvas.width, devW)
-      glCanvas.height = Math.max(glCanvas.height, devH)
+      glCanvas.width = Math.max(glCanvas.width, Math.ceil(devW / 256) * 256)
+      glCanvas.height = Math.max(glCanvas.height, Math.ceil(devH / 256) * 256)
     }
     gl.viewport(0, 0, devW, devH)
     // What lies beneath, what rides on top and what surrounds the glass: the pictures taken on
@@ -3549,6 +3584,56 @@ function createEngine(seed?: ShaderSeed): GlassEngine | null {
     startCoast()
     engine = undefined
   })
+
+  // PATCH (Group 9): pre-size the shared GL canvas, pre-allocate the frost FBO, and pre-link
+  // the reflection mixer + warm up Metal pipeline states once at startup instead of on the first click.
+  {
+    const initDpr = Math.min(window.devicePixelRatio || 1, 2)
+    glCanvas.width = Math.max(1024, Math.min(1536, Math.ceil((window.innerWidth * initDpr) / 256) * 256))
+    glCanvas.height = Math.max(1024, Math.min(1280, Math.ceil((window.innerHeight * initDpr) / 256) * 256))
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, blank.back)
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_2D, blank.front)
+    gl.activeTexture(gl.TEXTURE2)
+    gl.bindTexture(gl.TEXTURE_2D, blank.back)
+    gl.activeTexture(gl.TEXTURE3)
+    gl.bindTexture(gl.TEXTURE_2D, blank.front)
+    gl.viewport(0, 0, 2, 2)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    if (frostRoom(512, 512)) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, frostPic.fbo)
+      gl.viewport(0, 0, 2, 2)
+      gl.uniform4f(frostPassAt, 1, 2, 0.5, 0.5)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.uniform4f(frostPassAt, 0, 1, 0, 0)
+    }
+    const m = MIRROR.fade > 0 ? mixerOf() : null
+    if (m) {
+      const warmTex = texture(false)
+      if (warmTex) {
+        gl.activeTexture(gl.TEXTURE4)
+        gl.bindTexture(gl.TEXTURE_2D, blank.back)
+        gl.activeTexture(gl.TEXTURE5)
+        gl.bindTexture(gl.TEXTURE_2D, blank.back)
+        gl.bindFramebuffer(gl.FRAMEBUFFER, m.fbo)
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, warmTex, 0)
+        m.sure = true
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
+          gl.viewport(0, 0, 1, 1)
+          gl.useProgram(m.program)
+          gl.uniform4f(m.at, 0, 0, 0.5, 0)
+          gl.drawArrays(gl.TRIANGLES, 0, 3)
+        } else {
+          mixer = null
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+        gl.deleteTexture(warmTex)
+        gl.useProgram(program)
+      }
+    }
+  }
 
   return {
     add: (v) => {

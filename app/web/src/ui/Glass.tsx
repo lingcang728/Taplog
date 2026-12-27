@@ -14,26 +14,45 @@ import { cssNumber } from "../lib/tokens";
  *  - the dark bottom bar and the transcript card: darkGlass().
  */
 
+const tintedCache = new Map<string, { material: "tinted"; optics: GlassOptics }>();
+const clearCache = new Map<string, { material: "clear"; tint: number; optics: GlassOptics }>();
+
 /** Coloured glass (buttons): the library's tinted glass with lighter inner shading and shadow at rest. */
 export function tintedGlass(): { material: "tinted"; optics: GlassOptics } {
-  return { material: "tinted", optics: { inner: cssNumber("--glass-inner", 0.12), shadow: cssNumber("--glass-shadow", 0.22) } };
+  const inner = cssNumber("--glass-inner", 0.12);
+  const shadow = cssNumber("--glass-shadow", 0.22);
+  const key = `${inner}|${shadow}`;
+  let hit = tintedCache.get(key);
+  if (!hit) tintedCache.set(key, (hit = { material: "tinted", optics: { inner, shadow } }));
+  return hit;
 }
 
 /** Clear glass for a button with no fill (or a white/neutral light fill): stays crisp white with airy shadow. */
 export function clearGlass(tint?: number, white = false, mirror?: number): { material: "clear"; tint: number; optics: GlassOptics } {
-  return {
-    material: "clear",
-    tint: tint ?? cssNumber(white ? "--glass-white-cover" : "--glass-clear-cover", white ? 0.78 : 0.24),
-    optics: {
-      tintColor: "#FFFFFF",
-      inner: cssNumber(white ? "--glass-white-inner" : "--glass-inner", 0.04),
-      shadow: cssNumber(white ? "--glass-white-shadow" : "--glass-clear-shadow", 0.08),
-      borderColor: "#14212B",
-      borderAlpha: white ? 0.08 : 0.1,
-      borderWidth: 1,
-      ...(mirror !== undefined ? { mirror } : {}),
-    },
-  };
+  const t = tint ?? cssNumber(white ? "--glass-white-cover" : "--glass-clear-cover", white ? 0.78 : 0.24);
+  const inner = cssNumber(white ? "--glass-white-inner" : "--glass-inner", 0.04);
+  const shadow = cssNumber(white ? "--glass-white-shadow" : "--glass-clear-shadow", 0.08);
+  const key = `${t}|${white ? 1 : 0}|${mirror ?? ""}|${inner}|${shadow}`;
+  let hit = clearCache.get(key);
+  if (!hit) {
+    clearCache.set(
+      key,
+      (hit = {
+        material: "clear",
+        tint: t,
+        optics: {
+          tintColor: "#FFFFFF",
+          inner,
+          shadow,
+          borderColor: "#14212B",
+          borderAlpha: white ? 0.08 : 0.1,
+          borderWidth: 1,
+          ...(mirror !== undefined ? { mirror } : {}),
+        },
+      }),
+    );
+  }
+  return hit;
 }
 
 /**

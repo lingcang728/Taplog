@@ -209,6 +209,44 @@ export function runtimeMain(): void {
     var msg = e.data;
     if (!msg || typeof msg !== "object") return;
 
+    if (msg.type === "eval") {
+      // Stateless one-shot evaluation for the shared sandbox pool: avoids spawning one iframe per static block.
+      var reqId = msg.reqId;
+      stateStore = [];
+      for (var ek in handlers) delete handlers[ek];
+      currentProgram = String(msg.code);
+      hookIndex = 0;
+      try {
+        var evalFactory = new Function(
+          ARG_NAMES.join(","),
+          '"use strict"; return (' + currentProgram + ");"
+        );
+        var evalTree = evalFactory(
+          h,
+          useState,
+          __join,
+          blockedFetch,
+          BlockedXHR,
+          BlockedWS,
+          blockedStorage
+        );
+        if (evalTree) name(evalTree, "0");
+        var hasHandlers = false;
+        for (var hk in handlers) {
+          hasHandlers = true;
+          break;
+        }
+        post({ type: "eval-result", reqId: reqId, tree: evalTree || null, operable: hasHandlers });
+      } catch (err: any) {
+        post({ type: "eval-error", reqId: reqId, message: String((err && err.message) || err) });
+      } finally {
+        stateStore = [];
+        for (var ck in handlers) delete handlers[ck];
+        currentProgram = null;
+      }
+      return;
+    }
+
     if (msg.type === "program") {
       run(String(msg.code));
       return;

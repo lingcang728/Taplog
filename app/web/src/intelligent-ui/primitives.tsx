@@ -678,6 +678,57 @@ function apart(p: Record<string, any>, met: Map<string, Record<string, any>>): R
 /** True while the block is still being written. */
 export const Drafting = createContext(false);
 
+// Batch SVG `getBBox()` reads across all mounted `<Drawing>` elements so opening a note triggers
+// 1 layout instead of N interleaved read-write layout thrashes, and cache the computed `viewBox` per VNode.
+const viewBoxCache = new WeakMap<VNode, string>();
+interface DrawingJob {
+  el: SVGSVGElement;
+  v: VNode;
+  given: string;
+  first: React.MutableRefObject<boolean>;
+  stopRef: React.MutableRefObject<(() => void) | null>;
+}
+let pendingDrawings: DrawingJob[] = [];
+let drawingFlushScheduled = false;
+
+function flushDrawings() {
+  drawingFlushScheduled = false;
+  const jobs = pendingDrawings;
+  pendingDrawings = [];
+  // Phase 1 (READ ONLY): measure all SVGs in one single browser layout pass.
+  const measured = jobs.map((job) => {
+    if (!job.el.isConnected) return null;
+    const b = job.el.getBBox();
+    const cw = job.el.clientWidth;
+    const cur = job.el.getAttribute("viewBox");
+    return { job, b, cw, cur };
+  });
+  // Phase 2 (WRITE ONLY): apply all viewBox updates with zero interleaved forced layouts.
+  for (const item of measured) {
+    if (!item) continue;
+    const { job, b, cw, cur } = item;
+    if (!b.width || !b.height) {
+      job.el.setAttribute("viewBox", job.given);
+      continue;
+    }
+    const w = Math.max(cw * 0.56, b.width + 40);
+    const to = [b.x + b.width / 2 - w / 2, b.y - 20, w, Math.max(96, b.height + 40)];
+    const toStr = to.map((n) => n.toFixed(2)).join(" ");
+    viewBoxCache.set(job.v, toStr);
+    const from = (cur ?? job.given).split(/[\s,]+/).map(Number);
+    if (from.every((n, i) => Math.abs(n - to[i]) < 1)) continue;
+    const jump = job.first.current || reduced() || from.length !== 4 || from.some((n) => !Number.isFinite(n));
+    job.first.current = false;
+    if (jump) {
+      job.el.setAttribute("viewBox", toStr);
+      continue;
+    }
+    const set = (k: number) => job.el.setAttribute("viewBox", to.map((n, i) => (from[i] + (n - from[i]) * k).toFixed(2)).join(" "));
+    const run = animate(0, 1, { ...spring("layout"), onUpdate: set });
+    job.stopRef.current = () => run.stop();
+  }
+}
+
 /**
  * A drawing, framed to what is in it. The model guesses the height before it has drawn anything, which
  * leaves empty paper or cuts something off. While it is drawn the given frame stays, so nothing jumps.
@@ -687,32 +738,40 @@ function Drawing({ v }: { v: VNode }) {
   const drafting = useContext(Drafting);
   const svg = useRef<SVGSVGElement>(null);
   const given = str(p.viewBox, "0 0 640 360");
-  const first = useRef(true);
+  const cachedVb = !drafting ? viewBoxCache.get(v) : undefined;
+  const first = useRef(!cachedVb);
+  const stopRef = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     const el = svg.current;
     if (!el) return;
+    stopRef.current?.();
+    stopRef.current = null;
     if (drafting) {
       first.current = false;
       el.setAttribute("viewBox", given);
       return;
     }
-    const b = el.getBBox();
-    if (!b.width || !b.height) return void el.setAttribute("viewBox", given);
-    // Labels keep about one size across the note, in a drawing over the full width and in a small one in a card.
-    const w = Math.max(el.clientWidth * 0.56, b.width + 40);
-    const to = [b.x + b.width / 2 - w / 2, b.y - 20, w, Math.max(96, b.height + 40)];
-    const from = (el.getAttribute("viewBox") ?? given).split(/[\s,]+/).map(Number);
-    if (from.every((n, i) => Math.abs(n - to[i]) < 1)) return;
-    const jump = first.current || reduced() || from.length !== 4 || from.some((n) => !Number.isFinite(n));
-    first.current = false;
-    const set = (k: number) => el.setAttribute("viewBox", to.map((n, i) => (from[i] + (n - from[i]) * k).toFixed(2)).join(" "));
-    if (jump) return void el.setAttribute("viewBox", to.map((n) => n.toFixed(2)).join(" "));
-    const run = animate(0, 1, { ...spring("layout"), onUpdate: set });
-    return () => run.stop();
-  }, [v, drafting, given]);
+    if (cachedVb) {
+      first.current = false;
+      el.setAttribute("viewBox", cachedVb);
+      return;
+    }
+    const job: DrawingJob = { el, v, given, first, stopRef };
+    pendingDrawings.push(job);
+    if (!drawingFlushScheduled) {
+      drawingFlushScheduled = true;
+      queueMicrotask(flushDrawings);
+    }
+    return () => {
+      stopRef.current?.();
+      stopRef.current = null;
+      const idx = pendingDrawings.indexOf(job);
+      if (idx >= 0) pendingDrawings.splice(idx, 1);
+    };
+  }, [v, drafting, given, cachedVb]);
   return (
     <figure className={`iu-figure${p.bare ? " is-bare" : ""}`} {...cite(p)}>
-      <svg ref={svg} className="iu-svg" role="img" aria-label={p.label ? str(p.label) : undefined}>
+      <svg ref={svg} className="iu-svg" viewBox={cachedVb ?? (drafting ? given : undefined)} role="img" aria-label={p.label ? str(p.label) : undefined}>
         {renderSvgChildren(v)}
       </svg>
     </figure>

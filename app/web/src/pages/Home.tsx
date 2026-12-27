@@ -294,7 +294,19 @@ export function Home({ onOpen, onRecording, state = "active", talkId = null, ses
     return () => ((stop = true), clearTimeout(t));
   }, [!talks, state]);
 
-  const load = () => api.talks().then((t) => (setTalks(t), setDown(false))).catch((e) => setDown(noServer(e)));
+  const lastTalksSig = useRef("");
+  const load = () =>
+    api
+      .talks()
+      .then((t) => {
+        const sig = JSON.stringify(t);
+        if (sig !== lastTalksSig.current) {
+          lastTalksSig.current = sig;
+          setTalks(t);
+        }
+        setDown(false);
+      })
+      .catch((e) => setDown(noServer(e)));
   useEffect(() => {
     if (state === "active") {
       // Wait past the 260ms return follow-through animation before refreshing so React doesn't repaint mid-blur.

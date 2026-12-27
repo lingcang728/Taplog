@@ -155,12 +155,15 @@ export const Note = memo(function Note({
   note: given,
   stream,
   mode = "visual",
+  limit,
   onUiRendered,
 }: {
   /** Already joined with the stream. */
   note: NoteDocument;
   stream: NoteStream;
   mode?: "visual" | "text";
+  /** Optional cap on initial rendered blocks (used during the opening zoom so below-the-fold blocks mount right after). */
+  limit?: number;
   onUiRendered?: (blockId: string) => void;
 }) {
   const { note, leaving, done } = useLeaving(given);
@@ -170,11 +173,15 @@ export const Note = memo(function Note({
     "--c2": p.c2, "--c2-soft": p.c2Soft, "--c3": p.c3, "--c3-soft": p.c3Soft,
   };
   const pen = stream.items().find((x) => !x.queued)?.draft;
+  let remaining = limit ?? Infinity;
   return (
     <div className="notebody" style={colors as React.CSSProperties}>
       {note.sections.map((s) => {
-        const blocks = note.blocks.filter((b) => b.section === s.id);
-        if (!blocks.length) return null;
+        if (remaining <= 0) return null;
+        const all = note.blocks.filter((b) => b.section === s.id);
+        if (!all.length) return null;
+        const blocks = remaining < all.length ? all.slice(0, remaining) : all;
+        remaining -= blocks.length;
         return (
           <section key={s.id} className={`part sec-${s.id}${blocks.every((b) => b.old) ? " old" : ""}`} data-sec={s.id}>
             <h2>{s.title}</h2>

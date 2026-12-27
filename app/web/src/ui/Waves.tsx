@@ -22,5 +22,5 @@ export function Waves({ source, bands, bar, gap, color, cls }: { source: Analyse
     });
     return () => cancelAnimationFrame(frame);
   }, [source, bands, bar, gap, color]);
-  return <canvas ref={ref} className={cls} aria-hidden="true" />;
+  return <canvas ref={ref} className={cls} data-glass-clean="" aria-hidden="true" />;
 }

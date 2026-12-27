@@ -591,7 +591,7 @@ export function GlassLayer({
     })
   }, [disabled, engineReady])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const canvas = canvasRef.current
     const host = canvas?.parentElement
     const ctx = canvas?.getContext('2d')
@@ -720,11 +720,14 @@ export function GlassLayer({
       else host.style.removeProperty('--glass-bend')
     }
     const maxScale = () => 1 + (2 * MAX_GROW_PX) / Math.max(w, 1)
+    const initRect = host.getBoundingClientRect()
     const view: GlassView = {
       canvas,
       ctx,
       dirty: true,
-      visible: false,
+      // PATCH (Group 9): detect initial visibility synchronously so newly mounted popovers/menus
+      // render on the very first rAF instead of waiting for IntersectionObserver after a CSS fallback frame.
+      visible: initRect.width > 0 && initRect.height > 0 && initRect.bottom > 0 && initRect.top < innerHeight && initRect.right > 0 && initRect.left < innerWidth,
       // What this glass is, for the light of a press (see GLOW in engine.ts): one that swells is a
       // button and takes the flash of a press; one that holds still (a card) is a surface.
       button: swell,
@@ -936,13 +939,27 @@ export function GlassLayer({
         // its shadow is CSS) needs no more there than above it, and a canvas that much smaller is
         // that much less to paint, upload, shade and copy on every frame.
         const padBottom = Math.max(!cast ? above : Math.round(sh * Math.max(0.8, below + 0.08) + 4) + (beside ? 8 : 0), outward)
+        // PATCH (Group 9): when Morph animates a panel's width/height, lock the backing canvas size to the
+        // final (W, H) via `data-glass-lock="W,H"` so every frame reuses the exact same 2D canvas, WebGL
+        // texture, and single DOM snapshot instead of reallocating and re-walking the DOM 30+ times.
+        const lockRaw = host.dataset.glassLock
+        let lockW = 0
+        let lockH = 0
+        if (lockRaw) {
+          const [lw, lh] = lockRaw.split(',').map(Number)
+          if (lw > 0 && lh > 0) {
+            lockW = lw
+            lockH = lh
+          }
+        }
         // Glass that grows keeps its canvas to steps of GROW: the rest of a step is spare room above it.
-        const padTop = above + (roomX > 0 || roomY > 0 ? (GROW - ((Math.ceil(h) + above + padBottom) % GROW)) % GROW : 0)
+        const padTop = above + (!lockH && (roomX > 0 || roomY > 0) ? (GROW - ((Math.ceil(h) + above + padBottom) % GROW)) % GROW : 0)
         // The room a pull takes is for the glass alone: the shadow ends where it did before the
         // pull (it fades out before the canvas's edge, and would jump with that edge otherwise).
         const pullRoom = most ? { x: padX - besideFor(0), top: above - aboveFor(0) } : undefined
         // Glass that grows sideways keeps its canvas's width to steps of GROW_WIDE: the rest of a step is spare room past its right edge.
-        const spare = roomX > 0 && !fixedWidth ? (GROW_WIDE - ((Math.ceil(w) + 2 * padX) % GROW_WIDE)) % GROW_WIDE : 0
+        const spare = lockW ? Math.max(0, lockW - w) : roomX > 0 && !fixedWidth ? (GROW_WIDE - ((Math.ceil(w) + 2 * padX) % GROW_WIDE)) % GROW_WIDE : 0
+        const spareH = lockH ? Math.max(0, lockH - h) : 0
         const origin = `${padX + w / 2}px ${padTop + h / 2}px`
         const undo = px === 1 && py === 1 ? '' : `${(1 / px).toFixed(6)} ${(1 / py).toFixed(6)}`
         if (undo !== unstretched || (undo && origin !== unstretchedAt)) {
@@ -984,7 +1001,7 @@ export function GlassLayer({
           left: -padX - host.clientLeft,
           top: -padTop - host.clientTop,
           width: w + 2 * padX + spare,
-          height: h + padTop + padBottom,
+          height: h + padTop + padBottom + spareH,
           room: pullRoom,
           unit,
           cx: padX + w / 2,
@@ -1055,7 +1072,7 @@ export function GlassLayer({
                   const recoloured = fill !== page.fill
                   page.fill = fill
                   back.fillStyle = fill
-                  back.fillRect(-padX, -padTop, w + 2 * padX + spare, h + padTop + padBottom)
+                  back.fillRect(-padX, -padTop, w + 2 * padX + spare, h + padTop + padBottom + spareH)
                   const root = (backdrop ? host.closest(backdrop) : null) ?? document.body
                   const r = host.getBoundingClientRect()
                   const lx = r.left + (r.width - w) / 2
@@ -1064,7 +1081,7 @@ export function GlassLayer({
                   const key = `${target.width}:${target.height}:${Math.round(lx * 2)}:${Math.round(ly * 2)}:${Math.round(scrollX)}:${Math.round(scrollY)}`
                   const now = performance.now()
                   if (!page.ctx) page.ctx = page.canvas.getContext('2d')
-                  const region = { left: lx - padX, top: ly - padTop, right: lx + w + padX, bottom: ly + h + padBottom }
+                  const region = { left: lx - padX, top: ly - padTop, right: lx + w + padX + spare, bottom: ly + h + padBottom + spareH }
                   // How far the glass has gone over the page since the picture was taken.
                   const dx = lx - page.lx + scrollX - page.sx
                   const dy = ly - page.ly + scrollY - page.sy
@@ -1100,8 +1117,8 @@ export function GlassLayer({
                     at.d === page.d &&
                     dx - padX > page.box.left - 0.05 &&
                     dy - padTop > page.box.top - 0.05 &&
-                    dx + w + padX < page.box.right + 0.05 &&
-                    dy + h + padBottom < page.box.bottom + 0.05
+                    dx + w + padX + spare < page.box.right + 0.05 &&
+                    dy + h + padBottom + spareH < page.box.bottom + 0.05
                   const byScroll = page.scrolled
                   page.scrolled = false
                   // Glass this one melts into (COHESION) is the same body now: the picture leaves it out.
@@ -1140,7 +1157,7 @@ export function GlassLayer({
                     page.d = at.d
                     page.e = at.e
                     page.f = at.f
-                    page.box = { left: -padX - rx, top: -padTop - ry, right: w + padX + rx, bottom: h + padBottom + ry }
+                    page.box = { left: -padX - rx, top: -padTop - ry, right: w + padX + spare + rx, bottom: h + padBottom + spareH + ry }
                     const reach = { left: region.left - rx, top: region.top - ry, right: region.right + rx, bottom: region.bottom + ry }
                     if (page.canvas.width !== target.width + 2 * ex || page.canvas.height !== target.height + 2 * ey) {
                       page.canvas.width = target.width + 2 * ex
@@ -1363,6 +1380,7 @@ export function GlassLayer({
       <GlassStyles />
       <canvas
         ref={canvasRef}
+        data-glass-clean=""
         aria-hidden
         style={{ position: 'absolute', zIndex: -1, maxWidth: 'none', pointerEvents: 'none', width: 0, height: 0 }}
       />

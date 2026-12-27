@@ -1,5 +1,5 @@
 import { AnimatePresence, animate, motion } from "motion/react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { api, noServer, watch } from "../api";
 import { collectSpots, type Spot, spotAt } from "../lib/note";
 import { PANE_CLOSE, PANE_OPEN, POP, POP_BACK, reduced, Spring, spring } from "../lib/motion";
@@ -11,7 +11,7 @@ import { Rail, type RailData } from "../lib/rail";
 import { RecError, type Recorder, type Stopped, type Trouble } from "../lib/recorder";
 import { fmt, saved, T } from "../lib/text";
 import { NoteStream } from "../lib/stream";
-import type { NoteDocument, TalkDetailResponse } from "../types";
+import type { NoteDocument, TalkDetailResponse, TranscriptSentence } from "../types";
 import { Ask } from "../ui/Ask";
 import { dialog } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
@@ -61,6 +61,33 @@ const EMPTY: NoteDocument = { version: "live", generatedAt: "", sections: [], bl
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2];
 
+const ScriptButtons = memo(function ScriptButtons({
+  sentences,
+  at,
+  onPlay,
+}: {
+  sentences: TranscriptSentence[];
+  at: number;
+  onPlay: (ms: number) => void;
+}) {
+  const onClick = useCallback(
+    (e: React.MouseEvent<HTMLButtonElement>) => {
+      const ms = Number(e.currentTarget.dataset.ms);
+      if (Number.isFinite(ms)) onPlay(ms);
+    },
+    [onPlay],
+  );
+  return (
+    <>
+      {sentences.map((s, i) => (
+        <button key={s.id} data-ms={s.startMs} className={i === at ? "now" : ""} onClick={onClick}>
+          {s.text}
+        </button>
+      ))}
+    </>
+  );
+});
+
 /** One page for recording and for reading. Only the bottom bar changes. */
 export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: string; recorder: Recorder | null; onRecorded: () => void; onLeaving?: () => void; onBack: () => void }) {
   const [d, setD] = useState<TalkDetailResponse | null>(() => takeLoaded(id));
@@ -96,9 +123,19 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     return saved.get("rightClick", false) || (shown.length >= 3 && !shown.includes(id));
   });
   const [layout, setLayout] = useState(false);
+  // Defer below-the-fold blocks and overview miniature until the opening zoom lands so the first click frame stays tiny.
+  const [settledIn, setSettledIn] = useState(() => !origin(id) || reduced());
   const [uiEpoch, setUiEpoch] = useState(0);
-  // Intelligent UI blocks draw asynchronously from their sandbox; recount their cited spots when they land.
-  const uiRendered = useCallback(() => setUiEpoch((n) => n + 1), []);
+  // Intelligent UI blocks draw asynchronously from their sandbox; coalesce bursts into one recount per frame.
+  const uiEpochRaf = useRef(0);
+  const uiRendered = useCallback(() => {
+    if (uiEpochRaf.current) return;
+    uiEpochRaf.current = requestAnimationFrame(() => {
+      uiEpochRaf.current = 0;
+      setUiEpoch((n) => n + 1);
+    });
+  }, []);
+  useEffect(() => () => cancelAnimationFrame(uiEpochRaf.current), []);
   const [tip, setTip] = useState<{ right: number; y: number; text: string; color?: string } | null>(null);
   const [dwell, setDwell] = useState<{ x: number; y: number } | null>(null);
   const dwellTimer = useRef<number>(0);
@@ -407,7 +444,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     if (video.current) video.current.currentTime = ms / 1000;
     setNow(ms);
   };
-  const playAt = (ms: number) => play(ms, spotAt(spots.current, ms));
+  const playAt = useCallback((ms: number) => play(ms, spotAt(spots.current, ms)), [play]);
 
   /** Scroll the note to a block and flash it once, for links from the question panel. */
   const showBlock = (bid: string) => {
@@ -463,8 +500,8 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   }, []);
 
   useEffect(() => {
-    if (!d) return;
-    // The overview draws the whole note once; that waits until the note's own first frames are out.
+    if (!d || !settledIn) return;
+    // The overview draws the whole note once; that waits until the note's opening zoom has settled.
     let r: Rail | null = null;
     let raf = 0;
     const onScroll = () => {
@@ -500,7 +537,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
         );
       }
     };
-    const wait = "requestIdleCallback" in window ? requestIdleCallback(start, { timeout: 260 }) : setTimeout(start, 120);
+    const wait = "requestIdleCallback" in window ? requestIdleCallback(start, { timeout: 120 }) : setTimeout(start, 40);
     addEventListener("scroll", onScroll, { passive: true });
     addEventListener("resize", onScroll);
     return () => {
@@ -511,7 +548,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
       removeEventListener("scroll", onScroll);
       removeEventListener("resize", onScroll);
     };
-  }, [!d, settle]);
+  }, [!d, settledIn, settle]);
 
   useLayoutEffect(() => {
     if (!article.current) return;
@@ -530,9 +567,25 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     settle();
     rail.current?.refresh();
     if (!note || live || working) return;
-    const t = setTimeout(() => rail.current && stage.current?.clientWidth && rail.current.thumb().then((b) => b && api.thumb(id, b)).catch(() => {}), 900);
-    return () => clearTimeout(t);
-  }, [note, d?.sentences, live, working, uiEpoch, split, viewMode, settle]);
+    // Skip re-encoding and re-uploading a PNG thumbnail when the saved one is already up to date.
+    const noteTime = note.generatedAt ? Date.parse(note.generatedAt) : 0;
+    if (d?.talk.thumbAt && (!noteTime || d.talk.thumbAt >= noteTime)) return;
+    let idle = 0;
+    const t = window.setTimeout(() => {
+      const run = () => {
+        idle = 0;
+        if (rail.current && stage.current?.clientWidth) {
+          rail.current.thumb().then((b) => b && api.thumb(id, b)).catch(() => {});
+        }
+      };
+      if ("requestIdleCallback" in window) idle = requestIdleCallback(run, { timeout: 1500 });
+      else run();
+    }, 1200);
+    return () => {
+      clearTimeout(t);
+      if (idle && "cancelIdleCallback" in window) cancelIdleCallback(idle);
+    };
+  }, [note, d?.sentences, d?.talk.thumbAt, live, working, uiEpoch, split, viewMode, settle]);
 
   // The reader's own scroll, click or key ends the hold at once: the page never pulls against them.
   useEffect(() => {
@@ -583,7 +636,9 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
       if (!layout) side().forEach((x) => animate(x, { opacity: [0, 1], x: [24, 0] }, spring(PANE_CLOSE, 0.08)));
     }
     moved.current = true;
-    rail.current?.refresh();
+    // `.rail` is hidden while Ask is open, and `#note` keeps its same size when Ask closes:
+    // redrawing the map overlay avoids a costly full `drawMini()` DOM walk mid-transition.
+    if (!layout) rail.current?.drawMap();
   }, [layout, settle]);
   useEffect(() => () => document.body.classList.remove("asking"), []);
 
@@ -596,6 +651,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     zoomIn(el, id).then((done) => {
       zooming.current = false;
       if (!alive) return;
+      startTransition(() => setSettledIn(true));
       if (done) settle();
       if (pendingSync.current) {
         pendingSync.current = false;
@@ -713,7 +769,8 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   }
   const goTo = useCallback((selector: string) => {
     following.current = false;
-    article.current?.querySelector(selector)?.scrollIntoView({ behavior: reduced() ? "instant" : "smooth" });
+    setSettledIn(true);
+    requestAnimationFrame(() => article.current?.querySelector(selector)?.scrollIntoView({ behavior: reduced() ? "instant" : "smooth" }));
   }, []);
   const dropTip = () => (saved.set("rightClick", true), setTipSeen(true));
   useEffect(() => {
@@ -899,7 +956,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             {!d && pic && <motion.img key="fly" className="flyimg" src={pic} alt="" exit={{ opacity: 0, transition: { duration: 0.15, ease: "easeOut" } }} />}
           </AnimatePresence>
           {note ? (
-            <Note note={note} stream={stream} mode={viewMode} onUiRendered={uiRendered} />
+            <Note note={note} stream={stream} mode={viewMode} limit={!settledIn && !active ? 5 : undefined} onUiRendered={uiRendered} />
           ) : !split && !live && sentences.length > 0 ? (
             <Script sentences={sentences} />
           ) : null}
@@ -917,7 +974,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
         <aside className="rail">
           <div id="stage" ref={stage}>
             <div className="minibox">
-              <canvas ref={mini} role="img" aria-label={T.thumb} />
+              <canvas ref={mini} data-glass-clean="" role="img" aria-label={T.thumb} />
             </div>
             <svg ref={map} aria-label={T.map} />
             <div ref={miniLens} className="mini-lens" />
@@ -992,11 +1049,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
         <AnimatePresence>
           {script && (
             <Morph id="script" key="script" glass={card} innerRef={scriptBox} from="under">
-              {sentences.map((s, i) => (
-                <button key={s.id} className={i === at ? "now" : ""} onClick={() => playAt(s.startMs)}>
-                  {s.text}
-                </button>
-              ))}
+              <ScriptButtons sentences={sentences} at={at} onPlay={playAt} />
             </Morph>
           )}
           {mics && (

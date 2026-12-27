@@ -90,6 +90,16 @@ function placeOf(position: string, freeX: number, freeY: number): [number, numbe
 // ── Sources: loading, and keeping the canvas readable ────────────────────────
 
 const verdicts = new WeakMap<Drawable, { key: string; ok: boolean }>()
+// PATCH (Group 9): reuse one 1×1 probe canvas and fast-path same-origin/trusted sources so the
+// first cold popover/menu never stalls the main thread on synchronous GPU-to-CPU `getImageData`.
+let cleanProbe: CanvasRenderingContext2D | null | undefined
+let svgCleanChecked: boolean | null = null
+const getCleanProbe = () => {
+  if (cleanProbe !== undefined) return cleanProbe
+  const probe = document.createElement('canvas')
+  probe.width = probe.height = 1
+  return (cleanProbe = probe.getContext('2d', { willReadFrequently: true }))
+}
 
 /**
  * Is this source safe to draw? One image without CORS (or an SVG, in some browsers)
@@ -99,18 +109,45 @@ const verdicts = new WeakMap<Drawable, { key: string; ok: boolean }>()
 function isClean(source: Drawable, key = '') {
   const known = verdicts.get(source)
   if (known && known.key === key) return known.ok
+  // PATCH (Group 9): app-owned canvases marked `data-glass-clean` and same-origin non-SVG images/videos
+  // cannot taint a 2D canvas; skipping `getImageData` avoids blocking on a full Metal GPU flush.
+  if (source instanceof HTMLCanvasElement && source.hasAttribute('data-glass-clean')) {
+    verdicts.set(source, { key, ok: true })
+    return true
+  }
+  if (source instanceof HTMLImageElement) {
+    const src = key || source.currentSrc || source.src
+    if (src.startsWith('data:image/svg+xml')) {
+      if (svgCleanChecked !== null) {
+        verdicts.set(source, { key, ok: svgCleanChecked })
+        return svgCleanChecked
+      }
+    } else if (src && isSameOrigin(src) && source.complete && source.naturalWidth > 0) {
+      verdicts.set(source, { key, ok: true })
+      return true
+    }
+  }
+  if (source instanceof HTMLVideoElement) {
+    const src = key || source.currentSrc || source.src
+    if (src && isSameOrigin(src) && source.readyState >= 2 && source.videoWidth > 0) {
+      verdicts.set(source, { key, ok: true })
+      return true
+    }
+  }
   let ok = false
   try {
-    const probe = document.createElement('canvas')
-    probe.width = probe.height = 1
-    const ctx = probe.getContext('2d', { willReadFrequently: true })
+    const ctx = getCleanProbe()
     if (ctx) {
+      ctx.clearRect(0, 0, 1, 1)
       ctx.drawImage(source, 0, 0, 1, 1)
       ctx.getImageData(0, 0, 1, 1)
       ok = true
     }
   } catch {
     // SecurityError: another origin without CORS. InvalidStateError: a broken image.
+  }
+  if (source instanceof HTMLImageElement && (key || source.currentSrc || source.src).startsWith('data:image/svg+xml')) {
+    svgCleanChecked = ok
   }
   verdicts.set(source, { key, ok })
   return ok

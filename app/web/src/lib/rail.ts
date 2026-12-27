@@ -126,12 +126,16 @@ export class Rail {
         this.pending = 0;
         this.drawMap();
       });
+    // Don't spend CPU rebuilding the miniature while the rail is hidden (Ask panel open).
+    if (document.body.classList.contains("asking")) return;
     // The miniature is expensive to paint; while a block streams we only need it a few times a second.
     if (!this.pendingMini)
       this.pendingMini = requestAnimationFrame(() => {
         this.pendingMini = 0;
+        if (document.body.classList.contains("asking")) return;
         const wait = Math.max(0, this.miniEvery - (performance.now() - this.lastMini));
         const paint = () => {
+          if (document.body.classList.contains("asking")) return;
           const t = performance.now();
           this.drawMini();
           this.lastMini = performance.now();
@@ -243,12 +247,23 @@ export class Rail {
           c.fill(box(el.getBoundingClientRect(), el.tagName === "circle" ? 99 : 2));
         } else if (!clear(s.stroke)) {
           const m = el.getScreenCTM();
-          const len = el.getTotalLength();
-          if (!m || !len) continue;
+          if (!m) continue;
           c.beginPath();
-          for (let i = 0; i <= 12; i++) {
-            const p = el.getPointAtLength((len * i) / 12).matrixTransform(m);
-            c.lineTo(g.x(p.x), g.my(p.y + scrollY));
+          if (el.tagName === "line") {
+            const ln = el as SVGLineElement;
+            const p0 = new DOMPoint(ln.x1.baseVal.value, ln.y1.baseVal.value).matrixTransform(m);
+            const p1 = new DOMPoint(ln.x2.baseVal.value, ln.y2.baseVal.value).matrixTransform(m);
+            c.moveTo(g.x(p0.x), g.my(p0.y + scrollY));
+            c.lineTo(g.x(p1.x), g.my(p1.y + scrollY));
+          } else {
+            const len = el.getTotalLength();
+            if (!len) continue;
+            const steps = 6;
+            for (let i = 0; i <= steps; i++) {
+              const p = el.getPointAtLength((len * i) / steps).matrixTransform(m);
+              if (i === 0) c.moveTo(g.x(p.x), g.my(p.y + scrollY));
+              else c.lineTo(g.x(p.x), g.my(p.y + scrollY));
+            }
           }
           c.strokeStyle = s.stroke;
           c.lineWidth = 1.2;

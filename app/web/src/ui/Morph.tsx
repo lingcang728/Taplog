@@ -9,6 +9,14 @@ import { Card } from "./Glass";
 /** "under": full width from the start, rising out from behind the bar below it and growing taller. */
 export type From = "top" | "bottom" | "center" | "under";
 
+/** Tight per-direction backdrop slack so Morph glass cards snapshot the DOM once without over-capturing. */
+const MORPH_SLACK: Record<From, { readonly x: number; readonly y: number }> = {
+  top: { x: 200, y: 32 },
+  bottom: { x: 100, y: 200 },
+  under: { x: 16, y: 360 },
+  center: { x: 120, y: 120 },
+};
+
 const active = new WeakMap<HTMLElement, { stop(): void }[]>();
 function cancelActive(box: HTMLElement) {
   active.get(box)?.forEach((a) => a.stop());
@@ -43,6 +51,10 @@ export function morphIn(box: HTMLElement, inner: HTMLElement, from: From = "top"
   const w0 = from === "under" ? W : Math.min(W, Math.max(h0 * 2.6, W * 0.42));
   const items = lines(inner);
 
+  // Lock the liquid-glass backing canvas to the final size (plus spring overshoot margin) for the
+  // duration of the morph so the DOM is snapshotted once and GPU textures are never reallocated per frame.
+  box.dataset.glassLock = `${Math.ceil(W * 1.08)},${Math.ceil(H * 1.08)}`;
+
   inner.style.width = `${inner.offsetWidth}px`;
   Object.assign(box.style, { overflow: "hidden", opacity: "0" });
   if (center) Object.assign(box.style, { marginLeft: "auto", marginRight: "auto" });
@@ -66,8 +78,10 @@ export function morphIn(box: HTMLElement, inner: HTMLElement, from: From = "top"
   track(box, grow);
   grow.finished.then(() => {
     if (!box.isConnected || !active.get(box)?.includes(grow)) return;
+    delete box.dataset.glassLock;
     for (const k of ["width", "height", "overflow", "border-radius", "corner-shape", "--r", "margin-left", "margin-right"]) box.style.removeProperty(k);
     inner.style.removeProperty("width");
+    box.dispatchEvent(new Event("glass-measure"));
   });
   items.forEach((x, i) => {
     const a = animate(x, { opacity: 1, y: [8, 0] }, spring(POP, 0.12 + Math.min(i, 10) * STAGGER));
@@ -86,6 +100,7 @@ export async function morphOut(box: HTMLElement, inner: HTMLElement, center = fa
   const K = cornerK();
   const h0 = Math.min(H, 44);
   const w0 = from === "under" ? W : Math.min(W, Math.max(h0 * 2.6, W * 0.42));
+  box.dataset.glassLock = `${Math.ceil(W * 1.08)},${Math.ceil(H * 1.08)}`;
   inner.style.width = `${inner.offsetWidth}px`;
   if (from === "under") track(box, animate(box, { y: h0 + 8 }, spring(POP_BACK, 0.06)));
   box.style.overflow = "hidden";
@@ -104,6 +119,7 @@ export async function morphOut(box: HTMLElement, inner: HTMLElement, center = fa
         box.style.borderRadius = `${rad}px`;
         box.style.setProperty("--r", `${rad}px`);
         box.style.setProperty("corner-shape", `superellipse(${1 + (K - 1) * q})`);
+        box.dispatchEvent(new Event("glass-measure"));
       },
     });
     track(box, shrink);
@@ -161,7 +177,7 @@ export function Morph({
   );
   if (glass)
     return (
-      <Card {...glass} ref={box} id={id} className={className} style={style} role={role} onContextMenu={onContextMenu}>
+      <Card slack={MORPH_SLACK[from]} {...glass} ref={box} id={id} className={className} style={style} role={role} onContextMenu={onContextMenu}>
         {content}
       </Card>
     );
