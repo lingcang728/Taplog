@@ -2,9 +2,9 @@
 
 ## 一、分工与控时
 
-第九组 · 2026 年 12 月 28 日第十三版 · 12 月 29 日答辩
+第九组 · 2026 年 12 月 28 日第十五版 · 12 月 29 日答辩
 
-全场 20 分钟含提问。计划 10:40 讲完第 26 页，演示 3 分 30 秒，14:10 进入问答。第 1–26 页英文约 784 词，按每分钟 90 词约 8 分 43 秒，另留约两分钟给换人、翻页与观看录屏。以实际合练为准。
+全场 20 分钟含提问。计划 10:40 讲完第 26 页，演示 3 分 30 秒，14:10 进入问答。第 1–26 页英文约 764 词，按每分钟 90 词约 8 分 29 秒，另留约两分钟给换人、翻页与观看录屏。以实际合练为准。
 
 | 页码 | 时间 | 发言人 | 重点 |
 |---|---|---|---|
@@ -13,13 +13,13 @@
 | 18–20 | 5:45–7:10 | 黄奕翔 | 识别、连续性、旧版提示、断麦与恢复 |
 | 21 | 7:10–7:50 | 李祈恺 | 首句和完整笔记的等待时间 |
 | 22 | 7:50–8:30 | 黄奕滔 | 组外测试、易学性、记录方法 |
-| 23–26 | 8:30–10:40 | 林韦丞 | 偏好、两组名单、提示演变、执行鸿沟 |
+| 23–26 | 8:30–10:40 | 林韦丞 | 费力程度、发现与播放、外部评审、执行鸿沟 |
 | 27 | 10:40–14:10 | 李安逸主控，黄奕翔计时 | TiDB 原声与答辩回听 |
 | 28 | 备用 | 李安逸 | Swift 录屏，正常演示时跳过 |
 
 **台下准备**　开场前李安逸向老师和组员说明只录本组讲解，音频送云端转写、文本送云端生成笔记，征得同意后才打开麦克风，确认波形。演示前停录，不录问答。未获同意直接使用排练笔记。
 
-**翻页**　6–7、8–9 各连读一句。12、13、17、18、19 自动静音循环，边放边讲。20、21、24、27 各单击揭晓一次。第 19、25 页是设计演变画面，段旁按钮在现场软件中展示。
+**翻页**　6–7、8–9 各连读一句。12、13、17、18、19 自动静音循环，边放边讲。20、21、24、27 各单击揭晓一次。第 19 页放中间版本的停留提示，正式测试用的是页首提示。第 25、26 页看新版跟随提示。
 
 ## 二、逐页口播
 
@@ -91,9 +91,9 @@
 
 ### 第 12 页　Check the answer against the recording
 
-**林韦丞 · 3:17–3:39**　静音循环，指回答里可回听的 03:02。
+**林韦丞 · 3:17–3:39**　静音循环。先指右侧回答，等 03:02 放大后再讲最后一句，看到底栏开始播放再翻页。
 
-> **EN**　Here I ask about four performance costs in Swift. The answer appears beside the notes. I can click this timestamp to check the first cost against the recording.
+> **EN**　I asked about four performance costs in Swift. The answer appears beside my notes. I can click this timestamp to hear the first explanation.
 
 ### 第 13 页　Right-click a passage to hear it
 
@@ -113,17 +113,17 @@
 
 > **EN**　We first worried that students might miss a condition added much later. The interviews gave us no clear example. Students kept describing how hard it was to find a sentence again. So direct replay became our priority. Anyi will explain the layout.
 
-### 第 16 页　Where should a later detail go?
+### 第 16 页　One topic can appear at different times
 
-**李安逸 · 4:48–5:15**　早期讨论补绘的草图，指同一概念的两处时间。
+**李安逸 · 4:48–5:15**　指补绘草图中的两处时间，再对照时间轴和大纲。
 
-> **EN**　We considered a concept map, a timeline and an outline. A speaker might explain one idea twice, twenty minutes apart. A timeline separates those explanations. An outline puts them together but hides when they happened.
+> **EN**　A speaker may explain one idea twice, twenty minutes apart. A timeline shows when each part happened. An outline keeps related ideas together. We wanted both views side by side.
 
 ### 第 17 页　Notes by topic, audio by time
 
 **李安逸 · 5:15–5:45**　指缩略图拖动和连线，交给黄奕翔。
 
-> **EN**　We grouped notes by topic and kept the audio in time order. For consistency with code editors, we borrowed the minimap. Drag it and the page moves with you. Lines show when each idea came up. Over to Yixiang.
+> **EN**　Notes follow topics, audio follows time. For consistency with code editors, we borrowed the minimap. Lines connect each topic to its audio. Drag it and the page moves with you. Yixiang will explain the lines.
 
 ### 第 18 页　Finding a passage by topic
 
@@ -133,9 +133,9 @@
 
 ### 第 19 页　The old 2.5-second hint
 
-**黄奕翔 · 6:20–6:38**　静音循环，展示研发中试过的 2.5 秒提示，正式测试时只有页首说明。
+**黄奕翔 · 6:20–6:38**　静音循环。这是研发中试过的延迟提示，四位同学测试时用的是页首提示。
 
-> **EN**　In this earlier version, the hint appeared only after the pointer stopped for two and a half seconds. What if I kept moving?
+> **EN**　We tried showing a hint after a two-and-a-half-second pause. Readers who kept moving would miss it.
 
 ### 第 20 页　What if the microphone disconnects?
 
@@ -151,33 +151,33 @@
 
 ### 第 22 页　Could readers find the audio on their own?
 
-**黄奕滔 · 7:50–8:30**　指题中的 Play，答案为 208 字节，交给林韦丞。
+**黄奕滔 · 7:50–8:30**　指题中的 Play。没教右键，答案为 208 字节。指下方两栏，再交给林韦丞。
 
-> **EN**　Four students outside our group tried two talks each, one illustrated and one text only. We varied the order. To check learnability, we asked them to play the explanation and find the number of bytes, without teaching the gesture. We recorded scores, right-click discovery and playback separately. Over to Weicheng.
+> **EN**　Four students outside our group each tried both formats on different talks. We varied the order. To test learnability, we asked them to play a passage and find a number without showing them how. We recorded answers, discovery and playback separately. Over to Weicheng.
 
-### 第 23 页　Three of four preferred illustrated notes
+### 第 23 页　Readers reported less effort with illustrated notes
 
-**林韦丞 · 8:30–8:56**　指偏好和每场四题总时间，吃力程度分值越低越轻松。
+**林韦丞 · 8:30–8:56**　先指右上角的费力程度，越低越轻松。时间是每场四题的平均总用时，最后指偏好。
 
-> **EN**　Three preferred illustrated notes. The four questions took 162 seconds on average with diagrams and 238 with text alone. With four students and different talks, we can’t say how much the diagrams helped.
+> **EN**　Students rated effort from one to five. Lower meant easier. The average was 2.5 with diagrams and 3.5 with text alone. Three of the four preferred diagrams.
 
-### 第 24 页　How P3 answered the Swift questions
+### 第 24 页　Correct answers can hide usability problems
 
-**林韦丞 · 8:56–9:32**　说完 123 seconds 单击，先说 Swift，再比较两场合计的两组人。P3 具体入口未记录。
+**林韦丞 · 8:56–9:32**　说完 123 seconds 再单击。先指 Swift 全员未播，再指下表 P2、P3 两列。P3 的播放入口未记录。
 
-> **EN**　P3 got all four right in 123 seconds. Nobody played the Swift recording. Across both talks, three students found right-click and three played audio. Look at the names. P2 found it but never played anything. P3 missed it but played audio in the other talk.
+> **EN**　P3 answered all four Swift questions correctly in 123 seconds. Nobody played that recording. Across both talks, three found right-click and three played audio. Only two did both. P2 found it but never played audio. P3 played the other talk without finding right-click.
 
-### 第 25 页　Where should the playback hint appear?
+### 第 25 页　How we revised the playback hint
 
-**林韦丞 · 9:32–10:10**　三张图都是先前版本，最后一句讲目前的段旁按钮。外部评审看过截图，未做新版用户复测。
+**林韦丞 · 9:32–10:10**　指页首提示，再指 2/5。组外评审看了截图，评分针对中间版本。最后指新版实拍，前三次打开笔记时生效。
 
-> **EN**　Our first icon covered diagrams. P3 missed the tip at the top. An outside reviewer questioned the two-and-a-half-second wait we tried next. Now a play button appears beside the passage on hover. Readers can see the action without waiting. We haven’t retested it.
+> **EN**　Our icon covered diagrams. P3 didn’t read the tip carefully. We tried a delay. An outside reviewer gave visibility and affordance two out of five. Would readers really pause for two and a half seconds? Now it follows your pointer the first three times you open a note.
 
 ### 第 26 页　We took right-click for granted
 
-**林韦丞 · 10:10–10:40**　指目标和缺失的动作，交给李安逸。最迟 11:00 切演示。
+**林韦丞 · 10:10–10:40**　指左侧目标、问号和右侧动作。写明右键帮助发现，用过即收起减少遮挡。最迟 11:00 切演示。
 
-> **EN**　I know which sentence I want to hear, but how do I play it? That’s the gulf of execution. Scores alone would have hidden it. Anyi, let’s check the numbers from the start.
+> **EN**　I know what I want to hear, but how do I play it? That’s the gulf of execution. The hint tells me to right-click, then disappears so I can keep reading. We haven’t retested it with users. Anyi, let’s check those numbers.
 
 ## 三、现场演示与备用录屏
 

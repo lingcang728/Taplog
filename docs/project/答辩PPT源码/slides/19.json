@@ -1,0 +1,15 @@
+{
+  "text": [
+    "The old 2.5-second hint",
+    "Left-drag selects text.",
+    "Right-click plays audio.",
+    "How would a new reader know",
+    "this passage plays audio?",
+    "19"
+  ],
+  "notes": [
+    "黄奕翔 · 6:20–6:38 · 第 19 页",
+    "静音循环。这是研发中试过的延迟提示，四位同学测试时用的是页首提示。",
+    "We tried showing a hint after a two-and-a-half-second pause. Readers who kept moving would miss it."
+  ]
+}

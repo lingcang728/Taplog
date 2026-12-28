@@ -1,0 +1,22 @@
+{
+  "text": [
+    "How we revised the playback hint",
+    "The first prototype",
+    "The icon covered part of the diagram.",
+    "User testing",
+    "P3 said they hadn’t read the tip carefully.",
+    "The hint now follows the pointer",
+    "It appears immediately over a playable passage.",
+    "We haven’t tested this change with new readers.",
+    "External heuristic evaluation",
+    "Visibility and affordance scored 2/5.",
+    "Would readers pause for 2.5 seconds?",
+    "25"
+  ],
+  "notes": [
+    "林韦丞 · 9:32–10:10 · 第 25 页",
+    "指页首提示，再指 2/5。组外评审看了截图，评分针对中间版本。最后指新版实拍，前三次打开笔记时生效。",
+    "Our icon covered diagrams. P3 didn’t read the tip carefully. We tried a delay. An outside reviewer gave visibility and affordance two out of five. Would readers really pause for two and a half seconds? Now it follows your pointer the first three times you open a note.",
+    "依据　12 月 15 日记录 §3–4，12 月 24 日外部评审 H1，12 月 28 日 Swift 笔记实拍"
+  ]
+}
