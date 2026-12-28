@@ -24,7 +24,6 @@ ppt/media/image19.png
 ppt/media/image2.png
 ppt/media/image20.png
 ppt/media/image21.png
-ppt/media/image22.png
 ppt/media/image23.png
 ppt/media/image24.png
 ppt/media/image25.png
@@ -43,7 +42,6 @@ ppt/media/media1.mp4
 ppt/media/media2.mp4
 ppt/media/media3.mp4
 ppt/media/media4.mp4
-ppt/media/media5.mp4
 ppt/media/media6.mp4
 ppt/notesMasters/
 ppt/notesMasters/_rels/
@@ -184,3 +182,7 @@ ppt/theme/
 ppt/theme/theme1.xml
 ppt/theme/theme2.xml
 ppt/viewProps.xml
+ppt/media/anchornote-head.png
+ppt/media/anchornote-dynamo.png
+ppt/media/anchornote-diagram.png
+ppt/media/anchornote-text-block.png

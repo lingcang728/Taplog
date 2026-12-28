@@ -1,6 +1,6 @@
 {
   "text": [
-    "We showed the transcript as it came in",
+    "Reading while AI writes the notes",
     "Before",
     "Team test, Dec 15 · 24-minute talk",
     "After",
@@ -15,9 +15,9 @@
     "21"
   ],
   "notes": [
-    "黄奕翔 · 7:10–7:50 · 第 21 页",
-    "先指首句，再单击看全文 647 秒和 654 秒，交给黄奕滔。",
-    "We imported the same twenty-four-minute talk twice. At first we waited 647 seconds for any text. When we started showing the transcript as it came in, the first line appeared in 9.7 seconds. The full notes still took almost eleven minutes. Yitao will explain our user test.",
+    "黄奕翔 · 7:22–7:58 · 第 21 页",
+    "先交代导入长讲座等待太久的问题，指首句 647 秒和 9.7 秒；单击后比较完整笔记 647 秒和 654 秒（两次都约 11 分钟）。",
+    "Another problem was waiting too long after importing a talk. We tested the same 24-minute talk before and after our fix. Wait for the first line dropped from 647 seconds to 9.7 seconds. Full notes still take about 11 minutes because AI needs time, so we let users read earlier. Next, Yitao will explain our test.",
     "依据　12 月 15 日第二轮复测，导入时间"
   ]
 }

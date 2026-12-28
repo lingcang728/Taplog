@@ -2,18 +2,18 @@
   "text": [
     "What if the microphone disconnects?",
     "Visibility of system status",
-    "When the mic disconnects, recording",
-    "pauses. The dialog shows how much",
-    "time we recorded.",
-    "Real app screen · 12:30 recorded",
-    "User control and freedom",
-    "Switch microphones to continue,",
+    "The app pauses the recording",
+    "and shows how much audio",
+    "it has saved.",
+    "The app saved 12 min 30 s.",
+    "Error recovery",
+    "I can use another mic to continue",
     "or finish the recording.",
     "20"
   ],
   "notes": [
-    "黄奕翔 · 6:38–7:10 · 第 20 页",
-    "先讲播放反馈，单击显示断麦弹窗，再切下页继续讲等待时间。",
-    "Highlights and captions show what’s playing. If the mic disconnects, recording pauses. The dialog shows the recorded time. I can switch mics or finish. That gives me clear feedback and control."
+    "黄奕翔 · 6:58–7:22 · 第 20 页",
+    "先交代现场录音场景，指弹窗里的 saved 和系统状态可见性；讲完单击，指出换麦继续和直接结束（错误恢复）。",
+    "During live recording, what if the mic disconnects? The app pauses and shows the first 12 minutes and 30 seconds are saved. That gives visibility of system status. For error recovery, I can switch mics and keep recording, or finish here."
   ]
 }

@@ -1,23 +1,21 @@
 {
   "text": [
-    "We took right-click for granted",
+    "How long should the hint stay?",
     "Gulf of execution",
     "The reader’s goal",
-    "Hear the sentence that supports",
-    "the answer.",
+    "Hear the speaker’s words.",
     "?",
     "The missing step",
-    "Right-click the passage to",
-    "hear it.",
-    "Visibility",
-    "The hint names the gesture.",
-    "Minimalist design",
-    "One right-click hides it.",
+    "Right-click to listen.",
+    "Today",
+    "On the first three visits, the tip disappears after one right-click.",
+    "Next idea",
+    "After three visits and three right-clicks, we could wait a month, then show it twice.",
     "26"
   ],
   "notes": [
-    "林韦丞 · 10:10–10:40 · 第 26 页",
-    "指左侧目标、问号和右侧动作。写明右键帮助发现，用过即收起减少遮挡。最迟 11:00 切演示。",
-    "I know what I want to hear, but how do I play it? That’s the gulf of execution. The hint tells me to right-click, then disappears so I can keep reading. We haven’t retested it with users. Anyi, let’s check those numbers."
+    "林韦丞 · 10:08–10:42 · 第 26 页",
+    "先指执行鸿沟，再说明为何不能一直显示，依次讲现版和下一步设想；最后引出现场演示，呼应第 2 页 TiDB 两个数字。",
+    "Wanting to listen without knowing where to click is the gulf of execution. The tip helps, but showing it forever is annoying. Today, it shows on the first three visits and hides after one right-click. Next, we may stop after three right-clicks and remind twice after a month. Now let’s start our live demo. Anyi, let’s check the two TiDB numbers."
   ]
 }

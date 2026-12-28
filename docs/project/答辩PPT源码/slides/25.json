@@ -1,22 +1,22 @@
 {
   "text": [
     "How we revised the playback hint",
-    "The first prototype",
+    "Our first design",
     "The icon covered part of the diagram.",
-    "User testing",
-    "P3 said they hadn’t read the tip carefully.",
-    "The hint now follows the pointer",
-    "It appears immediately over a playable passage.",
-    "We haven’t tested this change with new readers.",
-    "External heuristic evaluation",
+    "User test",
+    "P3 didn’t read the tip carefully.",
+    "The tip now follows the mouse",
+    "It appears as soon as I point to a passage.",
+    "We still need to test it with new users.",
+    "Heuristic evaluation",
     "Visibility and affordance scored 2/5.",
-    "Would readers pause for 2.5 seconds?",
+    "Would users wait 2.5 seconds for a tip?",
     "25"
   ],
   "notes": [
-    "林韦丞 · 9:32–10:10 · 第 25 页",
-    "指页首提示，再指 2/5。组外评审看了截图，评分针对中间版本。最后指新版实拍，前三次打开笔记时生效。",
-    "Our icon covered diagrams. P3 didn’t read the tip carefully. We tried a delay. An outside reviewer gave visibility and affordance two out of five. Would readers really pause for two and a half seconds? Now it follows your pointer the first three times you open a note.",
+    "林韦丞 · 9:34–10:08 · 第 25 页",
+    "开头点明右键提示改了四版，依次指固定图标、页首提示、外部评审 2/5 截图评分和底部跟随鼠标新版。",
+    "We revised the right-click hint four times. First, a fixed icon covered the diagram. Next, we moved the tip to the top, but P3 did not read it carefully. Then we tried a 2.5-second wait. A reviewer checked our screenshots and gave visibility and affordance 2 out of 5. Now the tip follows the mouse right away, though we still need to test it with new users.",
     "依据　12 月 15 日记录 §3–4，12 月 24 日外部评审 H1，12 月 28 日 Swift 笔记实拍"
   ]
 }

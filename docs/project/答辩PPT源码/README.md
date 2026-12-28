@@ -23,5 +23,5 @@ python3 docs/project/答辩PPT源码/build.py
 这套生成代码从最终放映版整理而来。它把逐页文案填入 PowerPoint 原生 XML 模板，再按 `parts.txt` 打包。版式、动画、切换和视频设置都保存在模板中。
 
 - `template/ppt/slides/slide24.xml` 等文件控制页面布局，`{{text.1}}` 对应本页第一个文本段。备注模板在 `template/ppt/notesSlides/`。增删文本段时要同步调整模板中的占位符和 JSON。
-- 图片及视频在 `template/ppt/media/`。第 12、13、17、18、19、28 页依次使用 `media1.mp4` 至 `media6.mp4`。前五段循环，最后一段是带原声的备用演示。第 20、21、24、27 页有单击揭示动画。
+- 图片及视频在 `template/ppt/media/`。第 12、13、17、18、28 页依次使用 `media1.mp4` 至 `media4.mp4` 及 `media6.mp4`。前四段循环，最后一段是带原声的备用演示。第 20、21、24、27 页有单击揭示动画。
 - 项目默认忽略 MP4 文件。若本地缺少视频，脚本会从上一级的定稿 PPTX 中读取对应片段。完整的本地源码目录含全部素材，可以单独复制到其他电脑使用。

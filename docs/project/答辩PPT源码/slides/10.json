@@ -1,17 +1,19 @@
 {
   "text": [
-    "We put diagrams next to the explanation",
-    "What happens if the",
-    "connection breaks?",
-    "The diagram shows two",
-    "choices. To check what each",
-    "one means, we can listen to",
-    "the speaker.",
+    "How AnchorNote makes visual notes",
+    "From speech to notes",
+    "First, we turn speech into text.",
+    "AI uses this text to explain the",
+    "ideas and draw diagrams.",
+    "Checking the source",
+    "We can listen to the speaker.",
+    "If we have a video, we can",
+    "watch that part again.",
     "10"
   ],
   "notes": [
-    "林韦丞 · 2:37–2:56 · 第 10 页",
-    "指断线和下方的两种选择。",
-    "So we put diagrams beside the explanations throughout the notes. Here I can compare two choices. If I’m unsure what either means, I can listen."
+    "林韦丞 · 2:30–2:58 · 第 10 页",
+    "开头明确说这是我们的设计 AnchorNote，指左图里的两种选择；有视频可回看，当前版本基于逐字稿生成图文。",
+    "So this is our design, AnchorNote. First, we turn speech into text. Then AI blends explanations and diagrams into visual notes. Look on the left: you can clearly compare two choices. You can also listen to the speaker, or watch the video clip."
   ]
 }

@@ -1,30 +1,30 @@
 {
   "text": [
-    "Let’s check the draft",
-    "against the",
-    "recording.",
+    "Let’s check the",
+    "numbers in",
+    "our draft",
     "Article draft from memory",
     "Two MySQL servers wrote",
     "data at the same time for about",
     "a minute. Repairs took seven or",
     "eight hours.",
     "TiDB talk, 11:05–11:10",
-    "The speaker adds",
+    "We can write",
     "“less than a minute”",
     "27"
   ],
   "notes": [
-    "李安逸 · 10:40–14:10 · 第 27 页",
-    "李安逸操作，黄奕翔计时。先停录。回到本页后再单击揭晓原话。",
-    "0:00–0:20 先停录，导入脑裂片段。 I’ll import a short clip from the TiDB talk.",
-    "0:20–0:55 指首段转写。到 +0:55 未出目标内容就切预生成版。 The transcript starts appearing while the notes are still being generated.",
-    "0:55–1:45 右键回听约 10 秒，暂停后再说第二句。 Let’s listen to the two numbers. He says “one minute,” then adds “less than a minute.” That’s what I’d put in the article. The repairs took seven or eight hours.",
-    "1:45–2:20 有余量再问，+2:00 未就绪就跳过。 Why were there two primary servers? I can ask here and click the timestamp to check the answer.",
-    "2:20–3:10 获准且录制成功才用第一句。找到奕翔讲首句的地方，播完再解释。 With everyone’s permission, we recorded our presentation. Let’s check something Yixiang said. Did the whole note really take just 9.7 seconds? That was the first line. The complete notes took almost eleven minutes.",
-    "3:10–3:30 暂停，切回第 27 页，单击揭晓 less than a minute，停在本页。 That’s why we wanted the source right beside the notes. Thank you. We’re happy to take questions.",
-    "未获录音同意或本场收音不可用，改用排练笔记并说 “These notes are from our rehearsal.”",
-    "现场导入未就绪，说 “I’ll use the notes we prepared from the same clip.” 必要时直接播片段 01:55–02:04。",
-    "本场笔记还在整理，说 “These are the live notes. The final version is still being prepared.”",
-    "卡住超过 15 秒转第 28 页。全场最迟 15:00 停止展示。"
+    "李安逸 · 10:42–13:52 · 第 27 页",
+    "李安逸操作，黄奕翔计时。切到 App 点停止看实时输出 → 退出导入 TiDB 片段 → 讲边长边 refine → 核对两个数字并回听 → 同讲座提问（Why did fixing take so long?）→ 回 P27 单击揭晓。",
+    "0:00–0:25 切到 App，指正在录音的界面后立刻点停止（Stop recording），指向刚长出来的实时笔记；不展开细讲。 Let’s switch to our app. Actually, I kept recording our presentation. I’ll stop it now. This is what we built. As soon as AI gets useful points, notes start coming out right away. Users don’t have to wait or feel confused.",
+    "0:25–0:45 点返回主页（Back to talks），说明本场讲座会在后台继续生成，马上导入 TiDB 片段。 I’ll go back now. Our talk will finish in the background. Remember the TiDB talk from the start with two numbers to check? I’ll import a short clip now, so we can watch it work live.",
+    "0:45–1:25 进到 TiDB 笔记页，边看笔记生长边讲；识别完成后画面变模糊并进入 refine，配合画面解释上下文优化。 Look, the notes grow right away as the talk is recognized, with no waiting. When recognition finishes, the notes blur and AI starts to refine them with the full context. This is fast too, so we can keep reading as it refines.",
+    "1:25–2:00 约 10 秒后出现带两个数字的段落；右键回听约 10 秒，暂停并总结核对结果。若超时未出，切预生成笔记。 Here are the two numbers. Let’s right-click and listen. Yes, fixing took seven or eight hours. And for the time, he actually said “less than a minute,” not “about a minute.”",
+    "2:00–2:45 在同一个 TiDB 讲座里点 Ask（可选点 Quote the note 引用该段），输入预设问题：Why did fixing take so long?（备选：Why were there two masters?）；回答出来后点时间戳回听原声。 Next, let’s try the Ask feature in the same talk. Only one minute of wrong data, so why did fixing take so long? I can also quote the note, and ask right here. Then I click this timestamp in the answer to hear the speaker explain.",
+    "2:45–3:10 切回 PPT 第 27 页，讲到 about a minute 后单击揭晓 less than a minute，收尾进入问答。 Now let’s go back to our draft. We wrote “about a minute,” and we just checked that the speaker said “less than a minute.” That’s our live demo of AnchorNote. We turn long talks into visual notes, and link every part back to the speaker’s voice. Thank you. Any questions?",
+    "未获录音同意或本场收音不可用，跳过停录，直接打开排练笔记说 “These notes are from our rehearsal.”，然后退回主页导入 TiDB 片段。",
+    "导入的 TiDB 片段超过 +1:25 还没出目标数字，退回主页打开同一片段的预生成笔记，说 “I’ll use the notes we prepared from the same clip.” 必要时直接播 01:55–02:04。",
+    "提问返回慢或没来得及点时间戳，直接跳过回听时间戳，口头说明答案会附带可点击原声链接。",
+    "界面卡住超过 15 秒，跳第 28 页播放备用录屏，结束前回到第 27 页揭晓原话。最迟 15:00 结束展示。"
   ]
 }

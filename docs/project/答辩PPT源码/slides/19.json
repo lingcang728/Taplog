@@ -1,15 +1,16 @@
 {
   "text": [
-    "The old 2.5-second hint",
-    "Left-drag selects text.",
+    "Why right-click for playback?",
+    "Left-click selects text and lets us use diagrams.",
     "Right-click plays audio.",
-    "How would a new reader know",
-    "this passage plays audio?",
+    "Aesthetic and minimalist design",
+    "A play button on every detail would fill the page.",
+    "How will new users know they can right-click?",
     "19"
   ],
   "notes": [
-    "林韦丞 · 6:20–6:38 · 第 19 页",
-    "静音循环。这是研发中试过的延迟提示，四位同学测试时用的是页首提示。说完交给黄奕翔。",
-    "We tried showing a hint after a two-and-a-half-second pause. Readers who kept moving would miss it. Yixiang will show system feedback."
+    "林韦丞 · 6:28–6:58 · 第 19 页",
+    "先抛出为什么用右键的问题，指鼠标左右键，再指美观与极简设计；留悬念给第 22 页测试，交给黄奕翔。",
+    "You may ask, why choose right-click to play audio? Left-click selects text and interacts with diagrams. Putting play buttons on every detail would fill the page. Right-click fits aesthetic and minimalist design. But how will new users know? We will test that later. First, Yixiang will cover system status and loading speed."
   ]
 }

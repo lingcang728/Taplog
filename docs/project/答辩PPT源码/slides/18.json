@@ -1,20 +1,18 @@
 {
   "text": [
-    "Finding a passage by topic",
-    "Recognition rather",
-    "than recall",
-    "Readers can pick a topic",
-    "by name without recalling",
-    "the time.",
-    "Gestalt continuity",
-    "The eye follows each line",
-    "from a note to its audio",
-    "segments.",
+    "Finding a topic on the timeline",
+    "Find the topic",
+    "Move the mouse along",
+    "the timeline to see the",
+    "topic and time.",
+    "Follow the line",
+    "One line connects a note",
+    "to one audio clip.",
     "18"
   ],
   "notes": [
-    "林韦丞 · 5:45–6:20 · 第 18 页",
-    "指 DynamoDB Streams，再沿曲线看对应片段。",
-    "I remember “DynamoDB Streams,” but I don’t remember the minute. As I move down the timeline, I can recognize the topic and click it. That’s recognition rather than recall. The curves guide my eye from one note to its audio segments. That’s Gestalt continuity."
+    "林韦丞 · 6:02–6:28 · 第 18 页",
+    "先说这是举例子，指左侧 10:27，再沿录屏中的线指向右侧。这里点时间轴会跳转，和 P13 正文右键不同。",
+    "For example, suppose I remember a topic, DynamoDB Streams, but not the time. I move my mouse along the timeline and see 10:27. I click to listen. Each line also links a note to its audio clip."
   ]
 }

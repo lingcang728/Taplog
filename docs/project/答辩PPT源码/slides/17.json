@@ -1,19 +1,17 @@
 {
   "text": [
-    "Notes by topic, audio by time",
-    "Read by topic",
-    "Related ideas appear",
-    "together.",
-    "Consistency",
-    "Drag the minimap as you",
-    "would in VS Code.",
-    "Ask a question",
-    "Ask opens the side panel.",
+    "The minimap and the timeline",
+    "Notes by topic",
+    "Drag the minimap to find",
+    "a topic, just like in VS Code.",
+    "Audio by time",
+    "Each block on the right",
+    "shows a part of the talk.",
     "17"
   ],
   "notes": [
-    "李安逸 · 5:15–5:45 · 第 17 页",
-    "指缩略图拖动和连线，交给林韦丞。",
-    "Notes follow topics, audio follows time. For consistency with code editors, we borrowed the minimap. Lines connect each topic to its audio. Drag it and the page moves with you. Weicheng will explain the lines."
+    "李安逸 · 5:28–6:02 · 第 17 页",
+    "先点明这是我们的最终侧栏设计，指放大的 Notes 和 Talk；结合 VS Code / Xcode 代码编辑器讲一致性，再交给林韦丞。",
+    "This is our sidebar design with two bars. The left bar is a minimap of the notes by topic. Code editors like VS Code and Xcode have this too, so users who know them can drag it right away. This follows consistency. The right bar shows audio by time. Next, Weicheng will show an example."
   ]
 }

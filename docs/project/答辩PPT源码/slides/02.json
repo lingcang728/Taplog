@@ -13,9 +13,9 @@
     "2"
   ],
   "notes": [
-    "林韦丞 · 0:25–1:10 · 第 2 页",
-    "指左侧凭印象写的草稿，保留悬念。",
-    "I was writing about a database failure from a TiDB talk. I remembered two MySQL servers writing at the same time for about a minute. Fixing the data took seven or eight hours. Before I quote those numbers, I want to hear exactly what the speaker said. I remember the incident, but where was it in a thirty-three-minute talk?",
+    "林韦丞 · 0:20–0:52 · 第 2 页",
+    "先说明这是举个例子，指左侧草稿里的两个数字，最后顺势引出我们的软件 AnchorNote，保留数字悬念。",
+    "Why do we need this? For example, if I want to use a 33-minute TiDB talk in my article, I only remember two numbers: about a minute, and seven or eight hours. Checking them in the recording is hard. Our app, AnchorNote, is designed to solve this problem.",
     "依据　TiDB 分享 11:03–11:12"
   ]
 }

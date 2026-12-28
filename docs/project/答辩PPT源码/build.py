@@ -57,7 +57,7 @@ def check(path, pages):
                 root = ET.fromstring(deck.read(f"ppt/{stem}{n}.xml"))
                 if [t.text or "" for t in root.findall(".//{*}t")] != data[key]:
                     raise ValueError(f"第 {n} 页 {key} 写入不完整")
-        if sum(name.endswith(".mp4") for name in deck.namelist()) != 6:
+        if sum(name.endswith(".mp4") for name in deck.namelist()) != 5:
             raise ValueError("缺少演示视频")
 
 
@@ -80,7 +80,7 @@ def main():
                 deck.writestr(info, read_part(part, pages))
         check(path, pages)
         path.replace(OUTPUT)
-    print(f"已生成并校验 29 页、29 组备注和 6 个视频文件。\n{OUTPUT}")
+    print(f"已生成并校验 29 页、29 组备注和 5 个视频文件。\n{OUTPUT}")
 
 
 if __name__ == "__main__":
