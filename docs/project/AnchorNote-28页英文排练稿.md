@@ -4,22 +4,23 @@
 
 第九组 · 2026 年 12 月 28 日第十五版 · 12 月 29 日答辩
 
-全场 20 分钟含提问。计划 10:40 讲完第 26 页，演示 3 分 30 秒，14:10 进入问答。第 1–26 页英文约 764 词，按每分钟 90 词约 8 分 29 秒，另留约两分钟给换人、翻页与观看录屏。以实际合练为准。
+全场 20 分钟含提问。计划 10:40 讲完第 26 页，演示 3 分 30 秒，14:10 进入问答。第 1–26 页英文约 767 词，按每分钟 90 词约 8 分 31 秒，另留约两分钟给换人、翻页与观看录屏。以实际合练为准。
 
 | 页码 | 时间 | 发言人 | 重点 |
 |---|---|---|---|
 | 1–15 | 0:00–4:48 | 林韦丞 | 引用案例、用户评价和访谈、竞品两句、侧栏问答与回听、研究方向调整 |
 | 16–17 | 4:48–5:45 | 李安逸 | 草图、双轴和跨应用一致性 |
-| 18–20 | 5:45–7:10 | 黄奕翔 | 识别、连续性、旧版提示、断麦与恢复 |
-| 21 | 7:10–7:50 | 李祈恺 | 首句和完整笔记的等待时间 |
+| 18–19 | 5:45–6:38 | 林韦丞 | 识别、连续性、旧版停留提示 |
+| 20–21 | 6:38–7:50 | 黄奕翔 | 断麦与恢复、首句与全文等待时间 |
 | 22 | 7:50–8:30 | 黄奕滔 | 组外测试、易学性、记录方法 |
-| 23–26 | 8:30–10:40 | 林韦丞 | 费力程度、发现与播放、外部评审、执行鸿沟 |
+| 23–24 | 8:30–9:32 | 李祈恺 | 费力程度、用时偏好、发现与播放对比 |
+| 25–26 | 9:32–10:40 | 林韦丞 | 外部评审、提示演变、执行鸿沟 |
 | 27 | 10:40–14:10 | 李安逸主控，黄奕翔计时 | TiDB 原声与答辩回听 |
 | 28 | 备用 | 李安逸 | Swift 录屏，正常演示时跳过 |
 
 **台下准备**　开场前李安逸向老师和组员说明只录本组讲解，音频送云端转写、文本送云端生成笔记，征得同意后才打开麦克风，确认波形。演示前停录，不录问答。未获同意直接使用排练笔记。
 
-**翻页**　6–7、8–9 各连读一句。12、13、17、18、19 自动静音循环，边放边讲。20、21、24、27 各单击揭晓一次。第 19 页放中间版本的停留提示，正式测试用的是页首提示。第 25、26 页看新版跟随提示。
+**翻页**　6–7、8–9 各连读一句。12、13、17、18、19 自动静音循环，边放边讲。20、21、24、27 各单击揭晓一次。第 19 页放中间版本的停留提示，正式测试用的是页首提示。第 25、26 页看新版跟随提示。第 29 页为纯英文项目分工页（问答备用，不计入主讲计时）。
 
 ## 二、逐页口播
 
@@ -121,51 +122,51 @@
 
 ### 第 17 页　Notes by topic, audio by time
 
-**李安逸 · 5:15–5:45**　指缩略图拖动和连线，交给黄奕翔。
+**李安逸 · 5:15–5:45**　指缩略图拖动和连线，交给林韦丞。
 
-> **EN**　Notes follow topics, audio follows time. For consistency with code editors, we borrowed the minimap. Lines connect each topic to its audio. Drag it and the page moves with you. Yixiang will explain the lines.
+> **EN**　Notes follow topics, audio follows time. For consistency with code editors, we borrowed the minimap. Lines connect each topic to its audio. Drag it and the page moves with you. Weicheng will explain the lines.
 
 ### 第 18 页　Finding a passage by topic
 
-**黄奕翔 · 5:45–6:20**　指 DynamoDB Streams，再沿曲线看对应片段。
+**林韦丞 · 5:45–6:20**　指 DynamoDB Streams，再沿曲线看对应片段。
 
 > **EN**　I remember “DynamoDB Streams,” but I don’t remember the minute. As I move down the timeline, I can recognize the topic and click it. That’s recognition rather than recall. The curves guide my eye from one note to its audio segments. That’s Gestalt continuity.
 
 ### 第 19 页　The old 2.5-second hint
 
-**黄奕翔 · 6:20–6:38**　静音循环。这是研发中试过的延迟提示，四位同学测试时用的是页首提示。
+**林韦丞 · 6:20–6:38**　静音循环。这是研发中试过的延迟提示，四位同学测试时用的是页首提示。说完交给黄奕翔。
 
-> **EN**　We tried showing a hint after a two-and-a-half-second pause. Readers who kept moving would miss it.
+> **EN**　We tried showing a hint after a two-and-a-half-second pause. Readers who kept moving would miss it. Yixiang will show system feedback.
 
 ### 第 20 页　What if the microphone disconnects?
 
-**黄奕翔 · 6:38–7:10**　先讲播放反馈，单击显示断麦弹窗，交给李祈恺。
+**黄奕翔 · 6:38–7:10**　先讲播放反馈，单击显示断麦弹窗，再切下页继续讲等待时间。
 
-> **EN**　Highlights and captions show what’s playing. If the mic disconnects, recording pauses. The dialog shows the recorded time. I can switch mics or finish. That gives me clear feedback and control. Qikai will show another example.
+> **EN**　Highlights and captions show what’s playing. If the mic disconnects, recording pauses. The dialog shows the recorded time. I can switch mics or finish. That gives me clear feedback and control.
 
 ### 第 21 页　We showed the transcript as it came in
 
-**李祈恺 · 7:10–7:50**　先指首句，再单击看全文 647 秒和 654 秒，交给黄奕滔。
+**黄奕翔 · 7:10–7:50**　先指首句，再单击看全文 647 秒和 654 秒，交给黄奕滔。
 
 > **EN**　We imported the same twenty-four-minute talk twice. At first we waited 647 seconds for any text. When we started showing the transcript as it came in, the first line appeared in 9.7 seconds. The full notes still took almost eleven minutes. Yitao will explain our user test.
 
 ### 第 22 页　Could readers find the audio on their own?
 
-**黄奕滔 · 7:50–8:30**　指题中的 Play。没教右键，答案为 208 字节。指下方两栏，再交给林韦丞。
+**黄奕滔 · 7:50–8:30**　指题中的 Play。没教右键，答案为 208 字节。指下方两栏，再交给李祈恺。
 
-> **EN**　Four students outside our group each tried both formats on different talks. We varied the order. To test learnability, we asked them to play a passage and find a number without showing them how. We recorded answers, discovery and playback separately. Over to Weicheng.
+> **EN**　Four students outside our group each tried both formats on different talks. We varied the order. To test learnability, we asked them to play a passage and find a number without showing them how. We recorded answers, discovery and playback separately. Over to Qikai.
 
 ### 第 23 页　Readers reported less effort with illustrated notes
 
-**林韦丞 · 8:30–8:56**　先指右上角的费力程度，越低越轻松。时间是每场四题的平均总用时，最后指偏好。
+**李祈恺 · 8:30–8:56**　先指右上角的费力程度，越低越轻松。时间是每场四题的平均总用时，最后指偏好。
 
 > **EN**　Students rated effort from one to five. Lower meant easier. The average was 2.5 with diagrams and 3.5 with text alone. Three of the four preferred diagrams.
 
 ### 第 24 页　Correct answers can hide usability problems
 
-**林韦丞 · 8:56–9:32**　说完 123 seconds 再单击。先指 Swift 全员未播，再指下表 P2、P3 两列。P3 的播放入口未记录。
+**李祈恺 · 8:56–9:32**　说完 123 seconds 再单击。先指 Swift 全员未播，再指下表 P2、P3 两列。P3 的播放入口未记录。最后交给林韦丞。
 
-> **EN**　P3 answered all four Swift questions correctly in 123 seconds. Nobody played that recording. Across both talks, three found right-click and three played audio. Only two did both. P2 found it but never played audio. P3 played the other talk without finding right-click.
+> **EN**　P3 answered all four Swift questions correctly in 123 seconds. Nobody played that recording. Across both talks, three found right-click and three played audio. Only two did both. P2 found it but never played audio. P3 played the other talk without finding right-click. Over to Weicheng.
 
 ### 第 25 页　How we revised the playback hint
 
@@ -201,9 +202,9 @@
 
 > **EN**　Why were there two primary servers? I can ask here and click the timestamp to check the answer.
 
-**+2:20–3:10**　获准且录制成功才用第一句。找到祈恺讲首句的地方，播完再解释。
+**+2:20–3:10**　获准且录制成功才用第一句。找到奕翔讲首句的地方，播完再解释。
 
-> **EN**　With everyone’s permission, we recorded our presentation. Let’s check something Qikai said. Did the whole note really take just 9.7 seconds? That was the first line. The complete notes took almost eleven minutes.
+> **EN**　With everyone’s permission, we recorded our presentation. Let’s check something Yixiang said. Did the whole note really take just 9.7 seconds? That was the first line. The complete notes took almost eleven minutes.
 
 **+3:10–3:30**　暂停，切回第 27 页，单击揭晓 less than a minute，停在本页。
 
