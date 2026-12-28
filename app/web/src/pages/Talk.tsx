@@ -9,7 +9,7 @@ import { Morph } from "../ui/Morph";
 import { agentText, type Doing, stepShare, stepText } from "../lib/progress";
 import { Rail, type RailData } from "../lib/rail";
 import { RecError, type Recorder, type Stopped, type Trouble } from "../lib/recorder";
-import { fmt, lang, saved, T } from "../lib/text";
+import { fmt, saved, T } from "../lib/text";
 import { NoteStream } from "../lib/stream";
 import type { NoteDocument, TalkDetailResponse, TranscriptSentence } from "../types";
 import { Ask } from "../ui/Ask";
@@ -117,11 +117,15 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const [playing, setPlaying] = useState(false);
   const [now, setNow] = useState(0);
   const [section, setSection] = useState("");
-  // The right-click hint shows at the top of the first few notes someone opens, until they close it.
-  const [tipSeen, setTipSeen] = useState(() => {
-    const shown = saved.get<string[]>("rightClickShown", []);
-    return saved.get("rightClick", false) || (shown.length >= 3 && !shown.includes(id));
-  });
+  // First 3 opened notes show a dismissible top banner and an immediate cursor-following right-click hint
+  // while hovering playable passages (hides for the rest of this note after one right-click).
+  const [openRank] = useState(() => saved.get<number>("rightClickOpens", 0));
+  const isNovice = !recorder && openRank < 3;
+  const [tipDismissed, setTipDismissed] = useState(false);
+  const [usedRightClickHere, setUsedRightClickHere] = useState(false);
+  const [cursorHint, setCursorHint] = useState(false);
+  const cursorPos = useRef({ x: 0, y: 0 });
+  const cursorTipRef = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState(false);
   // Defer below-the-fold blocks and overview miniature until the opening zoom lands so the first click frame stays tiny.
   const [settledIn, setSettledIn] = useState(() => !origin(id) || reduced());
@@ -137,12 +141,6 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   }, []);
   useEffect(() => () => cancelAnimationFrame(uiEpochRaf.current), []);
   const [tip, setTip] = useState<{ right: number; y: number; text: string; color?: string } | null>(null);
-  // Edge replay affordance: shows teaching copy on first use until first successful play or dismissal, then only a compact play icon.
-  const [guideDone, setGuideDone] = useState(() => saved.get("replayGuideDone", false));
-  const [edge, setEdge] = useState<{ el: HTMLElement; start: number; anchorRight: number; top: number } | null>(null);
-  const edgeHideTimer = useRef<number>(0);
-  const edgePinned = useRef(false);
-  const edgeTargetEl = useRef<HTMLElement | null>(null);
   // The block the reader was on when the view was switched, and where it stood in the window. `y` is where
   // the page came to rest: still there at the next switch, the reader has not moved, and the block still counts.
   const modeAnchor = useRef<{ bid: string; top: number; y: number; held: boolean } | null>(null);
@@ -424,16 +422,16 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   }
 
   // ---------- playback ----------
-  const play = useCallback((ms: number, spot?: Spot): Promise<boolean> => {
+  const play = useCallback((ms: number, spot?: Spot) => {
     const v = video.current;
-    if (!v || live) return Promise.resolve(false);
+    if (!v || live) return;
     v.currentTime = ms / 1000;
     setNow(ms);
+    v.play().catch(() => {});
     if (spot) {
       following.current = false;
       spot.el.scrollIntoView({ block: "center", behavior: "smooth" });
     }
-    return v.play().then(() => true, () => false);
   }, [live]);
   // How fast the talk plays; kept for the next one. Loading a file sets the rate back to the default, hence both.
   const [speed, setSpeed] = useState(() => saved.get("speed", 1));
@@ -446,9 +444,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     if (video.current) video.current.currentTime = ms / 1000;
     setNow(ms);
   };
-  const playAt = useCallback((ms: number) => {
-    void play(ms, spotAt(spots.current, ms));
-  }, [play]);
+  const playAt = useCallback((ms: number) => play(ms, spotAt(spots.current, ms)), [play]);
 
   /** Scroll the note to a block and flash it once, for links from the question panel. */
   const showBlock = (bid: string) => {
@@ -514,14 +510,12 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
         railData.current.hover = null;
         linkTranscript(null);
       }
-      clearEdge();
+      setCursorHint(false);
       raf ||= requestAnimationFrame(() => ((raf = 0), settle()));
     };
     const start = () => {
       r = new Rail(article.current!, stage.current!, mini.current!, map.current!, miniLens.current!, railHandle.current!, grip.current!, () => railData.current, {
-        play: (ms, spot) => {
-          void actions.current.play(ms, spot);
-        },
+        play: (ms, spot) => actions.current.play(ms, spot),
         seek: (ms) => {
           // While scrubbing only move the clock/overview; seeking the media element on every pointer
           // event stutters, so the real seek happens once on release.
@@ -709,8 +703,9 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   });
 
   // ---------- pointing at parts of the note ----------
-  // Hovering any playable paragraph shows an edge replay button beside the paragraph (never covering text
-  // or diagrams) and highlights the matching moment in the right-hand overview.
+  // The note itself never changes under the pointer: no colour, no border, nothing that looks
+  // clickable. Only the overview on the right shows which part the pointer is on, and for the first
+  // 3 notes a subtle cursor-following right-click cue stays visible until the user right-clicks once.
   const partOf = (e: React.MouseEvent) => {
     const el = (e.target as Element).closest<HTMLElement>("[data-s], .blk");
     if (!el || el.closest(".old")) return undefined;
@@ -726,95 +721,42 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
       x.classList.toggle("linked", ranges.some(([a, b]) => sid >= a && sid <= b));
     });
   };
-  const clearEdge = useCallback(() => {
-    if (edgeHideTimer.current) {
-      clearTimeout(edgeHideTimer.current);
-      edgeHideTimer.current = 0;
-    }
-    edgePinned.current = false;
-    if (edgeTargetEl.current) {
-      edgeTargetEl.current.classList.remove("replay-target");
-      edgeTargetEl.current = null;
-    }
-    setEdge(null);
-  }, []);
-  const scheduleEdgeHide = useCallback(() => {
-    if (edgeHideTimer.current || edgePinned.current) return;
-    edgeHideTimer.current = window.setTimeout(() => {
-      edgeHideTimer.current = 0;
-      if (!edgePinned.current) {
-        clearEdge();
-        if (hover.current) {
-          hover.current = null;
-          railData.current.hover = null;
-          rail.current?.drawMap();
-          linkTranscript(null);
-        }
-      }
-    }, 160);
-  }, [clearEdge]);
-  useEffect(() => clearEdge, [clearEdge, id, asking, full, picking, live, viewMode, note]);
 
-  const canReplay = !live && !saving && !picking && !full && !recorder && status !== "recording" && settledIn;
+  useEffect(() => {
+    setCursorHint(false);
+  }, [id, asking, full, picking, live, viewMode]);
 
-  function showEdge(el: HTMLElement, start: number) {
-    const noteEl = article.current;
-    if (!canReplay || !noteEl || !el.isConnected) return clearEdge();
-    if (edgeHideTimer.current) {
-      clearTimeout(edgeHideTimer.current);
-      edgeHideTimer.current = 0;
-    }
-    const noteRect = noteEl.getBoundingClientRect();
-    const padRight = parseFloat(getComputedStyle(noteEl).paddingRight) || 48;
-    const contentRight = noteRect.right - padRight;
-    const elRect = el.getBoundingClientRect();
-    const blkEl = el.closest<HTMLElement>(".blk");
-    const blkRight = blkEl ? blkEl.getBoundingClientRect().right : contentRight;
-    const anchorRight = Math.max(contentRight, blkRight, elRect.right);
+  useLayoutEffect(() => {
+    if (!cursorHint || !cursorTipRef.current) return;
+    const { x, y } = cursorPos.current;
+    cursorTipRef.current.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+  }, [cursorHint]);
 
-    const minY = 28;
-    const maxY = Math.max(minY + 32, innerHeight - 92);
-    const visTop = Math.max(elRect.top, minY);
-    const visBottom = Math.min(elRect.bottom, maxY);
-    if (visBottom < visTop) return clearEdge();
-    const rawY = elRect.height <= 96 ? elRect.top + elRect.height / 2 : elRect.top + 36;
-    const top = Math.max(minY + 16, Math.min(maxY - 16, Math.max(visTop + 20, Math.min(visBottom - 20, rawY))));
+  const canShowCursorHint = isNovice && !usedRightClickHere && !live && !saving && !picking && !full && status !== "recording" && settledIn;
 
-    if (edgeTargetEl.current !== el) {
-      edgeTargetEl.current?.classList.remove("replay-target");
-      el.classList.add("replay-target");
-      edgeTargetEl.current = el;
-    }
-    setEdge((prev) =>
-      prev && prev.el === el && prev.start === start && Math.abs(prev.anchorRight - anchorRight) < 1 && Math.abs(prev.top - top) < 1
-        ? prev
-        : { el, start, anchorRight, top },
-    );
+  function moveCursorHint(clientX: number, clientY: number) {
+    const x = Math.max(88, Math.min(innerWidth - 88, clientX));
+    const y = Math.max(48, Math.min(innerHeight - 16, clientY));
+    cursorPos.current = { x, y };
+    if (cursorTipRef.current) cursorTipRef.current.style.transform = `translate3d(${x}px, ${y}px, 0)`;
   }
 
   function point(spot?: Spot, e?: React.MouseEvent) {
-    let targetSpot = spot;
+    const said = !spot && e ? (e.target as Element).closest<HTMLElement>("[data-ms]") : null;
+    if (e && canShowCursorHint && (spot || said)) {
+      moveCursorHint(e.clientX, e.clientY);
+      setCursorHint(true);
+    } else {
+      setCursorHint(false);
+    }
+    let el = live ? null : spot?.el ?? null;
     const prev = hover.current;
     // Between two lines of one part the pointer briefly lands on the block; keep the part, so the
-    // overview and edge button do not flicker while the pointer moves inside it.
-    if (targetSpot && prev && e && targetSpot.el !== prev && targetSpot.el.contains(prev)) {
+    // overview does not flicker while the pointer moves inside it.
+    if (el && prev && e && el !== prev && el.contains(prev)) {
       const r = prev.getBoundingClientRect();
-      if (e.clientY > r.top - 16 && e.clientY < r.bottom + 16) {
-        const keptSpot = spots.current.find((s) => s.el === prev);
-        if (keptSpot) targetSpot = keptSpot;
-      }
+      if (e.clientY > r.top - 16 && e.clientY < r.bottom + 16) el = prev;
     }
-    const said = !targetSpot && e ? (e.target as Element).closest<HTMLElement>("[data-ms]") : null;
-    const saidMs = said ? Number(said.dataset.ms) : NaN;
-    if (e && canReplay && targetSpot) {
-      showEdge(targetSpot.el, targetSpot.start);
-    } else if (e && canReplay && said && Number.isFinite(saidMs)) {
-      showEdge(said, saidMs);
-    } else if (edgeTargetEl.current) {
-      scheduleEdgeHide();
-    }
-
-    const el = live ? null : targetSpot?.el ?? null;
     if (el === prev) return;
     hover.current = el;
     railData.current.hover = el;
@@ -826,28 +768,10 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     setSettledIn(true);
     requestAnimationFrame(() => article.current?.querySelector(selector)?.scrollIntoView({ behavior: reduced() ? "instant" : "smooth" }));
   }, []);
-  const dropTip = useCallback(() => (saved.set("rightClick", true), setTipSeen(true)), []);
-  const markReplayed = useCallback(() => {
-    saved.set("replayGuideDone", true);
-    setGuideDone(true);
-    if (!tipSeen) dropTip();
-  }, [tipSeen, dropTip]);
-  const dismissGuide = useCallback(() => {
-    saved.set("replayGuideDone", true);
-    setGuideDone(true);
-    if (!tipSeen) dropTip();
-    clearEdge();
-  }, [tipSeen, dropTip, clearEdge]);
-  const playParagraph = useCallback((ms: number) => {
-    void play(ms).then((ok) => {
-      if (ok) markReplayed();
-    });
-  }, [play, markReplayed]);
   useEffect(() => {
-    if (tipSeen || recorder) return;
-    const shown = saved.get<string[]>("rightClickShown", []);
-    if (!shown.includes(id)) saved.set("rightClickShown", [...shown, id]);
-  }, [id, tipSeen, recorder]);
+    if (!isNovice || (!blocks && !d?.sentences.length)) return;
+    saved.set("rightClickOpens", openRank + 1);
+  }, [isNovice, openRank, blocks, d?.sentences.length]);
 
   // ---------- bottom bar ----------
   const sentences = d?.sentences ?? [];
@@ -965,17 +889,16 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             setQuoted((q) => (q.includes(bid) ? q.filter((x) => x !== bid) : [...q, bid]));
           }}
           onMouseMove={(e) => point(partOf(e), e)}
-          onMouseLeave={(e) => {
-            if ((e.relatedTarget as Element | null)?.closest?.(".replay-edge")) return;
-            point();
-          }}
+          onMouseLeave={() => point()}
           onContextMenu={(e) => {
             if (live) return;
             const s = partOf(e);
             const said = (e.target as Element).closest<HTMLElement>("[data-ms]");
             if (!s && !said) return;
             e.preventDefault();
-            playParagraph(s ? s.start : Number(said!.dataset.ms));
+            setUsedRightClickHere(true);
+            setCursorHint(false);
+            play(s ? s.start : Number(said!.dataset.ms));
           }}
         >
           <div className="title-wrap">
@@ -997,7 +920,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             />
           </div>
           <AnimatePresence initial={false}>
-            {!tipSeen && !recorder && !split && (blocks > 0 || sentences.length > 0) && (
+            {isNovice && !tipDismissed && !split && (blocks > 0 || sentences.length > 0) && (
               <motion.div
                 className="tipwrap"
                 initial={{ opacity: 0, height: 0 }}
@@ -1008,7 +931,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
                 <div className="tip">
                   <Icon n="mouse-right" />
                   {T.rightClick}
-                  <button className="round" data-glass-host="" aria-label={T.gotIt} title={T.gotIt} onClick={dropTip}>
+                  <button className="round" data-glass-host="" aria-label={T.gotIt} title={T.gotIt} onClick={() => setTipDismissed(true)}>
                     <Glass />
                     <Icon n="x" />
                   </button>
@@ -1305,95 +1228,21 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
         )}
       </AnimatePresence>
       <AnimatePresence>
-        {edge && !tip && (() => {
-          const ctrlW = guideDone ? 30 : lang === "en" ? 142 : 110;
-          const maxRight = asking
-            ? (document.getElementById("ask")?.getBoundingClientRect().left ?? innerWidth) - 10
-            : innerWidth - 10;
-          const left = Math.min(edge.anchorRight + 6, Math.max(12, maxRight - ctrlW));
-          const label = T.replayBtnLabel(fmt(edge.start));
-          const isLit = playing && lit.current === edge.el;
-          return (
-            <motion.div
-              key="replay-edge"
-              className="replay-edge"
-              style={{ left, top: edge.top }}
-              initial={{ opacity: 0, x: -6, scale: 0.96 }}
-              animate={{ opacity: 1, x: 0, scale: 1, transition: spring("microInteraction") }}
-              exit={{ opacity: 0, x: -4, scale: 0.96, transition: spring(POP_BACK) }}
-              onMouseEnter={() => {
-                edgePinned.current = true;
-                if (edgeHideTimer.current) {
-                  clearTimeout(edgeHideTimer.current);
-                  edgeHideTimer.current = 0;
-                }
-              }}
-              onMouseLeave={() => {
-                edgePinned.current = false;
-                scheduleEdgeHide();
-              }}
-            >
-              <AnimatePresence mode="popLayout" initial={false}>
-                {!guideDone ? (
-                  <motion.div
-                    key="guide"
-                    className="replay-guide"
-                    initial={{ opacity: 0, scale: 0.96 }}
-                    animate={{ opacity: 1, scale: 1, transition: spring("microInteraction") }}
-                    exit={{ opacity: 0, scale: 0.94, transition: spring(POP_BACK) }}
-                  >
-                    <button
-                      type="button"
-                      className="replay-guide-play"
-                      aria-label={label}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        playParagraph(edge.start);
-                      }}
-                    >
-                      <span className="replay-guide-badge" aria-hidden="true">
-                        <Icon n="play" />
-                      </span>
-                      <span className="replay-guide-copy">
-                        <span className="replay-title">{T.replayPlay}</span>
-                        <span className="replay-sub">{T.replayRightClick}</span>
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className="replay-guide-close"
-                      aria-label={T.replayDismiss}
-                      title={T.replayDismiss}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        dismissGuide();
-                      }}
-                    >
-                      <Icon n="x" />
-                    </button>
-                  </motion.div>
-                ) : (
-                  <motion.button
-                    key="compact"
-                    type="button"
-                    className={`replay-btn${isLit ? " on" : ""}`}
-                    aria-label={label}
-                    title={label}
-                    initial={{ opacity: 0, scale: 0.88 }}
-                    animate={{ opacity: 1, scale: 1, transition: spring("microInteraction") }}
-                    exit={{ opacity: 0, scale: 0.88, transition: spring(POP_BACK) }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      playParagraph(edge.start);
-                    }}
-                  >
-                    <Icon n="play" />
-                  </motion.button>
-                )}
-              </AnimatePresence>
-            </motion.div>
-          );
-        })()}
+        {cursorHint && !tip && (
+          <motion.div
+            key="cursor-hint"
+            ref={cursorTipRef}
+            className="tipbox follow"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: spring("microInteraction") }}
+            exit={{ opacity: 0, transition: spring(POP_BACK) }}
+          >
+            <div className="mousetip">
+              <Icon n="mouse-right" />
+              {T.rightClickHint}
+            </div>
+          </motion.div>
+        )}
       </AnimatePresence>
     </>
   );

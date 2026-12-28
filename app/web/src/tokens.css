@@ -146,7 +146,6 @@
   --pad-hist: 8px;
   --pad-composer: 6px;
   --pad-composer-with: 4px;
-  --pad-replay: 4px;
 
   /* ---------- Radius scale (all continuous-curvature rounded rectangles) ---------- */
   --r-xs: 7px;          /* .tab-key */
@@ -159,7 +158,6 @@
   --r-mini: 8px;        /* .minibox */
   --r-lens: 11px;         /* the frame on the overview */
   --r-sm: 12px;         /* .rename */
-  --r-replay: 14px;     /* .replay-guide */
   --r-note-box: 16px;   /* fallback rounded box inside generated notes */
   --r-md: 18px;         /* .down code, #note h1, .turnq img, .plain li */
   --r-thumb: 18px;      /* .thumb, .zoom-ring */
@@ -180,5 +178,4 @@
   --r-hist-pop: calc(var(--r-hist-item) + var(--pad-hist) * var(--corner-inset));
   --r-composer-tall: calc((20px + var(--pad-composer)) * var(--corner-inset));
   --r-pic: max(12px, calc(var(--r-composer-tall) - (var(--pad-composer) + var(--pad-composer-with)) * var(--corner-inset)));
-  --r-replay-in: max(6px, calc(var(--r-replay) - var(--pad-replay) * var(--corner-inset)));
 }

@@ -10,7 +10,7 @@
  * normal-offset geometry so stroke width is uniform everywhere, including corners.
  * ============================================================================ */
 *, ::before, ::after { box-sizing: border-box; corner-shape: var(--corner); }
-.round, .art, .mousetip i, .more-coming i, .bchip button, .pic .x, .replay-guide-badge, .replay-guide-close, .replay-btn { corner-shape: round; }
+.round, .art, .mousetip i, .more-coming i, .bchip button, .pic .x { corner-shape: round; }
 
 /* ---------- Continuous capsules (fixed height = --h) ---------- */
 .pill, .chip, .search, .recset::before, .pop select, .tip, .mousetip, #bar .in, .pickbar, .menu button, .bchip, .meter, .meter i, .rail-handle, .seek, .old-hint {
@@ -86,10 +86,7 @@ body.picking #note [data-b]:hover::after,
 .pv-btn:focus-visible::after,
 .pv-switch button:focus-visible::after,
 .pv-speed button:focus-visible::after,
-.title-wrap:focus-within::after,
-.replay-guide::after,
-.replay-guide-play:focus-visible::after,
-#note .blk.replay-target:not(.playing)::after {
+.title-wrap:focus-within::after {
   content: "";
   position: absolute;
   inset: var(--ring-inset, 0px);
@@ -379,30 +376,8 @@ svg.i:has(path[d="M21 12a9 9 0 1 1-6.219-8.56"]) { animation: spin 1s linear inf
 .mousetip { display: flex; align-items: center; gap: 6px; --h: 30px; max-width: 360px; padding: 0 12px 0 9px; background: var(--ink); color: #fff; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* On the talk's bar the label stands right beside it, its dot next to the part it names. */
 .tipbox.beside { translate: 0 -50%; } .tipbox.beside .mousetip { flex-direction: row-reverse; padding: 0 9px 0 12px; }
-/* Edge replay affordance pinned beside the hovered paragraph (guide on first use, compact icon after). */
-.replay-edge { position: fixed; z-index: 32; translate: 0 -50%; transition: top .14s cubic-bezier(.22, 1, .36, 1), left .14s cubic-bezier(.22, 1, .36, 1); }
-.replay-edge::before { content: ""; position: absolute; left: -18px; top: -8px; bottom: -8px; width: 20px; }
-.replay-guide { position: relative; display: inline-flex; align-items: flex-start; gap: 0; padding: var(--pad-replay); border-radius: var(--r-replay); background: rgb(255 255 255 / .94); backdrop-filter: blur(12px) saturate(1.25); -webkit-backdrop-filter: blur(12px) saturate(1.25); box-shadow: 0 4px 16px rgb(20 33 43 / .08), 0 1px 3px rgb(20 33 43 / .05); --r: var(--r-replay); --bw: var(--stroke-hair); --bc: rgb(20 33 43 / .12); }
-.replay-guide-play { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 3px 5px 3px 3px; border-radius: var(--r-replay-in); text-align: left; transition: background-color .15s ease; }
-.replay-guide-play:hover { background: var(--soft); }
-.replay-guide-play:focus-visible { outline: none; --r: var(--r-replay-in); --bw: var(--stroke-ring); --bc: var(--main); }
-.replay-guide-badge { width: 24px; height: 24px; border-radius: 50%; flex: none; display: grid; place-items: center; background: var(--main-soft); color: var(--main); transition: background-color .15s ease, color .15s ease, transform .15s ease; }
-.replay-guide-play:hover .replay-guide-badge { background: var(--main); color: #fff; transform: scale(1.04); }
-.replay-guide-badge .i { width: 11px; height: 11px; fill: currentColor; stroke-width: 2.2; translate: .5px 0; }
-.replay-guide-copy { display: flex; flex-direction: column; gap: 1px; white-space: nowrap; }
-.replay-title { font-size: 13px; font-weight: 600; line-height: 1.25; color: var(--ink); }
-.replay-sub { font-size: 11.5px; font-weight: 500; line-height: 1.25; color: var(--ink2); }
-.replay-guide-close { width: 22px; height: 22px; border-radius: 50%; flex: none; display: grid; place-items: center; color: var(--ink2); transition: background-color .15s ease, color .15s ease; }
-.replay-guide-close:hover { background: var(--soft); color: var(--ink); }
-.replay-guide-close .i { width: 13px; height: 13px; }
-.replay-btn { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: rgb(255 255 255 / .92); backdrop-filter: blur(10px) saturate(1.2); -webkit-backdrop-filter: blur(10px) saturate(1.2); border: var(--stroke-hair) solid rgb(20 33 43 / .12); box-shadow: 0 2px 8px rgb(20 33 43 / .08); color: var(--main); transition: background-color .15s ease, color .15s ease, border-color .15s ease, transform .15s ease; }
-.replay-btn:hover { background: var(--main); color: #fff; border-color: transparent; transform: scale(1.06); }
-.replay-btn:active { transform: scale(.96); }
-.replay-btn.on { background: var(--main-soft); color: var(--main-dark); border-color: rgb(0 140 154 / .24); }
-.replay-btn.on:hover { background: var(--main); color: #fff; border-color: transparent; }
-.replay-btn .i { width: 13px; height: 13px; fill: currentColor; stroke-width: 2.2; translate: .5px 0; }
-:is(.body p[data-s], .plain li, .script p, .iu-body :is(p, .iu-text, .iu-md-p)).replay-target:not(.playing) { background-color: color-mix(in srgb, var(--main-soft) 42%, transparent); transition: background-color .16s ease; }
-#note .blk.replay-target:not(.playing) { --ring-inset: -8px; --r: calc(var(--r-blk) + 8px * var(--corner-inset)); --bw: var(--stroke-hair); --bc: rgb(0 140 154 / .28); }
+.tipbox.follow { left: 0; top: 0; will-change: transform; }
+.tipbox.follow .mousetip { translate: -50% calc(-100% - 14px); padding: 0 13px 0 10px; gap: 7px; font-size: 13px; }
 .rail-head { display: flex; justify-content: space-between; align-items: baseline; padding: 0 1px; margin-bottom: -6px; font-size: 11.5px; font-weight: 600; color: var(--ink2); letter-spacing: .02em; flex: none; }
 .rail-foot { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; margin-top: -4px; padding-right: 1px; flex: none; }
 .rail-span { font-size: 11px; color: var(--ink2); font-variant-numeric: tabular-nums; line-height: 1.2; opacity: .85; }
@@ -463,7 +438,7 @@ g.playing { background: none !important; outline: var(--stroke-svg) solid var(--
 .late .playing, .late.blk.playing .fig { background-color: var(--caveat-mid) !important; }
 
 /* Before the notes are written: what was said, as plain paragraphs. */
-.script p { padding: 5px 12px; margin: 0 -12px 10px; border-radius: var(--r-md); line-height: 1.75; }
+.script p { margin: 0 0 16px; line-height: 1.75; }
 .script time { color: var(--main); font-weight: 700; font-size: 13.5px; margin-right: 10px; font-variant-numeric: tabular-nums; }
 .new-cards { position: fixed; z-index: 45; left: 50%; bottom: 86px; translate: -50% 0; --h: 42px; display: inline-flex; align-items: center; gap: 7px; padding: 0 16px 0 10px; font-weight: 700; color: var(--ink); background: var(--main-soft); }
 .new-cards .i { width: 16px; height: 16px; }
