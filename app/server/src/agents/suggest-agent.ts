@@ -2,8 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { Agent, type AgentTool } from "@mariozechner/pi-agent-core";
 import { Type } from "@sinclair/typebox";
-import { CONFIG, createPiModel } from "../config.js";
-import { appendLog, readNote, talkDir } from "../store.js";
+import { CONFIG, createPiModel, hasAiCredentials } from "../config.js";
+import { appendLog, isSampleTalk, readNote, scopeKey, talkDir } from "../store.js";
 import { plainText } from "../types.js";
 
 const SaveQuestions = Type.Object({
@@ -15,6 +15,7 @@ const SaveFollowup = Type.Object({
 });
 
 const running = new Map<string, Promise<string[]>>();
+const sampleCache = new Map<string, { key: string; questions: string[] }>();
 
 /**
  * Three questions a listener might ask about this talk, shown in the empty question panel so people
@@ -31,7 +32,14 @@ export function suggestQuestions(talkId: string): Promise<string[]> {
   } catch {
     // Not written yet.
   }
-  const busy = running.get(talkId);
+  const sample = isSampleTalk(talkId);
+  if (sample) {
+    const cached = sampleCache.get(talkId);
+    if (cached?.key === key) return Promise.resolve(cached.questions);
+  }
+  if (!hasAiCredentials()) return Promise.resolve([]);
+  const runKey = scopeKey(talkId);
+  const busy = running.get(runKey);
   if (busy) return busy;
   const job = (async () => {
     const { model, apiKey } = createPiModel(CONFIG.models.qa);
@@ -64,16 +72,19 @@ export function suggestQuestions(talkId: string): Promise<string[]> {
     await agent.prompt(note.blocks.map((b) => `- ${b.topic ?? b.title}: ${b.title} — ${b.plain.map(plainText).join(" / ")}`).join("\n"));
     await agent.waitForIdle();
     const questions = got.map((q) => q.trim()).filter(Boolean).slice(0, 3);
-    appendLog(talkId, { kind: "qa", model: CONFIG.models.qa, durationMs: Date.now() - t0, detail: { op: "suggest", questions } });
-    if (questions.length) fs.writeFileSync(file, JSON.stringify({ key, questions }, null, 2));
+    appendLog(talkId, { kind: "qa", model: model.id, durationMs: Date.now() - t0, detail: { op: "suggest", questions } });
+    if (questions.length) {
+      if (sample) sampleCache.set(talkId, { key, questions });
+      else fs.writeFileSync(file, JSON.stringify({ key, questions }, null, 2));
+    }
     return questions;
   })()
     .catch((e) => {
       appendLog(talkId, { kind: "system", detail: { op: "suggest", error: String((e as Error)?.message ?? e) } });
       return [] as string[];
     })
-    .finally(() => running.delete(talkId));
-  running.set(talkId, job);
+    .finally(() => running.delete(runKey));
+  running.set(runKey, job);
   return job;
 }
 
@@ -119,7 +130,7 @@ export async function predictFollowup(talkId: string, question: string, answer: 
     );
     await agent.waitForIdle();
     const cleaned = got.trim().replace(/^["'“「]+|["'”」]+$/g, "");
-    appendLog(talkId, { kind: "qa", model: CONFIG.models.qa, durationMs: Date.now() - t0, detail: { op: "followup", question: cleaned } });
+    appendLog(talkId, { kind: "qa", model: model.id, durationMs: Date.now() - t0, detail: { op: "followup", question: cleaned } });
     return cleaned;
   } catch {
     return "";

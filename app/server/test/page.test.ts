@@ -221,3 +221,22 @@ test("a person can carry things the note draws itself", () => {
   assert.match(html, /M0,0 L9,9/);
   assert.match(html, /var\(--hair-1\)/);
 });
+
+test("sandbox stops infinite render-time state loops instead of freezing the tab", async () => {
+  const out: any[] = [];
+  let listen: (e: any) => void = () => {};
+  const w: any = {
+    parent: { postMessage: (m: any) => out.push(JSON.parse(JSON.stringify(m))) },
+    addEventListener: (_: string, f: any) => (listen = f),
+    setTimeout,
+    Promise,
+    queueMicrotask,
+    __name: (f: any) => f,
+  };
+  w.window = w;
+  vm.runInNewContext(runtimeSource, w);
+  const code = compile(`{{ const [n, setN] = useState(0); setN(n + 1); }}\n<Text>{n}</Text>`).code;
+  listen({ source: w.parent, data: { type: "program", code } });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(out.some((m) => m.type === "runtime-error" && /Too many state updates/.test(m.message)));
+});

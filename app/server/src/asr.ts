@@ -3,7 +3,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import WebSocket from "ws";
-import { CONFIG } from "./config.js";
+import { ApiKeyRequiredError, getActiveAsrConfig } from "./config.js";
 import type { TranscriptSentence } from "./types.js";
 
 function runFfmpeg(args: string[]): Promise<void> {
@@ -185,14 +185,18 @@ export class SentenceCutter {
 
 /** Send one audio file to the file transcription service and wait for its sentences. */
 async function transcribeOne(audioOut: string): Promise<HeardSentence[]> {
+    const asr = getActiveAsrConfig();
+    if (!asr.apiKey) {
+      throw new ApiKeyRequiredError("Missing Qianwen / Aliyun API key for audio transcription");
+    }
     // Upload to the service's temporary storage (Qianwen endpoint, Dashscope as fallback).
     const fetchPolicy = async (baseUrl: string) => {
       const policyUrl = `${baseUrl}/uploads?action=getPolicy&model=${encodeURIComponent(
-        CONFIG.models.asrFiletrans
+        asr.filetransModel
       )}`;
       const polResp = await fetch(policyUrl, {
         headers: {
-          Authorization: `Bearer ${CONFIG.qianwenApiKey}`,
+          Authorization: `Bearer ${asr.apiKey}`,
           "Content-Type": "application/json",
         },
       });
@@ -210,9 +214,13 @@ async function transcribeOne(audioOut: string): Promise<HeardSentence[]> {
 
     let policy: any;
     try {
-      policy = await fetchPolicy(CONFIG.qianwenNativeBaseUrl);
-    } catch {
-      policy = await fetchPolicy("https://dashscope.aliyuncs.com/api/v1");
+      policy = await fetchPolicy(asr.nativeBaseUrl);
+    } catch (err) {
+      if (asr.provider === "qianwen" && !asr.nativeBaseUrl.includes("dashscope.aliyuncs.com")) {
+        policy = await fetchPolicy("https://dashscope.aliyuncs.com/api/v1");
+      } else {
+        throw err;
+      }
     }
 
     const fileName = `${crypto.randomBytes(4).toString("hex")}-${path.basename(audioOut)}`;
@@ -235,17 +243,17 @@ async function transcribeOne(audioOut: string): Promise<HeardSentence[]> {
 
     // Submit the job, then poll until it is done.
     const subResp = await fetch(
-      `${CONFIG.qianwenNativeBaseUrl}/services/audio/asr/transcription`,
+      `${asr.nativeBaseUrl}/services/audio/asr/transcription`,
       {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${CONFIG.qianwenApiKey}`,
+          Authorization: `Bearer ${asr.apiKey}`,
           "Content-Type": "application/json",
           "X-DashScope-Async": "enable",
           "X-DashScope-OssResourceResolve": "enable",
         },
         body: JSON.stringify({
-          model: CONFIG.models.asrFiletrans,
+          model: asr.filetransModel,
           input: { file_urls: [ossUrl] },
           parameters: {},
         }),
@@ -267,8 +275,8 @@ async function transcribeOne(audioOut: string): Promise<HeardSentence[]> {
       }
       await new Promise((r) => setTimeout(r, Date.now() - pollStart < 15_000 ? 800 : 2000));
       try {
-        const poll = await fetch(`${CONFIG.qianwenNativeBaseUrl}/tasks/${taskId}`, {
-          headers: { Authorization: `Bearer ${CONFIG.qianwenApiKey}` },
+        const poll = await fetch(`${asr.nativeBaseUrl}/tasks/${taskId}`, {
+          headers: { Authorization: `Bearer ${asr.apiKey}` },
         });
         if (!poll.ok) {
           throw new Error(`Poll HTTP ${poll.status}`);
@@ -319,8 +327,8 @@ export async function transcribeMedia(
   onPiece: (heard: Omit<TranscriptSentence, "id">[], heardTo: number) => void,
   onStep?: (step: "cut" | "listen") => void
 ): Promise<void> {
-  if (!CONFIG.qianwenApiKey) {
-    throw new Error("Missing QIANWEN_API_KEY in app/.env for audio transcription");
+  if (!getActiveAsrConfig().apiKey) {
+    throw new ApiKeyRequiredError("Missing Qianwen / Aliyun API key for audio transcription");
   }
   const tag = crypto.randomBytes(3).toString("hex");
   let next: Promise<string> | null = null;
@@ -499,6 +507,7 @@ export class RealtimeAsrSession {
   private gotPong = false;
   private quiet = false;
   private waitingPongSince = 0;
+  private asr = getActiveAsrConfig();
 
   constructor(private cb: RealtimeAsrCallbacks, resume: { sentences: number; offsetMs: number }) {
     this.nextId = resume.sentences + 1;
@@ -507,7 +516,8 @@ export class RealtimeAsrSession {
   }
 
   start(): void {
-    if (!CONFIG.qianwenApiKey) {
+    this.asr = getActiveAsrConfig();
+    if (!this.asr.apiKey) {
       this.problem = "nokey";
       this.cb.onStatus("closed", "nokey");
       return;
@@ -522,8 +532,8 @@ export class RealtimeAsrSession {
     this.gotPong = false;
     this.waitingPongSince = 0;
     this.taskId = crypto.randomUUID();
-    const ws = new WebSocket(CONFIG.qianwenAsrWsUrl, {
-      headers: { Authorization: `Bearer ${CONFIG.qianwenApiKey}` },
+    const ws = new WebSocket(this.asr.wsUrl, {
+      headers: { Authorization: `Bearer ${this.asr.apiKey}` },
       handshakeTimeout: 8000,
     });
     this.ws = ws;
@@ -541,7 +551,7 @@ export class RealtimeAsrSession {
             task_group: "audio",
             task: "asr",
             function: "recognition",
-            model: CONFIG.models.asrStreaming,
+            model: this.asr.streamingModel,
             parameters: { format: "pcm", sample_rate: 16000, heartbeat: true },
           },
         })

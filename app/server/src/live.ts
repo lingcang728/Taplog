@@ -2,11 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import type { WebSocket } from "ws";
 import { probeMedia, RealtimeAsrSession, remuxMediaSeekable } from "./asr.js";
+import { CONFIG, emptyCredentials, getRequestContext, type RequestContext, runWithContext } from "./config.js";
 import { broadcast, join } from "./hub.js";
 import { finishTalk } from "./jobs.js";
 import { TalkNotes } from "./talk-notes.js";
 import type { TranscriptSentence } from "./types.js";
-import { appendLog, ensureTalkDir, listTalks, readMeta, talkDir, updateMeta } from "./store.js";
+import { appendLog, ensureTalkDir, listAllWorkspaceTalks, listTalks, readMeta, scopeKey, talkDir, updateMeta } from "./store.js";
 
 /**
  * One recording. It outlives the browser's socket, so a short disconnection loses nothing.
@@ -38,8 +39,12 @@ export class LiveSession {
   private asrStatus: Record<string, unknown> = { type: "asr_status", status: "connecting" };
   private lastSave = 0;
   private speaking: { text: string; startMs: number } | null = null;
+  private ctx: RequestContext;
+  private key: string;
 
   private constructor(private talkId: string) {
+    this.ctx = getRequestContext();
+    this.key = scopeKey(talkId);
     this.dir = ensureTalkDir(talkId);
     this.raw = path.join(this.dir, "_raw.webm");
     this.statePath = path.join(this.dir, "_live.json");
@@ -60,17 +65,23 @@ export class LiveSession {
     this.asr = new RealtimeAsrSession(
       {
         onInterim: (text, startMs) => {
-          this.speaking = text ? { text, startMs } : null;
-          broadcast(talkId, { type: "interim", text });
+          runWithContext(this.ctx, () => {
+            this.speaking = text ? { text, startMs } : null;
+            broadcast(talkId, { type: "interim", text });
+          });
         },
         onFinal: (sentence) => {
-          this.speaking = null;
-          this.notes.hear(sentence);
+          runWithContext(this.ctx, () => {
+            this.speaking = null;
+            this.notes.hear(sentence);
+          });
         },
         onStatus: (status, problem, detail) => {
-          this.asrStatus = { type: "asr_status", status, problem };
-          broadcast(talkId, this.asrStatus);
-          if (problem) appendLog(talkId, { kind: "asr", detail: { status, problem, detail } });
+          runWithContext(this.ctx, () => {
+            this.asrStatus = { type: "asr_status", status, problem };
+            broadcast(talkId, this.asrStatus);
+            if (problem) appendLog(talkId, { kind: "asr", detail: { status, problem, detail } });
+          });
         },
       },
       { sentences: this.notes.sentences.length, offsetMs: this.s.pcmBytes / 32 }
@@ -79,11 +90,17 @@ export class LiveSession {
   }
 
   static open(talkId: string): LiveSession {
-    let s = sessions.get(talkId);
-    if (!s) sessions.set(talkId, (s = new LiveSession(talkId)));
+    const key = scopeKey(talkId);
+    let s = sessions.get(key);
+    if (!s) sessions.set(key, (s = new LiveSession(talkId)));
     return s;
   }
-  static find = (talkId: string) => sessions.get(talkId);
+  static find = (talkId: string) => sessions.get(scopeKey(talkId));
+  static activeWorkspaces(): Set<string> {
+    const out = new Set<string>();
+    for (const s of sessions.values()) if (s.ctx.workspaceId) out.add(s.ctx.workspaceId);
+    return out;
+  }
 
   /** All finished sentences plus the one being spoken, so a question can be about right now. */
   heard(): TranscriptSentence[] {
@@ -94,20 +111,24 @@ export class LiveSession {
   }
 
   attach(ws: WebSocket): void {
-    if (this.grace) clearTimeout(this.grace);
-    this.socket?.close();
-    this.socket = ws;
-    join(this.talkId, ws);
-    ws.send(JSON.stringify({ type: "hello", pcm: this.s.pcm, media: this.s.media }));
-    ws.send(JSON.stringify(this.asrStatus));
-    ws.on("message", (data, isBinary) => {
-      if (isBinary) return this.frame(data as Buffer);
-      if (JSON.parse(data.toString()).type === "stop") this.stop();
-    });
-    ws.on("close", () => {
-      if (this.socket !== ws || this.stopping) return;
-      this.socket = null;
-      this.grace = setTimeout(() => this.stop(), GRACE_MS);
+    runWithContext(this.ctx, () => {
+      if (this.grace) clearTimeout(this.grace);
+      this.socket?.close();
+      this.socket = ws;
+      join(this.talkId, ws);
+      ws.send(JSON.stringify({ type: "hello", pcm: this.s.pcm, media: this.s.media }));
+      ws.send(JSON.stringify(this.asrStatus));
+      ws.on("message", (data, isBinary) => {
+        runWithContext(this.ctx, () => {
+          if (isBinary) return this.frame(data as Buffer);
+          if (JSON.parse(data.toString()).type === "stop") void this.stop();
+        });
+      });
+      ws.on("close", () => {
+        if (this.socket !== ws || this.stopping) return;
+        this.socket = null;
+        this.grace = setTimeout(() => void this.stop(), GRACE_MS);
+      });
     });
   }
 
@@ -150,15 +171,17 @@ export class LiveSession {
     if (this.stopping) return;
     this.stopping = true;
     if (this.grace) clearTimeout(this.grace);
-    const durationMs = Math.round(this.s.pcmBytes / 32);
-    updateMeta(this.talkId, { status: "generating", durationMs });
-    broadcast(this.talkId, { type: "stopped" });
-    const gap = await this.asr.stop();
-    fs.closeSync(this.fd);
-    if (gap !== null && durationMs - gap >= 1000) updateMeta(this.talkId, { gaps: [...(readMeta(this.talkId)?.gaps ?? []), [gap, null]] });
-    await Promise.all([keepMedia(this.talkId), this.notes.close()]);
-    sessions.delete(this.talkId);
-    await finishTalk(this.talkId);
+    await runWithContext(this.ctx, async () => {
+      const durationMs = Math.round(this.s.pcmBytes / 32);
+      updateMeta(this.talkId, { status: "generating", durationMs });
+      broadcast(this.talkId, { type: "stopped" });
+      const gap = await this.asr.stop();
+      fs.closeSync(this.fd);
+      if (gap !== null && durationMs - gap >= 1000) updateMeta(this.talkId, { gaps: [...(readMeta(this.talkId)?.gaps ?? []), [gap, null]] });
+      await Promise.all([keepMedia(this.talkId), this.notes.close()]);
+      sessions.delete(this.key);
+      await finishTalk(this.talkId);
+    });
   }
 }
 
@@ -183,6 +206,16 @@ async function keepMedia(talkId: string): Promise<void> {
 
 /** After a restart: finish recordings nobody came back to, and mark interrupted work so it can be retried. */
 export function recover(): void {
+  if (CONFIG.cloudMode) {
+    for (const { workspaceId, talk } of listAllWorkspaceTalks()) {
+      if (talk.status === "recording" || talk.status === "generating" || talk.status === "transcribing") {
+        runWithContext({ workspaceId, creds: emptyCredentials() }, () => {
+          updateMeta(talk.id, { status: "error", errorMessage: "interrupted", progress: undefined });
+        });
+      }
+    }
+    return;
+  }
   for (const t of listTalks()) {
     if (t.status === "generating" || t.status === "transcribing") {
       if (fs.existsSync(path.join(talkDir(t.id), "_raw.webm"))) updateMeta(t.id, { status: "recording" });

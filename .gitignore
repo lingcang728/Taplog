@@ -30,4 +30,5 @@ app/.env
 app/.env.*
 !app/.env.example
 app/data/
+app/samples/
 app/spikes/output/

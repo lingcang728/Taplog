@@ -1,7 +1,7 @@
 import { Agent, type AgentTool } from "@mariozechner/pi-agent-core";
 import { Type } from "@sinclair/typebox";
-import { CONFIG, createPiModel } from "../config.js";
-import { appendLog, readNote, writeNote } from "../store.js";
+import { CONFIG, createPiModel, hasAiCredentials } from "../config.js";
+import { appendLog, isSampleTalk, readNote, scopeKey, writeNote } from "../store.js";
 import { plainText } from "../types.js";
 
 const SaveTopics = Type.Object({
@@ -21,8 +21,10 @@ export function needsTopics(talkId: string): boolean {
  * Returns true when something was saved.
  */
 export async function labelTopics(talkId: string): Promise<boolean> {
-  if (running.has(talkId)) return false;
-  running.add(talkId);
+  if (isSampleTalk(talkId) || !hasAiCredentials()) return false;
+  const runKey = scopeKey(talkId);
+  if (running.has(runKey)) return false;
+  running.add(runKey);
   let changed = false;
   try {
     for (const version of ["final", "frozen", "live"] as const) {
@@ -68,13 +70,13 @@ export async function labelTopics(talkId: string): Promise<boolean> {
         const t = byId.get(b.id);
         if (!b.topic && t) (b.topic = t), n++;
       }
-      appendLog(talkId, { kind: "rewrite", model: CONFIG.models.qa, durationMs: Date.now() - t0, detail: { op: "topics", version, labelled: n, of: missing.length } });
+      appendLog(talkId, { kind: "rewrite", model: model.id, durationMs: Date.now() - t0, detail: { op: "topics", version, labelled: n, of: missing.length } });
       if (n) (writeNote(talkId, note), (changed = true));
     }
   } catch (e) {
     appendLog(talkId, { kind: "system", detail: { op: "topics", error: String((e as Error)?.message ?? e) } });
   } finally {
-    running.delete(talkId);
+    running.delete(runKey);
   }
   return changed;
 }

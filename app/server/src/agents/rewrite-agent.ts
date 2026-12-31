@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Agent, type AgentTool } from "@mariozechner/pi-agent-core";
 import { Type } from "@sinclair/typebox";
-import { CONFIG, createPiModel, loadPrompt } from "../config.js";
+import { activeLlmModelId, CONFIG, createPiModel, loadPrompt } from "../config.js";
 import { appendLog, keepPrevious, readMeta, readNote, resolveNoteTimestamps, talkDir, updateMeta, writeNote } from "../store.js";
 import { plainText, type NoteBlock, type NoteDocument, type NoteSection, type NoteSource, type TalkPalette, type TranscriptSentence } from "../types.js";
 import { mergeSources, modelWriter, type NoteKeeper, noteSystemPrompt, peopleNow, runBlocks, type TextModel, timed } from "./note-run.js";
@@ -182,7 +182,8 @@ export async function runFullRewriteAgent(
   signal?: AbortSignal
 ): Promise<NoteDocument> {
   const t0 = Date.now();
-  const modelId = overrideModel || CONFIG.models.rewriteFinal;
+  const requestedModelId = overrideModel || CONFIG.models.rewriteFinal;
+  const modelId = activeLlmModelId(requestedModelId).modelId;
   const base = baseNote(talkId);
   const validIds = new Set(spoken.map((s) => s.id));
 

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { DATA_DIR } from "./config.js";
+import { DATA_DIR, getRequestContext } from "./config.js";
+import { workspaceDir } from "./store.js";
 
 /** What the listener chooses about their notes. Used from the next block that is written. */
 export interface Settings {
@@ -19,7 +20,13 @@ const CHOICES = {
 } as const;
 
 const DEFAULTS: Settings = { noteLang: "talk", detail: "normal", autoFinal: true };
-const file = path.join(DATA_DIR, "settings.json");
+
+function settingsFile(): string {
+  const { workspaceId } = getRequestContext();
+  return workspaceId
+    ? path.join(workspaceDir(workspaceId), "settings.json")
+    : path.join(DATA_DIR, "settings.json");
+}
 
 /** Only known choices; anything else keeps the value it had. */
 export function clean(input: unknown, base: Settings = DEFAULTS): Settings {
@@ -31,7 +38,7 @@ export function clean(input: unknown, base: Settings = DEFAULTS): Settings {
 
 export function readSettings(): Settings {
   try {
-    return clean(JSON.parse(fs.readFileSync(file, "utf8")));
+    return clean(JSON.parse(fs.readFileSync(settingsFile(), "utf8")));
   } catch {
     return DEFAULTS;
   }
@@ -39,7 +46,9 @@ export function readSettings(): Settings {
 
 export function saveSettings(change: unknown): Settings {
   const next = clean(change, readSettings());
-  fs.writeFileSync(file, JSON.stringify(next, null, 2), "utf8");
+  const f = settingsFile();
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, JSON.stringify(next, null, 2), "utf8");
   return next;
 }
 

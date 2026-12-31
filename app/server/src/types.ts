@@ -1,5 +1,30 @@
 export type SourceKind = "main" | "again" | "caveat" | "example";
 
+export type AsrProvider = "qianwen" | "aliyun";
+
+export type AuthMode = "local" | "none" | "custom" | "demo";
+
+export interface AuthStatus {
+  cloudMode: boolean;
+  mode: AuthMode;
+  canUseAi: boolean;
+  asrProvider: AsrProvider;
+  hasAsrKey: boolean;
+  hasDeepseekKey: boolean;
+  deepseekProvider: "official" | "opencode";
+  usingFallbackModel: boolean;
+  activeLlmModel: string;
+  fallbackModel: string;
+  fallbackWarning: boolean;
+  turnstileSiteKey: string;
+  turnstileRequired: boolean;
+  demoAvailable: boolean;
+  customKeyMasked?: {
+    asr?: string;
+    deepseek?: string;
+  };
+}
+
 export type TalkStatus =
   | "recording"
   | "transcribing"
@@ -26,6 +51,10 @@ export interface TalkMeta {
   hasPreviousNote?: boolean;
   /** The user typed the title, so the model must not replace it. */
   titleByUser?: boolean;
+  /** Preloaded read-only sample talk (cloud mode). */
+  isSample?: boolean;
+  /** Cannot be edited, overwritten, or deleted by visitors. */
+  readonly?: boolean;
   /** Parts of the sound nobody has transcribed yet; [from, null] means until the end. A new import is one
    * single gap, a recording has them where the network was down. */
   gaps?: [number, number | null][];

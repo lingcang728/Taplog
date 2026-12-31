@@ -1,4 +1,4 @@
-import { CONFIG } from "../config.js";
+import { activeLlmModelId, CONFIG } from "../config.js";
 import { appendLog, fmtMs, writeNote } from "../store.js";
 import { plainText, type NoteBlock, type NoteDocument, type TranscriptSentence } from "../types.js";
 import { uiText } from "../validate.js";
@@ -42,10 +42,12 @@ export class NoteWriter {
   private failures = 0;
   private closed = false;
   private model: TextModel;
+  private modelName: string;
 
   constructor(private talkId: string, existing: NoteDocument | null, private events: WriterEvents, model?: TextModel) {
+    this.modelName = activeLlmModelId(CONFIG.models.liveBlock).modelId;
     this.model = model ?? modelWriter(CONFIG.models.liveBlock, `live-${talkId}`);
-    this.note = existing ?? { version: "live", model: CONFIG.models.liveBlock, generatedAt: new Date().toISOString(), sections: [], blocks: [] };
+    this.note = existing ?? { version: "live", model: this.modelName, generatedAt: new Date().toISOString(), sections: [], blocks: [] };
     for (const b of this.note.blocks) for (const s of b.sources) this.doneId = Math.max(this.doneId, s.sentences[1]);
   }
 
@@ -169,14 +171,14 @@ export class NoteWriter {
       this.events.status("idle");
       appendLog(this.talkId, {
         kind: "live_note",
-        model: CONFIG.models.liveBlock,
+        model: this.modelName,
         durationMs: Date.now() - t0,
         detail: { sentences: [first.id, last.id], saved: r.saved.map((b) => b.id), rejected: r.rejected, waited },
       });
     } catch (err: any) {
       this.failures++;
       this.events.status(this.failures >= 2 ? "error" : "retry");
-      appendLog(this.talkId, { kind: "live_note", model: CONFIG.models.liveBlock, durationMs: Date.now() - t0, detail: { error: err?.message || String(err), failures: this.failures } });
+      appendLog(this.talkId, { kind: "live_note", model: this.modelName, durationMs: Date.now() - t0, detail: { error: err?.message || String(err), failures: this.failures } });
       // What was saved before the failure stays; only the rest is written again.
       for (const b of this.note.blocks) for (const s of b.sources) if (s.sentences[1] <= last.id) this.doneId = Math.max(this.doneId, s.sentences[1]);
       await this.pause(Math.min(20_000, 2500 * this.failures));

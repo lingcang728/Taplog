@@ -17,6 +17,7 @@ export interface QaResult {
   thinkingSummary: string;
   citations: ResolvedCitation[];
   model: string;
+  usingFallbackModel: boolean;
   durationMs: number;
 }
 
@@ -48,8 +49,9 @@ export async function runQaAgent(
   callbacks: QaCallbacks = {}
 ): Promise<QaResult> {
   const t0 = Date.now();
-  const modelId = CONFIG.models.qa;
-  const { model, apiKey } = createPiModel(modelId);
+  const requestedModelId = CONFIG.models.qa;
+  const { model, apiKey, usingFallback } = createPiModel(requestedModelId);
+  const modelId = model.id;
   const systemPrompt = loadPrompt("live-qa.md");
 
   const byId = new Map(sentences.map((s) => [s.id, s]));
@@ -150,6 +152,7 @@ export async function runQaAgent(
     thinkingSummary: thinking.trim(),
     citations,
     model: modelId,
+    usingFallbackModel: usingFallback,
     durationMs,
   };
 }
