@@ -1,8 +1,27 @@
-import type { LiveQuestion, ResolvedCitation, Settings, TalkDetailResponse, TalkMeta } from "./types";
+import type { AsrProvider, AuthStatus, LiveQuestion, ResolvedCitation, Settings, TalkDetailResponse, TalkMeta } from "./types";
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+    public code?: string,
+    public retryAfterSec?: number
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+async function parseError(r: Response): Promise<ApiError> {
+  const body = (await r.json().catch(() => null)) as
+    | { error?: string; code?: string; retryAfterSec?: number }
+    | null;
+  return new ApiError(body?.error || `HTTP ${r.status}`, r.status, body?.code, body?.retryAfterSec);
+}
 
 async function call<V>(path: string, init?: RequestInit): Promise<V> {
   const r = await fetch(`/api${path}`, init);
-  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || `HTTP ${r.status}`);
+  if (!r.ok) throw await parseError(r);
   return r.json();
 }
 const json = (method: string, body: unknown): RequestInit => ({
@@ -11,10 +30,27 @@ const json = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
-/** True when the local server does not answer at all (the dev proxy turns that into 500 or 502). */
-export const noServer = (e: unknown) => e instanceof TypeError || /^HTTP 50[0-4]$/.test((e as Error).message);
+/** True when the server does not answer at all (the dev proxy turns that into 500–504). */
+export const noServer = (e: unknown) =>
+  e instanceof TypeError ||
+  (e instanceof ApiError && e.status >= 500 && e.status <= 504) ||
+  (!(e instanceof ApiError) && /^HTTP 50[0-4]$/.test((e as Error)?.message ?? ""));
+
+/** True when the cloud server requires an API key or password unlock before running AI. */
+export const isKeyRequired = (e: unknown) =>
+  e instanceof ApiError && (e.status === 401 || e.code === "KEY_REQUIRED");
 
 export const api = {
+  authStatus: () => call<AuthStatus>("/auth/status"),
+  saveKeys: (body: {
+    asrProvider: AsrProvider;
+    asrApiKey: string;
+    deepseekApiKey?: string;
+    deepseekProvider?: "official" | "opencode";
+  }) => call<AuthStatus>("/auth/keys", json("PUT", body)),
+  clearAuth: () => call<AuthStatus>("/auth/keys", { method: "DELETE" }),
+  unlock: (body: { password: string; turnstileToken?: string }) =>
+    call<AuthStatus>("/auth/unlock", json("POST", body)),
   talks: () => call<{ talks: TalkMeta[] }>("/talks").then((r) => r.talks),
   talk: (id: string) => call<TalkDetailResponse>(`/talks/${id}`),
   create: (title: string, sourceType: "mic" | "system", hasVideo: boolean) =>
@@ -67,9 +103,17 @@ export async function ask(
   body: AskBody,
   onText: (delta: string) => void,
   signal?: AbortSignal
-): Promise<{ answer: string; blocks?: string[]; citations: ResolvedCitation[]; savedQuestion: LiveQuestion | null }> {
+): Promise<{
+  answer: string;
+  blocks?: string[];
+  citations: ResolvedCitation[];
+  savedQuestion: LiveQuestion | null;
+  model?: string;
+  usingFallbackModel?: boolean;
+}> {
   const r = await fetch(`/api/talks/${id}/qa`, { ...json("POST", body), signal });
-  if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
+  if (!r.ok) throw await parseError(r);
+  if (!r.body) throw new ApiError("Empty response", 500);
   const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
   let buf = "";
   for (;;) {
@@ -83,7 +127,7 @@ export async function ask(
       const obj = JSON.parse(data);
       if (ev === "event: delta") onText(obj.delta);
       else if (ev === "event: done") return obj;
-      else if (ev === "event: error") throw new Error(obj.error);
+      else if (ev === "event: error") throw new ApiError(obj.error, obj.code === "KEY_REQUIRED" ? 401 : 500, obj.code);
     }
   }
 }

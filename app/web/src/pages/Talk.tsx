@@ -1,6 +1,7 @@
 import { AnimatePresence, animate, motion } from "motion/react";
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { api, noServer, watch } from "../api";
+import { api, isKeyRequired, noServer, watch } from "../api";
+import { ensureAiReady, openAuthModal } from "../lib/auth";
 import { collectSpots, type Spot, spotAt } from "../lib/note";
 import { PANE_CLOSE, PANE_OPEN, POP, POP_BACK, reduced, Spring, spring } from "../lib/motion";
 import { cancelZoom, origin, takeLoaded, zoomIn, zoomOut } from "../lib/zoom";
@@ -114,6 +115,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const [full, setFull] = useState(false);
   const [watching, setWatching] = useState(false);
   const [awayFromTop, setAwayFromTop] = useState(false);
+  const [doneTop, setDoneTop] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [now, setNow] = useState(0);
   const [section, setSection] = useState("");
@@ -159,11 +161,12 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const kept = d ? (status === "ready" || status === "error" ? d.finalNote ?? d.draftNote ?? d.liveNote : d.draftNote ?? d.finalNote ?? d.liveNote) : null;
   const note = useMemo<NoteDocument | null>(
     () => {
+      if (!d) return null;
       // From the moment the final note is being made, what is there is the old version, before the first new block too.
       const base = generating && kept && kept.version !== "draft" ? { ...kept, blocks: kept.blocks.map((b) => ({ ...b, old: true })) } : kept;
       return base || items.length ? withStream(base ?? EMPTY, stream) : null;
     },
-    [kept, items, stream, generating]
+    [d, kept, items, stream, generating]
   );
   const blocks = note?.blocks.length ?? 0;
   const pen = items.find((x) => !x.queued)?.draft;
@@ -205,6 +208,8 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const [down, setDown] = useState(false);
   const zooming = useRef(true);
   const pendingSync = useRef(false);
+  const readyLoaded = useRef(d?.talk.status === "ready");
+  readyLoaded.current = d?.talk.status === "ready";
   const load = useCallback(
     () =>
       api
@@ -226,9 +231,9 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
       // Back after a lost connection: the server sends open blocks again. At the end, the last words finish.
       if (m.type === "sync") stream.reset();
       else stream.finish();
-      // If the talk was already preloaded, defer the initial sync refresh until zoomIn finishes
+      // If a ready talk was already preloaded, defer the initial sync refresh until zoomIn finishes
       // so React doesn't re-render the entire note tree mid-animation.
-      if (m.type === "sync" && zooming.current && d) {
+      if (m.type === "sync" && zooming.current && readyLoaded.current) {
         pendingSync.current = true;
       } else {
         load();
@@ -253,43 +258,75 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   // While a note is written the page follows the pen, gliding instead of jumping from line to line. A
   // reader who scrolls is left alone until they come back to the pen, or press the button.
   const following = useRef(true);
+  const catchUp = useRef(false);
+  const generatingRef = useRef(generating);
+  generatingRef.current = generating;
+  const glideRef = useRef<Spring | null>(null);
   const lastPen = useRef<{ id: string; top: number } | null>(null);
   const penEl = () => article.current?.querySelector<HTMLElement>(".blk.writing") ?? null;
+  const latestBlockEl = () =>
+    (lastPen.current && article.current?.querySelector<HTMLElement>(`[data-b="${lastPen.current.id}"]:not(.old)`)) ||
+    [...(article.current?.querySelectorAll<HTMLElement>(".blk:not(.old)") ?? [])].at(-1) ||
+    null;
   const mostScroll = () => Math.max(0, document.documentElement.scrollHeight - innerHeight);
   useEffect(() => {
     if (!active) return;
     // Start with the reader at either end of the note; one who is in the middle of reading stays there.
     following.current = scrollY <= 100 || mostScroll() - scrollY <= 100;
+    catchUp.current = false;
+    glideRef.current = null;
     let raf = 0;
     let last = 0;
-    let glide: Spring | null = null;
     let backAt = 0;
     const frame = (t: number) => {
       raf = requestAnimationFrame(frame);
-      const dt = Math.min(0.05, (t - last) / 1000);
+      const dt = Math.max(0, Math.min(0.05, (t - last) / 1000));
       last = t;
       const el = penEl();
       const r = el?.getBoundingClientRect();
       if (el && r) lastPen.current = { id: el.dataset.b!, top: r.top };
-      if (!following.current && r && backAt && t > backAt) {
+      if (!following.current && backAt && t > backAt) {
         backAt = 0;
-        if (r.bottom > 0 && r.bottom < innerHeight) (following.current = true), setNewCards(0);
+        let reached = false;
+        if (r) {
+          reached = r.bottom > 0 && r.bottom < innerHeight;
+        } else if (generatingRef.current) {
+          const lr = latestBlockEl()?.getBoundingClientRect();
+          reached = !!lr && lr.bottom > 0 && lr.bottom < innerHeight;
+        } else {
+          reached = mostScroll() - scrollY <= 100;
+        }
+        if (reached) (following.current = true), setNewCards(0);
       }
-      if (!following.current || !r) return void (glide = null);
-      // The line being written stays at about two thirds of the window, clear of the bottom bar.
-      const to = Math.max(0, Math.min(mostScroll(), scrollY + r.bottom - innerHeight * 0.68));
-      if (!glide && Math.abs(to - scrollY) < 1) return;
-      glide ??= new Spring(scrollY, to, ["navigation", { bounce: 0 }]);
-      glide.set(to);
-      const moving = glide.step(dt);
-      scrollTo({ top: glide.value, behavior: "instant" });
-      if (!moving) glide = null;
+      if (!following.current) return void ((catchUp.current = false), (glideRef.current = null));
+      let to: number | null = null;
+      if (r) {
+        // The line being written stays at about two thirds of the window, clear of the bottom bar.
+        to = Math.max(0, Math.min(mostScroll(), scrollY + r.bottom - innerHeight * 0.68));
+      } else if (generatingRef.current) {
+        if (catchUp.current || glideRef.current) {
+          const lr = latestBlockEl()?.getBoundingClientRect();
+          if (lr) to = Math.max(0, Math.min(mostScroll(), scrollY + lr.bottom - innerHeight * 0.68));
+        }
+      } else if (catchUp.current || glideRef.current || lastPen.current) {
+        // Between writing bursts, keep catching up to the bottom instead of dropping the glide when the pen pauses.
+        to = mostScroll();
+      }
+      if (to === null) return void ((catchUp.current = false), (glideRef.current = null));
+      if (!glideRef.current && Math.abs(to - scrollY) < 1) return void (catchUp.current = false);
+      glideRef.current ??= new Spring(scrollY, to, ["navigation", { bounce: 0 }]);
+      glideRef.current.set(to);
+      const moving = glideRef.current.step(dt);
+      scrollTo({ top: glideRef.current.value, behavior: "instant" });
+      if (!moving) (glideRef.current = null), (catchUp.current = false);
     };
     raf = requestAnimationFrame(frame);
     let touchY = 0;
     const gesture = (down: boolean) => {
       following.current = false;
-      // Scrolling down to the pen picks it up again; scrolling up never does.
+      catchUp.current = false;
+      glideRef.current = null;
+      // Scrolling down to the pen (or bottom when idle) picks it up again; scrolling up never does.
       backAt = down ? performance.now() + 350 : 0;
     };
     const wheel = (e: WheelEvent) => !(e.target as Element).closest?.(".spoken, .ask") && Math.abs(e.deltaY) > 1 && gesture(e.deltaY > 0);
@@ -332,14 +369,18 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     if (el) scrollBy({ top: el.getBoundingClientRect().top - at.top, behavior: "instant" });
   }, [active]);
 
-  // Track whether the reader is scrolled away from the top while the final note is being generated.
+  // Track whether the reader is scrolled away from the top while the final note is being generated or just finished.
   useEffect(() => {
-    if (!generating) return void setAwayFromTop(false);
-    const check = () => setAwayFromTop(scrollY > 120);
+    if (!generating && !doneTop) return void setAwayFromTop(false);
+    const check = () => {
+      const away = scrollY > 120;
+      setAwayFromTop(away);
+      if (!away && doneTop) setDoneTop(false);
+    };
     check();
     addEventListener("scroll", check, { passive: true });
     return () => removeEventListener("scroll", check);
-  }, [generating]);
+  }, [generating, doneTop]);
 
   // Blocks that arrived while the reader was elsewhere in the note.
   useEffect(() => {
@@ -552,7 +593,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
 
   useLayoutEffect(() => {
     if (!article.current) return;
-    spots.current = note ? collectSpots(article.current, note, d!.sentences) : [];
+    spots.current = note ? collectSpots(article.current, note, d?.sentences ?? []) : [];
     railData.current.spots = spots.current;
     const at = modeAnchor.current;
     if (at?.held) {
@@ -566,7 +607,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     }
     settle();
     rail.current?.refresh();
-    if (!note || live || working) return;
+    if (!note || live || working || d?.talk.readonly || d?.talk.isSample) return;
     // Skip re-encoding and re-uploading a PNG thumbnail when the saved one is already up to date.
     const noteTime = note.generatedAt ? Date.parse(note.generatedAt) : 0;
     if (d?.talk.thumbAt && (!noteTime || d.talk.thumbAt >= noteTime)) return;
@@ -790,7 +831,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
   const alert: [string, string, string] | null =
     saving && trouble === "server" ? ["plain", "server-off", T.serverWait]
     : live && trouble ? ALERTS[trouble]
-    : failed ? ["red", "circle-alert", d!.talk.errorMessage === "no-speech" ? T.noSpeech : T.failed] : null;
+    : failed ? ["red", "circle-alert", d?.talk.errorMessage === "no-speech" ? T.noSpeech : T.failed] : null;
   // Watching the final note being made ends with a sign: it is ready. Not after stopping, and not on opening a page.
   const madeFrom = useRef<string | null>(null);
   const finalAt = d?.finalNote?.generatedAt ?? "";
@@ -798,8 +839,12 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     if (generating) {
       madeFrom.current ??= finalAt;
       setFinale("");
+      setDoneTop(false);
     } else if (status === "ready" && madeFrom.current !== null && !items.length) {
-      if (finalAt !== madeFrom.current) setFinale("sign");
+      if (finalAt !== madeFrom.current) {
+        setFinale("sign");
+        if (scrollY > 120) (setAwayFromTop(true), setDoneTop(true));
+      }
       madeFrom.current = null;
     }
   }, [generating, status, finalAt, items.length]);
@@ -808,6 +853,11 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
     const t = setTimeout(() => setFinale(finale === "sign" ? "told" : ""), finale === "sign" ? 4200 : 5000);
     return () => clearTimeout(t);
   }, [finale]);
+  useEffect(() => {
+    if (!doneTop) return;
+    const t = setTimeout(() => setDoneTop(false), 3000);
+    return () => clearTimeout(t);
+  }, [doneTop]);
   const palette = note?.palette;
   const confetti = useMemo(() => (palette ? [palette.theme, palette.c1, palette.c2, palette.c3] : ["#008C9A", "#5FC2C9", "#A9DFE2"]), [palette]);
   const step = stepText(d?.talk.progress, doing);
@@ -849,11 +899,12 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
                           }
                           setViewMode((m) => (m === "text" ? "visual" : "text"));
                         })}
-                      {!v.finalNote && v.liveNote && status === "ready" && item("sparkles", T.makeFinal, () => void api.rewrite(id, true))}
-                      {v.finalNote && v.talk.hasPreviousNote && item("undo-2", T.previous, () => void api.previous(id))}
-                      {v.finalNote && item("refresh-cw", T.again, () =>
-                        dialog({ icon: "refresh-cw", calm: true, title: T.againAsk, text: T.againWhat, actions: [{ label: T.cancel }, { label: T.again, run: () => api.rewrite(id, true) }] }))}
-                      {item("trash-2", T.del, () =>
+                      {!v.talk.readonly && !v.talk.isSample && !v.finalNote && v.liveNote && status === "ready" &&
+                        item("sparkles", T.makeFinal, () => void ensureAiReady(() => void api.rewrite(id, true).catch((e) => isKeyRequired(e) && openAuthModal())))}
+                      {!v.talk.readonly && !v.talk.isSample && v.finalNote && v.talk.hasPreviousNote && item("undo-2", T.previous, () => void api.previous(id))}
+                      {!v.talk.readonly && !v.talk.isSample && v.finalNote && item("refresh-cw", T.again, () =>
+                        dialog({ icon: "refresh-cw", calm: true, title: T.againAsk, text: T.againWhat, actions: [{ label: T.cancel }, { label: T.again, run: () => void ensureAiReady(() => void api.rewrite(id, true).catch((e) => isKeyRequired(e) && openAuthModal())) }] }))}
+                      {!v.talk.readonly && !v.talk.isSample && item("trash-2", T.del, () =>
                         dialog({ icon: "trash-2", danger: true, title: T.delAsk, text: T.delWhat, actions: [{ label: T.cancel }, { label: T.del, run: () => api.remove(id).then(onBack) }] }), "del")}
                     </>
                   );
@@ -904,12 +955,13 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
           <div className="title-wrap">
             <h1
               ref={title}
-              contentEditable="plaintext-only"
+              contentEditable={v.talk.readonly || v.talk.isSample ? undefined : "plaintext-only"}
               suppressContentEditableWarning
               spellCheck={false}
-              title={T.editTitle}
+              title={v.talk.readonly || v.talk.isSample ? undefined : T.editTitle}
               onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), e.currentTarget.blur())}
               onBlur={(e) => {
+                if (v.talk.readonly || v.talk.isSample) return;
                 const t = e.currentTarget.textContent!.trim();
                 if (!t) e.currentTarget.textContent = v.talk.title;
                 else if (t !== v.talk.title) {
@@ -989,7 +1041,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             const durMs = Math.max(v.talk.durationMs || 0, v.sentences.at(-1)?.endMs || 0);
             const present = note
               ? (["main", "again", "caveat", "example"] as const).filter((k) =>
-                  note.blocks.some((b) => b.sources.some((s) => s.kind === k)),
+                  note.blocks.some((b) => (b.sources ?? []).some((s) => s.kind === k)),
                 )
               : [];
             if (!present.length && !durMs) return null;
@@ -1091,7 +1143,11 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
               <Icon n={alert[1]} />
               <span>{alert[2]}</span>
               {live && trouble === "silent" && recorder && <button className="pill only" data-glass-host="" onClick={pickMic}><Glass />{T.changeMic}</button>}
-              {failed && v.talk.errorMessage !== "no-speech" && <button className="pill only" data-glass-host="" onClick={() => api.rewrite(id, false).then(load)}><Glass />{T.retry}</button>}
+              {failed && !v.talk.readonly && !v.talk.isSample && v.talk.errorMessage !== "no-speech" && (
+                <button className="pill only" data-glass-host="" onClick={() => void ensureAiReady(() => void api.rewrite(id, false).then(load).catch((e) => isKeyRequired(e) && openAuthModal()))}>
+                  <Glass />{T.retry}
+                </button>
+              )}
             </div>
           ) : waiting ? (
             <span className="cap busy" role="status">
@@ -1157,6 +1213,8 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             transition={spring(POP)}
             onClick={() => {
               following.current = !penEl();
+              catchUp.current = false;
+              glideRef.current = null;
               setNewCards(0);
               scrollTo({ top: 0, behavior: reduced() ? "instant" : "smooth" });
             }}
@@ -1164,6 +1222,24 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
             <Glass />
             <Icon n="arrow-up" />
             {T.backToTop}
+          </motion.button>
+        ) : doneTop && awayFromTop ? (
+          <motion.button
+            key="done-to-top"
+            className={`pill new-cards${finale === "sign" ? " above-finale" : ""}`}
+            data-glass-host=""
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            transition={spring(POP)}
+            onClick={() => {
+              setDoneTop(false);
+              scrollTo({ top: 0, behavior: reduced() ? "instant" : "smooth" });
+            }}
+          >
+            <Glass />
+            <Icon n="arrow-up" />
+            {T.backToTopView}
           </motion.button>
         ) : (
           newCards > 0 && (
@@ -1177,6 +1253,7 @@ export function Talk({ id, recorder, onRecorded, onLeaving, onBack }: { id: stri
               transition={spring(POP)}
               onClick={() => {
                 following.current = true;
+                catchUp.current = true;
                 setNewCards(0);
               }}
             >

@@ -42,7 +42,15 @@ export function TalkVideo({ ref, src, shown, onHide, full, setFull, onWatching, 
 
   useLayoutEffect(() => {
     const v = video.current;
-    if (!large || !v || !box.current) return;
+    if (!v) return;
+    // Clear fullscreen transform/clipPath synchronously in the same commit that removes `.full`,
+    // so the video never paints a frame as an untransformed `position: fixed; inset: 0` overlay.
+    if (!large) {
+      v.style.transform = "";
+      v.style.clipPath = "";
+      return;
+    }
+    if (!box.current) return;
     const small = box.current.getBoundingClientRect();
     const ratio = v.videoWidth / v.videoHeight || 16 / 9;
     const fit = (w: number, h: number) => Math.min(w, h * ratio);
@@ -59,16 +67,20 @@ export function TalkVideo({ ref, src, shown, onHide, full, setFull, onWatching, 
       if (black.current) black.current.style.opacity = `${Math.max(0, Math.min(1, x))}`;
     };
     draw(t.get());
+    let cancelled = false;
     const off = t.on("change", draw);
     const run = animate(t, full ? 1 : 0, {
       ...spring(full ? PANE_OPEN : PANE_CLOSE),
       onComplete: () => {
-        if (full) return;
-        v.style.transform = v.style.clipPath = "";
+        if (cancelled || full) return;
         setLarge(false);
       },
     });
-    return () => (off(), run.stop());
+    return () => {
+      cancelled = true;
+      off();
+      run.stop();
+    };
   }, [full, large, t]);
 
   // The bottom bar rises above the video for as long as that is large (and keeps its flat dark fill until shrinking ends).

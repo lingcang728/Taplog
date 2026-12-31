@@ -1,5 +1,30 @@
 export type SourceKind = "main" | "again" | "caveat" | "example";
 
+export type AsrProvider = "qianwen" | "aliyun";
+
+export type AuthMode = "local" | "none" | "custom" | "demo";
+
+export interface AuthStatus {
+  cloudMode: boolean;
+  mode: AuthMode;
+  canUseAi: boolean;
+  asrProvider: AsrProvider;
+  hasAsrKey: boolean;
+  hasDeepseekKey: boolean;
+  deepseekProvider: "official" | "opencode";
+  usingFallbackModel: boolean;
+  activeLlmModel: string;
+  fallbackModel: string;
+  fallbackWarning: boolean;
+  turnstileSiteKey: string;
+  turnstileRequired: boolean;
+  demoAvailable: boolean;
+  customKeyMasked?: {
+    asr?: string;
+    deepseek?: string;
+  };
+}
+
 export interface TalkMeta {
   id: string;
   title: string;
@@ -18,6 +43,9 @@ export interface TalkMeta {
   /** The note "write again" replaced last can be brought back. */
   hasPreviousNote?: boolean;
   titleByUser?: boolean;
+  /** Preloaded read-only sample talk in cloud mode. */
+  isSample?: boolean;
+  readonly?: boolean;
   tags?: string[];
   progress?: { step: "asr" | "plan" | "sections"; done?: number; total?: number };
   /** When the list picture was last saved; only in the talk list. */

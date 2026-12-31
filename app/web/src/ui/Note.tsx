@@ -110,9 +110,9 @@ export function withStream(note: NoteDocument, stream: NoteStream): NoteDocument
   const sections = [...note.sections];
   for (const { draft: d, queued } of items) {
     if (queued) continue;
-    const block: NoteBlock = { id: d.id, section: d.sectionId, title: d.title, topic: d.topic, ui: "", plain: [], sources: d.sources, rev: 1 };
+    const block: NoteBlock = { id: d.id, section: d.sectionId, title: d.title, topic: d.topic, ui: "", plain: [], sources: d.sources ?? [], rev: 1 };
     const at = blocks.findIndex((b) => b.id === d.id);
-    if (at >= 0) blocks[at] = { ...blocks[at], title: d.title, topic: d.topic, sources: d.sources };
+    if (at >= 0) blocks[at] = { ...blocks[at], title: d.title, topic: d.topic, sources: d.sources ?? blocks[at].sources };
     else blocks.push(block);
     if (!sections.some((s) => s.id === d.sectionId)) sections.push({ id: d.sectionId, title: d.sectionTitle || d.title });
   }

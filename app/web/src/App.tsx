@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Recorder } from "./lib/recorder";
+import { CloudAuthHost } from "./ui/CloudAuth";
 import { DialogHost } from "./ui/Dialog";
 import { EdgeBlurFilters } from "./ui/Fade";
 import { MenuHost } from "./ui/Menu";
@@ -101,6 +102,7 @@ export default function App() {
       )}
       <MenuHost />
       <DialogHost />
+      <CloudAuthHost />
       <EdgeBlurFilters />
     </>
   );

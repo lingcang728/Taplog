@@ -94,7 +94,7 @@ export function collectSpots(root: HTMLElement, note: NoteDocument, sentences: T
     const el = root.querySelector<HTMLElement>(`[data-b="${b.id}"]`);
     if (!el) continue;
     const base = { block: b.id, section: b.section, topic: b.topic || b.title };
-    for (const s of b.sources) {
+    for (const s of b.sources ?? []) {
       // The sentence numbers decide. A source nobody can place gets no line at all.
       const start = byId.get(s.sentences?.[0])?.startMs ?? s.startMs;
       const end = byId.get(s.sentences?.[1])?.endMs ?? s.endMs;

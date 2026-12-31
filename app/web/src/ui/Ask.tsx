@@ -26,7 +26,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ask, followup, suggest } from "../api";
+import { ask, followup, isKeyRequired, suggest } from "../api";
+import { openAuthModal, refreshAuth, useAuth } from "../lib/auth";
 import { PANE_CLOSE, PANE_OPEN, POP, POP_BACK, reduced, Spring, spring, springSamples, STAGGER } from "../lib/motion";
 import { smoothPath } from "../lib/shape";
 import { fmt, saved, T } from "../lib/text";
@@ -745,6 +746,7 @@ export function Ask(props: {
   onShowBlock: (id: string) => void;
 }) {
   const { talkId, live } = props;
+  const auth = useAuth();
   const [chats, setChats] = useState<TalkChats>(() => loadChats(talkId, props.old));
   const [playing, setPlaying] = useState("");
   const [ideas, setIdeas] = useState<string[]>(live ? T.liveSuggest : []);
@@ -924,8 +926,14 @@ export function Ask(props: {
         first.current.add(r.savedQuestion.id);
         updateSessionTurns(sessionId, (t) => t.map((x) => (x.id === id ? { ...x, id: r.savedQuestion!.id } : x)));
       }
-    } catch {
-      change({ state: ctrl.signal.aborted ? "stopped" : "failed" });
+    } catch (err) {
+      if (isKeyRequired(err)) {
+        void refreshAuth();
+        change({ state: "stopped" });
+        openAuthModal({ onReady: () => void send(question, extra, id) });
+      } else {
+        change({ state: ctrl.signal.aborted ? "stopped" : "failed" });
+      }
     }
   }
 
@@ -1242,6 +1250,15 @@ export function Ask(props: {
         <Ctx.Provider value={shared}>
           <ThreadPrimitive.Root className="thread">
             <ThreadPrimitive.Viewport id="log" ref={log} autoScroll={false} scrollToBottomOnRunStart={false} aria-live="polite">
+              {auth?.cloudMode && (!auth.canUseAi || auth.fallbackWarning) && (
+                <div className={`ask-notice ${auth.fallbackWarning ? "warn" : ""}`}>
+                  <Icon n={auth.fallbackWarning ? "triangle-alert" : "key-round"} />
+                  <span>{auth.fallbackWarning ? T.askFallbackBanner : T.askLockedBanner}</span>
+                  <button type="button" className="chip small" onClick={() => openAuthModal()}>
+                    {auth.canUseAi ? T.authSettingManage : T.authBtnLocked}
+                  </button>
+                </div>
+              )}
               <ThreadPrimitive.Empty>
                 <div className="hello">
                   <motion.p initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={spring(POP, 0.12)}>

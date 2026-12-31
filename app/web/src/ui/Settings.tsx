@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { lang, T } from "../lib/text";
+import { openAuthModal, useAuth } from "../lib/auth";
+import { lang, saved, T } from "../lib/text";
 import type { Settings as Choices } from "../types";
 import { Popover } from "./Popover";
 
@@ -20,9 +21,18 @@ function Pick<V extends string | boolean>({ label, options, value, onPick }: { l
   );
 }
 
-function Panel() {
+function Panel({ close }: { close: () => void }) {
   const [s, setS] = useState<Choices | null>(null);
   const [failed, setFailed] = useState(false);
+  const auth = useAuth();
+  const [hintOpens, setHintOpens] = useState(() => saved.get<number>("rightClickOpens", 0));
+  const hintLeft = Math.max(0, 3 - hintOpens);
+  const resetHint = () => {
+    saved.set("rightClickOpens", 0);
+    localStorage.removeItem("rightClick");
+    localStorage.removeItem("rightClickShown");
+    setHintOpens(0);
+  };
   useEffect(() => void api.settings().then(setS).catch(() => setFailed(true)), []);
   const set = <K extends keyof Choices>(key: K, v: Choices[K]) => {
     if (!s || s[key] === v) return;
@@ -52,6 +62,32 @@ function Panel() {
           }}
           options={[["zh", "中文"], ["en", "English"]]}
         />
+        <div className="setting">
+          <span>{T.replayHintRow}</span>
+          <div>
+            <button className={`chip ${hintOpens === 0 ? "on" : ""}`} onClick={resetHint}>
+              {hintOpens === 0 ? T.replayHintReady : T.replayHintReset(hintLeft)}
+            </button>
+          </div>
+        </div>
+        {auth?.cloudMode && (
+          <div className="setting">
+            <span>{T.authSettingRow}</span>
+            <div>
+              <button
+                className={`chip ${auth.canUseAi ? "on" : ""}`}
+                onClick={() => {
+                  close();
+                  openAuthModal();
+                }}
+              >
+                {auth.canUseAi
+                  ? `${T.authSettingManage} (${auth.activeLlmModel})`
+                  : T.authSettingUnlock}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </>
   );
@@ -59,6 +95,6 @@ function Panel() {
 
 export const Settings = ({ cls = "" }: { cls?: string }) => (
   <Popover icon="settings" label={T.settings} cls={`pop ${cls}`}>
-    {() => <Panel />}
+    {(close) => <Panel close={close} />}
   </Popover>
 );

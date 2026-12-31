@@ -1,12 +1,14 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, noServer } from "../api";
+import { api, ApiError, isKeyRequired, noServer } from "../api";
+import { ensureAiReady, openAuthModal, refreshAuth } from "../lib/auth";
 import { type Mode, RecError, Recorder } from "../lib/recorder";
 import { POP, reduced, spring } from "../lib/motion";
 import { listScroll, origin, preload, remember } from "../lib/zoom";
 import { stepShare, stepText } from "../lib/progress";
 import { saved, T } from "../lib/text";
 import type { TalkMeta } from "../types";
+import { AuthButton } from "../ui/CloudAuth";
 import { dialog } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
 import { type MenuItem, openMenu } from "../ui/Menu";
@@ -326,7 +328,11 @@ export function Home({ onOpen, onRecording, state = "active", talkId = null, ses
       const again = { label: T.tryAgain, run: () => start(m) };
       const close = { label: T.cancel };
       const code = (e as RecError).code;
-      if (code === "nomic") dialog({ icon: "mic-off", title: T.noMic, text: T.noMicText, actions: [{ label: T.recSys, run: () => { const n = { ...m, mic: false, sys: true }; setMode(n); start(n); } }, again] });
+      if (code === "auth") {
+        void refreshAuth();
+        openAuthModal({ onReady: () => void start(m) });
+      }
+      else if (code === "nomic") dialog({ icon: "mic-off", title: T.noMic, text: T.noMicText, actions: [{ label: T.recSys, run: () => { const n = { ...m, mic: false, sys: true }; setMode(n); start(n); } }, again] });
       else if (code === "denied") dialog({ icon: "mic-off", title: T.denied, text: T.deniedText, actions: [close, again] });
       else if (code === "busy") dialog({ icon: "mic-off", title: T.micBusy, text: T.micBusyText, actions: [close, again] });
       else if (code === "nosound") dialog({ icon: "volume-x", title: T.noSound, text: T.noSoundText, actions: [close, again] });
@@ -337,10 +343,12 @@ export function Home({ onOpen, onRecording, state = "active", talkId = null, ses
   }
 
   function record() {
-    if (saved.get("consent", false)) return start();
-    dialog({
-      icon: "mic", calm: true, title: T.consentTitle, text: T.consentText,
-      actions: [{ label: T.cancel }, { label: T.consentOk, run: () => { saved.set("consent", true); start(); } }],
+    void ensureAiReady(() => {
+      if (saved.get("consent", false)) return void start();
+      dialog({
+        icon: "mic", calm: true, title: T.consentTitle, text: T.consentText,
+        actions: [{ label: T.cancel }, { label: T.consentOk, run: () => { saved.set("consent", true); start(); } }],
+      });
     });
   }
 
@@ -348,8 +356,17 @@ export function Home({ onOpen, onRecording, state = "active", talkId = null, ses
     setBusy("import");
     try {
       onOpen((await api.import(f)).id);
-    } catch {
-      dialog({ icon: "server-off", title: T.noServer, text: T.noServerText, actions: [{ label: T.cancel }, { label: T.tryAgain, run: () => importFile(f) }] });
+    } catch (e) {
+      if (isKeyRequired(e)) {
+        void refreshAuth();
+        openAuthModal({ onReady: () => void importFile(f) });
+      } else if (e instanceof ApiError && e.code === "PAYLOAD_TOO_LARGE") {
+        dialog({ icon: "circle-alert", title: T.importFailed, text: T.importTooLarge, actions: [{ label: T.gotIt }] });
+      } else if (e instanceof ApiError && e.code === "SERVER_BUSY") {
+        dialog({ icon: "clock", title: T.importFailed, text: T.serverBusy, actions: [{ label: T.cancel }, { label: T.tryAgain, run: () => importFile(f) }] });
+      } else {
+        dialog({ icon: "server-off", title: T.noServer, text: T.noServerText, actions: [{ label: T.cancel }, { label: T.tryAgain, run: () => importFile(f) }] });
+      }
     } finally {
       setBusy("");
     }
@@ -372,15 +389,17 @@ export function Home({ onOpen, onRecording, state = "active", talkId = null, ses
   }
 
   const busyTalk = (t: TalkMeta) => ["recording", "transcribing", "generating"].includes(t.status);
+  const isReadonly = (t: TalkMeta) => Boolean(t.readonly || t.isSample);
   function items(t: TalkMeta): MenuItem[] {
     const list: MenuItem[] = [
       { icon: "arrow-up-right", label: T.open, run: () => go(t.id, document.querySelector(`[data-talk="${t.id}"]`)) },
-      { icon: "pencil-line", label: T.rename, run: () => setRenaming(t.id) },
     ];
+    if (isReadonly(t)) return list;
+    list.push({ icon: "pencil-line", label: T.rename, run: () => setRenaming(t.id) });
     if (!busyTalk(t) && t.hasFinalNote && !t.hasFrozenNote)
       list.push({
         icon: "refresh-cw", label: T.again,
-        run: () => dialog({ icon: "refresh-cw", calm: true, title: T.againAsk, text: T.againWhat, actions: [{ label: T.cancel }, { label: T.again, run: () => api.rewrite(t.id, true).then(load) }] }),
+        run: () => dialog({ icon: "refresh-cw", calm: true, title: T.againAsk, text: T.againWhat, actions: [{ label: T.cancel }, { label: T.again, run: () => void ensureAiReady(() => void api.rewrite(t.id, true).then(load).catch((e) => isKeyRequired(e) && openAuthModal())) }] }),
       });
     if (!busyTalk(t) || t.status === "error")
       list.push({
@@ -456,9 +475,10 @@ export function Home({ onOpen, onRecording, state = "active", talkId = null, ses
               )}
             </span>
           ) : (
-            !!t.tags?.length && (
+            (isReadonly(t) || !!t.tags?.length) && (
               <span className="tagline">
-                {t.tags.map((x) => (
+                {isReadonly(t) && <span className="chip small sample-badge">{T.sampleBadge}</span>}
+                {t.tags?.map((x) => (
                   <span key={x} className="chip small">{x}</span>
                 ))}
               </span>
@@ -491,7 +511,7 @@ export function Home({ onOpen, onRecording, state = "active", talkId = null, ses
       <div className="homebar">
         <header className="top">
           <h1>{T.talks}</h1>
-          <button className="pill" data-glass-host="" title={T.importWhat} disabled={!!busy} onClick={() => file.current!.click()}>
+          <button className="pill" data-glass-host="" title={T.importWhat} disabled={!!busy} onClick={() => void ensureAiReady(() => file.current!.click())}>
             <Glass mirror={0} except=".rec, .recset" />
             <Icon n={busy === "import" ? "loader-circle" : "file-play"} />
             {T.import}
@@ -522,6 +542,7 @@ export function Home({ onOpen, onRecording, state = "active", talkId = null, ses
               {() => <ModePanel mode={mode} setMode={setMode} />}
             </Popover>
           </div>
+          <AuthButton />
           <Settings />
         </header>
         {!down && !!talks?.length && (

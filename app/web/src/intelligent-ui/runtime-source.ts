@@ -17,6 +17,8 @@ export function runtimeMain(): void {
   var running = false;
   var pendingRun = false;
   var rerunScheduled = false;
+  var rerunBurst = 0;
+  var rerunResetScheduled = false;
 
   function post(msg: unknown): void {
     parent.postMessage(msg, "*");
@@ -129,6 +131,17 @@ export function runtimeMain(): void {
 
   function scheduleRerun(): void {
     if (rerunScheduled) return;
+    if (++rerunBurst > 50) {
+      post({ type: "runtime-error", phase: "run", message: "Too many state updates during render" });
+      return;
+    }
+    if (!rerunResetScheduled) {
+      rerunResetScheduled = true;
+      setTimeout(function () {
+        rerunBurst = 0;
+        rerunResetScheduled = false;
+      }, 0);
+    }
     rerunScheduled = true;
     queueMicrotask(function () {
       rerunScheduled = false;
@@ -248,11 +261,13 @@ export function runtimeMain(): void {
     }
 
     if (msg.type === "program") {
+      rerunBurst = 0;
       run(String(msg.code));
       return;
     }
 
     if (msg.type === "event") {
+      rerunBurst = 0;
       var hs = handlers[msg.vid];
       if (!hs) return;
       var fn = hs[msg.event];

@@ -1,9 +1,9 @@
-import { api } from "../api";
+import { api, isKeyRequired } from "../api";
 import type { TalkMeta } from "../types";
 import { dateTitle } from "./text";
 
 export type Mode = { mic: boolean; sys: boolean; scr: boolean; deviceId?: string };
-export type StartError = "nomic" | "denied" | "busy" | "nosound" | "noserver" | "cancelled";
+export type StartError = "nomic" | "denied" | "busy" | "nosound" | "noserver" | "auth" | "cancelled";
 export class RecError extends Error {
   constructor(public code: StartError) {
     super(code);
@@ -114,7 +114,8 @@ export class Recorder {
       URL.revokeObjectURL(url);
       try {
         r.talk = await api.create(dateTitle(), mode.mic ? "mic" : "system", mode.scr);
-      } catch {
+      } catch (err) {
+        if (isKeyRequired(err)) throw new RecError("auth");
         throw new RecError("noserver");
       }
       r.run();
@@ -198,9 +199,13 @@ export class Recorder {
         this.onMessage(m);
       }
     };
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       this.linked = false;
       if (this.ended) return;
+      if (ev.code === 4401 || ev.code === 4403) {
+        this.set("auth", true);
+        return;
+      }
       this.set("server", true);
       setTimeout(() => this.connect(), 1000);
     };
