@@ -186,3 +186,5 @@ ppt/media/anchornote-head.png
 ppt/media/anchornote-dynamo.png
 ppt/media/anchornote-diagram.png
 ppt/media/anchornote-text-block.png
+ppt/media/logo-bth.png
+ppt/media/logo-zjut.png

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Generate sleek dark-mode mobile AnchorNote defense speech PDFs.
 
-Synced verbatim to docs/project/答辩稿.md (v15, 28 slides) and AnchorNote-Group9-Live.pptx.
-Mobile-only output (黑底白字 · 112mm × 226mm):
-  - 手机版/<姓名>-AnchorNote答辩演讲稿-手机版.pdf  (5 members + 全员总稿)
+Synced verbatim to docs/project/答辩稿.md (v16) and AnchorNote-Group9-Live.pptx (29 slides).
+Output (暗灰主底 + 个人淡色板块底 · 88mm × 192mm):
+  - 手机版/<姓名>演讲稿.pdf  (5 members + 全员演讲稿)
 """
 
 import html as html_lib
@@ -15,103 +15,46 @@ import tempfile
 from typing import Dict, List, Optional, Tuple
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-SRC_MD = "/Users/kmg/Developer/taplog/docs/project/答辩稿.md"
-OUT_ROOT = "/Users/kmg/Developer/taplog/docs/project/答辩演讲稿PDF"
+OUT_ROOT = os.path.dirname(os.path.abspath(__file__))
+SRC_MD = os.path.join(os.path.dirname(OUT_ROOT), "答辩稿.md")
 
-# Dark-mode distinct non-red, non-pink, non-yellow member name pills
+# Dark-mode distinct non-red, non-pink, non-yellow member name pills & ultra-subtle near-gray dark bands
 MEMBERS = {
-    "林韦丞": {"bg": "#152B42", "fg": "#8BC4FF"},  # Blue
-    "李安逸": {"bg": "#122E21", "fg": "#7CE6A6"},  # Green
-    "黄奕翔": {"bg": "#0F2F33", "fg": "#67DFE3"},  # Teal (no red/pink)
-    "李祈恺": {"bg": "#251B44", "fg": "#C3B2FF"},  # Lavender
-    "黄奕滔": {"bg": "#32291A", "fg": "#DEC796"},  # Warm sand
+    "林韦丞": {"bg": "#152B42", "fg": "#8BC4FF", "band": "#16181B"},  # Near-gray w/ tiny blue whisper
+    "李安逸": {"bg": "#122E21", "fg": "#7CE6A6", "band": "#161A17"},  # Near-gray w/ tiny green whisper
+    "黄奕翔": {"bg": "#0F2F33", "fg": "#67DFE3", "band": "#15191A"},  # Near-gray w/ tiny teal whisper
+    "李祈恺": {"bg": "#251B44", "fg": "#C3B2FF", "band": "#18161B"},  # Near-gray w/ tiny lavender whisper
+    "黄奕滔": {"bg": "#32291A", "fg": "#DEC796", "band": "#1A1815"},  # Near-gray w/ tiny warm whisper
 }
 MEMBER_ORDER = ["林韦丞", "李安逸", "黄奕翔", "李祈恺", "黄奕滔"]
 
 # Textbook / design-principle exact phrases to highlight in fluorescent yellow
 HIGHLIGHT_TERMS_EN = [
-    "recognition rather than recall",
-    "Gestalt continuity",
-    "clear feedback and control",
-    "consistency with code editors",
+    "consistency", "minimalist design", "system feedback",
+    "right-click",
     "visibility and affordance",
     "gulf of execution",
     "efficiency goal",
     "learnability",
-    "heuristic evaluations",
-    "heuristic evaluation",
+    "less than a minute",
 ]
 HIGHLIGHT_TERMS_ZH = [
-    "识别优于回忆",
-    "格式塔连续性",
-    "系统状态清楚",
-    "代码编辑器保持一致",
-    "可见性与示能",
-    "执行鸿沟",
-    "效率目标",
-    "易学性",
-    "启发式评估",
+    "一致性", "系统状态", "错误恢复", "可见性与示能",
+    "执行鸿沟", "美观与极简设计", "效率目标", "易学性",
+    "启发式评估", "不到一分钟",
 ]
-
-# English reference answers matched faithfully to v15 Chinese Q&As in 答辩稿.md
-QA_EN = {
-    1: (
-        "Four external students each completed two four-question sets. Right after each set, we asked how tiring it felt from 1 (easy) to 5 (tiring): illustrated notes averaged 2.5 versus 3.5 for text only. "
-        "We also observed whether they could find the controls—asking them to play a passage without teaching right-click. Three of four discovered right-click on their own, while P3 answered all Swift questions without finding it, exposing a discoverability problem.",
-        "How did you test whether the software itself is usable?",
-    ),
-    2: (
-        "Results from four participants support keeping illustrated notes, though we cannot generalize to all readers. Everyone tried both formats, with two per format on each talk. "
-        "On Swift, both illustrated users got all four right while both text-only users earned partial credit (0.5 for the set); on the other talk both versions got full marks. Three preferred illustrated notes, while P2 preferred text only—so we kept both.",
-        "With only four testers, can you show illustrated notes are better?",
-    ),
-    3: (
-        "Because 208 bytes was written directly in the notes, and we logged answer accuracy separately from playback. P3 answered all four questions in 123 seconds for full answer credit without replaying audio. "
-        "P3 said they hadn’t read the top tip carefully at first; for the other three, our records can’t tell why they didn’t play audio. Next time we will grade playing the target sentence independently as its own task.",
-        "Why did nobody play the Swift audio, yet P3 still got full marks?",
-    ),
-    4: (
-        "We added recovery for all three failures. If the mic disconnects, recording pauses and a dialog immediately shows recorded time so you can switch mics or finish and save. "
-        "If cloud transcription loses network, local recording keeps running; if the local server drops, you keep the tab open until it reconnects and confirms saving. If regeneration fails, one click restores the previous version.",
-        "What if the mic drops, the network fails, or regeneration fails?",
-    ),
-    5: (
-        "We kept left-click for selecting text and interacting with diagrams while avoiding cluttered buttons, so we chose right-click—at the cost of discoverability and overriding the browser menu. "
-        "Our earliest icon only showed a timestamp and kept blocking diagrams; the new hint explicitly says “Right-click to play,” appears only on the first three note openings, and hides after one right-click for that visit. "
-        "We verified this in Chrome; to see which is easier to discover, we still need new users to compare this hint with a paragraph-edge play button.",
-        "Right-click is hard to find and overrides the menu—why not a play button?",
-    ),
-    6: (
-        "We compared how a reader checks the speaker’s words after reading a note. In one Tongyi trial, clicking “Review” jumped to 05:55 with the player still paused, while the target sentence was at 06:26. "
-        "In Feishu, clicking the transcript also requires pressing play again. NotebookLM’s mind map shows structure, whereas we want examples beside diagrams, one right-click to hear the audio, and the page staying in place.",
-        "How is AnchorNote different from Feishu, Tongyi, and NotebookLM?",
-    ),
-    7: (
-        "Two AI agents sequentially walked through six tasks in the running app—the second saw the first report. After our fixes, an outside reviewer checked six annotated screenshots, raised eight issues, and averaged 3.33/5 across the six principles, scoring visibility and affordance lowest at 2/5. "
-        "We added dual-axis titles and bottom padding, and dropped the 2.5-second wait after his critique. AI also helped with coding and transcription, while interviews, user testing, and design decisions were done by the team.",
-        "Who ran the heuristic evaluation, and what did AI do?",
-    ),
-    8: (
-        "We check timing and content separately. We spot-checked 12 playback starts, and all 12 landed within 0.4 seconds of the linked sentence’s start—showing those jumps hit close to the target line. "
-        "For content accuracy, readers still listen in context: in our opening TiDB example, the speaker says “one minute” and immediately adds “less than a minute,” so that caveat belongs in the citation.",
-        "What if the AI summary is wrong or jumps to the wrong timestamp?",
-    ),
-    9: (
-        "Before recording, we explain the purpose and data flow and proceed only with permission from the teacher and all teammates. We record only our group’s presentation, stop before the demo, and do not record Q&A. "
-        "Audio and notes stay on our computer; audio is sent to cloud speech recognition, and text goes to the cloud for notes and Q&A. Without consent, we use rehearsal notes instead.",
-        "How did you handle privacy for recording our presentation live?",
-    ),
-}
 
 TURNS = [
     {"pages_str": "1–15", "pages": list(range(1, 16)), "speakers": ["林韦丞"], "kind": "talk"},
     {"pages_str": "16–17", "pages": [16, 17], "speakers": ["李安逸"], "kind": "talk"},
-    {"pages_str": "18–20", "pages": [18, 19, 20], "speakers": ["黄奕翔"], "kind": "talk"},
-    {"pages_str": "21", "pages": [21], "speakers": ["李祈恺"], "kind": "talk"},
+    {"pages_str": "18–19", "pages": [18, 19], "speakers": ["林韦丞"], "kind": "talk"},
+    {"pages_str": "20–21", "pages": [20, 21], "speakers": ["黄奕翔"], "kind": "talk"},
     {"pages_str": "22", "pages": [22], "speakers": ["黄奕滔"], "kind": "talk"},
-    {"pages_str": "23–26", "pages": [23, 24, 25, 26], "speakers": ["林韦丞"], "kind": "talk"},
+    {"pages_str": "23–24", "pages": [23, 24], "speakers": ["李祈恺"], "kind": "talk"},
+    {"pages_str": "25–26", "pages": [25, 26], "speakers": ["林韦丞"], "kind": "talk"},
     {"pages_str": "27", "pages": [27], "speakers": ["李安逸", "黄奕翔"], "kind": "demo"},
     {"pages_str": "28", "pages": [28], "speakers": ["李安逸"], "kind": "backup"},
+    {"pages_str": "29", "pages": [29], "speakers": [], "kind": "info"},
 ]
 
 
@@ -166,7 +109,7 @@ def parse_script(path: str) -> dict:
             cols = [c.strip() for c in line.strip("|").split("|")]
             if len(cols) == 4:
                 overview_rows.append({
-                    "pages_str": cols[0],
+                    "pages_str": cols[0], "time": cols[1],
                     "speakers": names_in_text(cols[2]),
                     "focus": md_inline_clean_raw(cols[3]),
                 })
@@ -185,7 +128,7 @@ def parse_script(path: str) -> dict:
                 zh = re.sub(r"^>\s*\*\*中\*\*[　\s]*", "", ln).strip()
             elif ln.startswith("> **EN**"):
                 en = re.sub(r"^>\s*\*\*EN\*\*[　\s]*", "", ln).strip()
-        slides[num] = {"num": num, "title": title, "en": en, "zh": zh, "kind": "talk"}
+        slides[num] = {"num": num, "title": title, "en": en, "zh": zh, "kind": "talk", "time": lines[1].split("**")[1].split(" · ")[1]}
 
     # 3. Demo (27) and Backup (28)
     for block in re.split(r"^###\s+", sections["三、现场演示与备用录屏"], flags=re.M)[1:]:
@@ -209,14 +152,14 @@ def parse_script(path: str) -> dict:
                 elif ln.startswith("**+"):
                     if cur:
                         steps.append(cur)
-                    cur = {"en": "", "zh": ""}
+                    cur = {"en": "", "zh": "", "time": ln.split("**")[1], "action": ln.split("**")[-1].strip()}
                 elif cur and ln.startswith("> **EN**"):
                     cur["en"] = re.sub(r"^>\s*\*\*EN\*\*[　\s]*", "", ln).strip()
                 elif cur and ln.startswith("> **中**"):
                     cur["zh"] = re.sub(r"^>\s*\*\*中\*\*[　\s]*", "", ln).strip()
             if cur:
                 steps.append(cur)
-            slides[27] = {"num": 27, "title": title, "steps": steps, "fallbacks": fallbacks, "kind": "demo"}
+            slides[27] = {"num": 27, "title": title, "steps": steps, "fallbacks": fallbacks, "kind": "demo", "time": lines[1].split("**")[1].split(" · ")[1]}
         elif num == 28:
             zh = ""
             en = ""
@@ -225,7 +168,15 @@ def parse_script(path: str) -> dict:
                     zh = re.sub(r"^>\s*\*\*中\*\*[　\s]*", "", ln).strip()
                 elif ln.startswith("> **EN**"):
                     en = re.sub(r"^>\s*\*\*EN\*\*[　\s]*", "", ln).strip()
-            slides[28] = {"num": 28, "title": title, "en": en, "zh": zh, "kind": "backup"}
+            slides[28] = {"num": 28, "title": title, "en": en, "zh": zh, "kind": "backup", "time": "备用"}
+
+    # Append P29 Team contributions slide from the updated 29-slide PPTX (Q&A backup, not spoken in main talk)
+    slides[29] = {"num": 29, "title": "Team contributions", "en": "", "zh": "", "kind": "info"}
+    overview_rows.append({
+        "pages_str": "29", "time": "备用",
+        "speakers": [],
+        "focus": "Team contributions 项目分工页（问答备用）",
+    })
 
     # 4. Q&A and Data Sheet
     sec4 = sections["四、答辩问题预测与简短应答"]
@@ -262,15 +213,15 @@ def parse_script(path: str) -> dict:
 
 def classify_turns(target: Optional[str]) -> List[str]:
     if target is None:
-        return ["own"] * len(TURNS)
+        return ["other" if t["kind"] == "info" else "own" for t in TURNS]
     roles = ["own" if target in t["speakers"] else "other" for t in TURNS]
     for i, r in enumerate(roles):
         if r == "own":
-            if i - 1 >= 0 and roles[i - 1] == "other":
+            if i - 1 >= 0 and TURNS[i - 1]["kind"] != "info" and roles[i - 1] == "other":
                 roles[i - 1] = "prev"
     for i, r in enumerate(roles):
         if r == "own":
-            if i + 1 < len(TURNS) and TURNS[i + 1]["kind"] != "backup" and roles[i + 1] == "other":
+            if i + 1 < len(TURNS) and TURNS[i + 1]["kind"] not in ("backup", "info") and roles[i + 1] == "other":
                 roles[i + 1] = "next"
     return roles
 
@@ -280,18 +231,22 @@ def render_overview(overview: List[dict], target: Optional[str]) -> str:
     for r in overview:
         is_mine = target is not None and target in r["speakers"]
         cls = "ov-mine" if is_mine else ("ov-other" if target is not None else "")
+        row_style = f' style="--band:{MEMBERS[target]["band"]};"' if is_mine else ""
         if r["pages_str"] == "27":
             sp_label = (
                 f'<span class="sp-unit">{member_pill("李安逸", muted=(target not in (None, "李安逸")))}<span class="tiny">主控</span></span> '
                 f'<span class="sp-unit">{member_pill("黄奕翔", muted=(target not in (None, "黄奕翔")))}<span class="tiny">计时</span></span>'
             )
+        elif not r["speakers"]:
+            sp_label = '<span class="name-pill muted-pill" style="background:#262626;color:#9A9A9A;">全员</span>'
         else:
             sp_label = " ".join(member_pill(n, muted=(target is not None and n != target)) for n in r["speakers"])
+        focus_html = apply_highlights(r["focus"], "zh") if (target is None or is_mine) else format_md_bold(r["focus"])
         rows.append(
-            f'<tr class="{cls}">'
-            f'<td class="c-p">P{r["pages_str"]}</td>'
+            f'<tr class="{cls}"{row_style}>'
+            f'<td class="c-p">P{r["pages_str"]}<br><small>{r["time"]}</small></td>'
             f'<td class="c-sp">{sp_label}</td>'
-            f'<td class="c-f">{apply_highlights(r["focus"], "zh")}</td>'
+            f'<td class="c-f">{focus_html}</td>'
             f'</tr>'
         )
     return (
@@ -311,6 +266,17 @@ def render_script_section(data: dict, target: Optional[str]) -> str:
     parts: List[str] = []
 
     for turn, role in zip(TURNS, roles):
+        if turn["kind"] == "info":
+            if target is not None:
+                continue  # Already included in the overview.
+            parts.append(
+                f'<div class="t-other">'
+                f'<span class="name-pill muted-pill" style="background:#262626;color:#9A9A9A;">全员</span> '
+                f'<span class="t-pages">P{turn["pages_str"]} · Team contributions（问答备用）</span>'
+                f'</div>'
+            )
+            continue
+
         p_label = f'P{turn["pages_str"]}' + (" 备用" if turn["kind"] == "backup" else "")
         sp_html = " ".join(member_pill(m, muted=(role != "own")) for m in turn["speakers"])
 
@@ -328,22 +294,24 @@ def render_script_section(data: dict, target: Optional[str]) -> str:
             else:
                 cue_en = ref_slide["en"]
                 cue_zh = ref_slide["zh"]
+            # No highlight marks inside non-current speaker's prev/next context
             parts.append(
                 f'<div class="t-ctx">'
                 f'<div class="t-head">{sp_html} <span class="t-pages">P{ref_num}</span> <span class="t-tag">{ctx_tag}</span></div>'
-                f'<div class="ctx-en">{apply_highlights(cue_en, "en")}</div>'
-                f'<div class="ctx-zh">{apply_highlights(cue_zh, "zh")}</div>'
+                f'<div class="ctx-en">{format_md_bold(cue_en)}</div>'
+                f'<div class="ctx-zh">{format_md_bold(cue_zh)}</div>'
                 f'</div>'
             )
             continue
 
         # OWN speaker turn: ONE speaker header line, then pure EN + ZH
-        slide_blocks = []
-        for pnum in turn["pages"]:
+        lead_sb = ""
+        rest_sbs: List[str] = []
+        for idx, pnum in enumerate(turn["pages"]):
             s = slides[pnum]
             if s["kind"] == "demo":
                 demo_lines = [
-                    f'<div class="s-demo-block">'
+                    f'<div class="s-demo-block"><div class="action">{st["time"]}　{html_lib.escape(st["action"])}</div>'
                     f'<p class="en">{apply_highlights(st["en"], "en")}</p>'
                     f'<p class="zh">{apply_highlights(st["zh"], "zh")}</p>'
                     f'</div>'
@@ -352,31 +320,39 @@ def render_script_section(data: dict, target: Optional[str]) -> str:
                 fbs = "".join(f'<li>{html_lib.escape(fb)}</li>' for fb in s["fallbacks"])
                 first_line = demo_lines[0] if demo_lines else ""
                 rest_lines = "".join(demo_lines[1:])
-                slide_blocks.append(
+                demo_lead_html = (
                     f'<div class="s-demo-lead">'
-                    f'<div class="s-label"><span class="s-label-text"><span class="s-pnum">P27</span> {html_lib.escape(s["title"])}</span></div>'
+                    f'<div class="s-label"><span class="s-label-text"><span class="s-pnum">P27　{s["time"]}</span> {html_lib.escape(s["title"])}</span></div>'
                     f'{first_line}'
                     f'</div>'
-                    f'{rest_lines}'
-                    f'<div class="fb-wrap"><div class="fb-title">备用</div><ul class="fb-list">{fbs}</ul></div>'
                 )
+                demo_tail_html = f'{rest_lines}<div class="fb-wrap"><div class="fb-title">备用</div><ul class="fb-list">{fbs}</ul></div>'
+                if idx == 0:
+                    lead_sb = demo_lead_html
+                    rest_sbs.append(demo_tail_html)
+                else:
+                    rest_sbs.append(demo_lead_html + demo_tail_html)
             else:
-                slide_blocks.append(
+                block_html = (
                     f'<div class="s-block">'
-                    f'<div class="s-label"><span class="s-label-text"><span class="s-pnum">P{pnum}</span> {html_lib.escape(s["title"])}</span></div>'
+                    f'<div class="s-label"><span class="s-label-text"><span class="s-pnum">P{pnum}　{s["time"]}</span> {html_lib.escape(s["title"])}</span></div>'
                     f'<p class="en">{apply_highlights(s["en"], "en")}</p>'
                     f'<p class="zh">{apply_highlights(s["zh"], "zh")}</p>'
                     f'</div>'
                 )
+                if idx == 0:
+                    lead_sb = block_html
+                else:
+                    rest_sbs.append(block_html)
 
-        first_sb = slide_blocks[0]
-        rest_sb = "".join(slide_blocks[1:])
-        acc = MEMBERS[turn["speakers"][0]]
+        rest_sb = "".join(rest_sbs)
+        acc_owner = target if (target is not None and target in turn["speakers"]) else turn["speakers"][0]
+        acc = MEMBERS[acc_owner]
         parts.append(
-            f'<div class="t-own" style="--acc-fg:{acc["fg"]};--acc-bg:{acc["bg"]};">'
+            f'<div class="t-own" style="--acc-fg:{acc["fg"]};--acc-bg:{acc["bg"]};--band:{acc["band"]};">'
             f'<div class="t-lead">'
             f'<div class="t-head">{sp_html} <span class="t-pages">{p_label}</span></div>'
-            f'{first_sb}'
+            f'{lead_sb}'
             f'</div>'
             f'{rest_sb}'
             f'</div>'
@@ -391,9 +367,10 @@ def render_qa_section(data: dict, target: Optional[str]) -> str:
         qid = q["id"]
         is_mine = target is not None and target in q["owners"]
         cls = "qa-item qa-mine" if is_mine else "qa-item"
+        qa_style = f' style="--band:{MEMBERS[target]["band"]};"' if is_mine else ""
         owners_html = " ".join(member_pill(m, muted=(target is not None and not is_mine)) for m in q["owners"])
         items.append(
-            f'<div class="{cls}">'
+            f'<div class="{cls}"{qa_style}>'
             f'<div class="qa-q">{qid}. {html_lib.escape(q["q_zh"])} {owners_html}</div>'
             f'<p class="qa-a-zh">{apply_highlights(q["a_zh"], "zh")}</p>'
             f'</div>'
@@ -420,16 +397,16 @@ CSS_DARK_MOBILE = """
 @font-face { font-family: "PFX"; font-weight: 600; src: local("PingFangSC-Semibold"), local("PingFang SC Semibold"); }
 
 @page {
-  size: 112mm 226mm;
-  margin: 6.5mm 0 7mm 0;
-  background: #141414;
+  size: 88mm 192mm;
+  margin: 5.5mm 0 6mm 0;
+  background: #000000;
   @bottom-right {
     content: counter(page) " / " counter(pages);
     font-family: "InterX", "PFX", sans-serif;
     font-weight: 300;
-    font-size: 7pt;
-    color: #6B6B6B;
-    padding-right: 6.5mm;
+    font-size: 6.8pt;
+    color: #5C5C5C;
+    padding-right: 5mm;
   }
 }
 
@@ -437,7 +414,7 @@ CSS_DARK_MOBILE = """
 html, body {
   margin: 0;
   padding: 0;
-  background: #141414;
+  background: #000000;
   color: #F2F2F2;
   font-family: "InterX", "PFX", "PingFang SC", sans-serif;
   font-weight: 300;
@@ -470,104 +447,104 @@ mark {
 .tiny { font-size: 6.4pt; color: #8A8A8A; margin: 0 2px 0 1px; }
 
 header {
-  padding: 0 6.5mm 6px;
-  border-bottom: 0.5pt solid #323232;
+  padding: 0 5mm 6px;
+  border-bottom: 0.5pt solid #222222;
   margin-bottom: 6px;
 }
 h1 {
   margin: 0;
-  font-size: 13pt;
+  font-size: 12.6pt;
   font-weight: 500;
   color: #FFFFFF;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: wrap;
 }
-h1 .name-pill { font-size: 9.2pt; padding: 1px 6.5px; }
-.legend { margin-top: 5px; line-height: 1.55; }
-.hl-note { font-size: 7.5pt; color: #CCCCCC; margin-top: 3.5px; }
+h1 .name-pill { font-size: 9pt; padding: 1px 6px; }
+.legend { margin-top: 5px; line-height: 1.65; }
+.hl-note { font-size: 7.4pt; color: #CCCCCC; margin-top: 3px; }
 
 h2 {
-  font-size: 9.6pt;
+  font-size: 9.4pt;
   font-weight: 500;
   color: #FFFFFF;
-  margin: 12px 6.5mm 6px;
-  padding-bottom: 3px;
-  border-bottom: 0.45pt solid #323232;
+  margin: 10px 5mm 5px;
+  padding-bottom: 2.5px;
+  border-bottom: 0.45pt solid #222222;
   break-after: avoid;
 }
 h3 {
-  font-size: 8.6pt;
+  font-size: 8.5pt;
   font-weight: 500;
   color: #E6E6E6;
-  margin: 11px 6.5mm 4px;
+  margin: 10px 5mm 4px;
   break-after: avoid;
 }
 
 .ov-wrap { padding: 0; }
-.ov-table { width: 100%; border-collapse: collapse; font-size: 7.2pt; line-height: 1.42; }
+.ov-table { width: 100%; border-collapse: collapse; font-size: 6.8pt; line-height: 1.38; }
 .ov-table th {
-  text-align: left; font-weight: 500; color: #8E8E8E;
-  border-bottom: 0.5pt solid #383838; padding: 2px 3px; font-size: 6.8pt;
+  text-align: left; font-weight: 500; color: #8A8A8A;
+  border-bottom: 0.5pt solid #2A2A2A; padding: 2px 2.5px; font-size: 6.5pt;
 }
-.ov-table td { padding: 2.6px 3px; border-bottom: 0.35pt solid #262626; vertical-align: top; }
-.ov-table th:first-child, .ov-table td:first-child { padding-left: 6.5mm; }
-.ov-table th:last-child, .ov-table td:last-child { padding-right: 6.5mm; }
-.ov-table .c-p { width: 52px; white-space: nowrap; font-weight: 500; }
-.ov-table .c-sp { width: 68px; }
-.ov-table .c-sp .name-pill { margin-bottom: 1px; font-size: 6.9pt; padding: 0.3px 4px; }
-.ov-table tr.ov-mine td { color: #FFFFFF; background: #262626; }
-.ov-table tr.ov-other td { color: #707070; }
+.ov-table td { padding: 2.4px 2.5px; border-bottom: 0.35pt solid #161616; vertical-align: top; }
+.ov-table th:first-child, .ov-table td:first-child { padding-left: 5mm; }
+.ov-table th:last-child, .ov-table td:last-child { padding-right: 5mm; }
+.ov-table .c-p { width: 45px; white-space: nowrap; font-weight: 500; }
+.ov-table .c-p small { font-size: 5.9pt; font-weight: 300; color: #767676; }
+.ov-table .c-sp { width: 52px; }
+.ov-table .c-sp .name-pill { margin-bottom: 1px; font-size: 6.5pt; padding: 0.3px 3.5px; }
+.ov-table tr.ov-mine td { color: #FFFFFF; background: var(--band, #171717); }
+.ov-table tr.ov-mine .c-p small { color: #B4B4B4; }
+.ov-table tr.ov-other td { color: #686868; }
 
 .t-other {
-  padding: 2.8px 6.5mm;
+  padding: 2.6px 5mm;
   margin: 2px 0;
-  font-size: 7.4pt;
+  font-size: 7.2pt;
   color: #6E6E6E;
   display: flex;
   align-items: center;
   gap: 4px;
 }
-.t-pages { font-size: 7.3pt; color: #8A8A8A; }
-.t-tag { font-size: 7pt; color: #7A7A7A; }
+.t-pages { font-size: 7.1pt; color: #8A8A8A; }
+.t-tag { font-size: 6.9pt; color: #7A7A7A; }
 .t-head {
   display: flex;
   align-items: center;
-  gap: 5px;
-  margin-bottom: 6px;
+  gap: 4px;
+  margin-bottom: 5px;
   break-after: avoid;
 }
 .t-own {
-  background: #262626;
+  background: var(--band, #171717);
   border-radius: 0;
-  padding: 9px 6.5mm 8px;
+  padding: 8px 5mm 7px;
   margin: 5px 0;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
 }
 .t-lead { break-inside: avoid; }
 .t-ctx {
-  padding: 5px 6.5mm 5px calc(6.5mm + 7px);
+  padding: 5px 5mm 5px calc(5mm + 6px);
   margin: 4px 0;
   position: relative;
-  background: #141414;
+  background: #000000;
   break-inside: avoid;
 }
 .t-ctx::before {
   content: "";
   position: absolute;
-  left: 6.5mm;
+  left: 5mm;
   top: 5px;
   bottom: 5px;
   width: 1.5pt;
-  background: #303030;
+  background: #242424;
 }
-.ctx-en { font-size: 7.8pt; color: #7D7D7D; line-height: 1.44; }
-.ctx-zh { font-size: 7.1pt; color: #5F5F5F; line-height: 1.4; margin-top: 1.5px; }
+.ctx-en { font-size: 7.7pt; color: #7D7D7D; line-height: 1.44; }
+.ctx-zh { font-size: 7pt; color: #5F5F5F; line-height: 1.4; margin-top: 1.5px; }
 
 .s-block {
-  padding: 2px 0 8px;
+  padding: 2px 0 7px;
   break-inside: avoid;
 }
 .s-block:last-child { padding-bottom: 2px; }
@@ -576,88 +553,153 @@ h3 {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  margin: 10px 0 9px;
+  gap: 6px;
+  margin: 9px 0 8px;
   text-align: center;
   break-after: avoid;
 }
-.t-lead .s-label { margin-top: 7px; }
+.t-lead .s-label { margin-top: 6px; }
 .s-label::before,
 .s-label::after {
   content: "";
-  flex: 1 1 14px;
-  min-width: 14px;
+  flex: 1 1 10px;
+  min-width: 10px;
   height: 0.45pt;
   background: var(--acc-fg, #666666);
-  opacity: 0.32;
+  opacity: 0.34;
 }
 .s-label-text {
-  font-size: 8.5pt;
+  font-size: 8.1pt;
   font-weight: 500;
   color: var(--acc-fg, #D8D8D8);
   line-height: 1.38;
   letter-spacing: 0.01em;
   text-align: center;
+  text-wrap: balance;
 }
 .s-pnum {
   display: inline-block;
-  font-size: 7pt;
+  font-size: 6.7pt;
   font-weight: 600;
   color: var(--acc-fg, #F2F2F2);
   background: var(--acc-bg, #3A3A3A);
-  padding: 0.5px 4.5px;
+  padding: 0.5px 4px;
   border-radius: 3px;
   margin-right: 3px;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
   vertical-align: 0.6px;
 }
+.action { color: var(--acc-fg, #8BC4FF); opacity: 0.88; font-size: 7.2pt; line-height: 1.44; padding-bottom: 2.5px; }
 .s-demo-block { padding: 4px 0 4px; break-inside: avoid; }
 p.en {
   margin: 0 0 3px;
-  font-size: 9.3pt;
+  font-size: 9.4pt;
   font-weight: 400;
   line-height: 1.54;
   color: #FFFFFF;
 }
 p.zh {
   margin: 0;
-  font-size: 7.7pt;
+  font-size: 7.8pt;
   font-weight: 300;
   line-height: 1.46;
-  color: #ABABAB;
+  color: #B4B4B4;
 }
 
 .fb-wrap { margin-top: 7px; break-inside: avoid; }
 .fb-title { font-size: 7.5pt; font-weight: 500; color: #D8D8D8; margin-bottom: 2.5px; }
-.fb-list { margin: 0; padding-left: 14px; font-size: 7.4pt; color: #A6A6A6; line-height: 1.48; }
+.fb-list { margin: 0; padding-left: 14px; font-size: 7.3pt; color: #AEAEAE; line-height: 1.48; }
 
 .qa-section { break-before: page; }
 .qa-section h2 { margin-top: 0; }
 .qa-item {
-  padding: 6.5px 6.5mm;
+  padding: 6px 5mm;
   margin: 0;
-  border-bottom: 0.4pt solid #242424;
+  border-bottom: 0.4pt solid #191919;
   break-inside: avoid;
 }
 .qa-mine {
-  background: #262626;
+  background: var(--band, #171717);
   border-radius: 0;
-  border-bottom: 0.4pt solid #1B1B1B;
-  padding: 7px 6.5mm;
+  border-bottom: 0.4pt solid #0D0D0D;
+  padding: 6.5px 5mm;
   margin: 0;
 }
-.qa-q { font-size: 8.6pt; font-weight: 500; color: #FFFFFF; line-height: 1.44; margin-bottom: 3px; }
-p.qa-a-zh { margin: 0; font-size: 8pt; font-weight: 300; line-height: 1.52; color: #DCDCDC; }
+.qa-q { font-size: 8.5pt; font-weight: 500; color: #FFFFFF; line-height: 1.44; margin-bottom: 2.5px; }
+p.qa-a-zh { margin: 0; font-size: 8pt; font-weight: 300; line-height: 1.52; color: #E0E0E0; }
+p.qa-a-zh b { color: #FFFFFF; font-weight: 500; }
 
-.data-wrap { padding: 0 6.5mm; }
-.data-table { width: 100%; border-collapse: collapse; font-size: 7.3pt; line-height: 1.44; break-inside: avoid; }
-.data-table td { padding: 2.5px 3px; border-bottom: 0.35pt solid #2B2B2B; vertical-align: top; color: #C8C8C8; }
+.data-wrap { padding: 0 5mm; }
+.data-table { width: 100%; border-collapse: collapse; font-size: 7.1pt; line-height: 1.42; break-inside: avoid; }
+.data-table td { padding: 2.4px 2.5px; border-bottom: 0.35pt solid #1C1C1C; vertical-align: top; color: #C8C8C8; }
 .data-table td b { color: #FFFFFF; font-weight: 500; }
-.data-table .d-k { width: 92px; font-weight: 500; color: #EAEAEA; }
+.data-table .d-k { width: 78px; font-weight: 500; color: #EAEAEA; }
 """
 
 
-def build_html(data: dict, target: Optional[str]) -> str:
+CSS_IPAD_MINI_OVERRIDES = """
+@page {
+  size: 135mm 205mm;
+  margin: 7.5mm 0 8mm 0;
+  background: #000000;
+  @bottom-right {
+    font-size: 7.8pt;
+    padding-right: 8mm;
+  }
+}
+header { padding: 0 8mm 8px; margin-bottom: 8px; }
+h1 { font-size: 15pt; gap: 7px; }
+h1 .name-pill { font-size: 10.5pt; padding: 1.2px 7.5px; }
+.name-pill { font-size: 8.4pt; padding: 0.8px 6.5px; }
+.hl-note { font-size: 8.2pt; margin-top: 4px; }
+h2 { font-size: 11pt; margin: 12px 8mm 6px; padding-bottom: 3px; }
+h3 { font-size: 9.8pt; margin: 12px 8mm 5px; }
+
+.ov-table { font-size: 8.1pt; line-height: 1.44; }
+.ov-table th { font-size: 7.5pt; padding: 3px 3.5px; }
+.ov-table td { padding: 3.2px 3.5px; }
+.ov-table th:first-child, .ov-table td:first-child { padding-left: 8mm; }
+.ov-table th:last-child, .ov-table td:last-child { padding-right: 8mm; }
+.ov-table .c-p { width: 62px; }
+.ov-table .c-p small { font-size: 6.9pt; }
+.ov-table .c-sp { width: 76px; }
+.ov-table .c-sp .name-pill { font-size: 7.4pt; padding: 0.4px 4.5px; }
+.tiny { font-size: 7pt; }
+
+.t-other { padding: 3.2px 8mm; font-size: 8.2pt; }
+.t-pages { font-size: 8pt; }
+.t-tag { font-size: 7.8pt; }
+.t-own { padding: 10px 8mm 9px; margin: 6px 0; }
+.t-ctx { padding: 6.5px 8mm 6.5px calc(8mm + 8px); margin: 5px 0; }
+.t-ctx::before { left: 8mm; top: 6.5px; bottom: 6.5px; }
+.ctx-en { font-size: 8.9pt; line-height: 1.48; }
+.ctx-zh { font-size: 8pt; line-height: 1.44; }
+
+.s-block { padding: 2.5px 0 9px; }
+.s-label { gap: 10px; margin: 11px 0 9px; }
+.s-label-text { font-size: 9.4pt; }
+.s-pnum { font-size: 7.8pt; padding: 0.7px 5px; margin-right: 4px; }
+.action { font-size: 8.3pt; line-height: 1.48; padding-bottom: 3.5px; }
+.s-demo-block { padding: 5px 0; }
+p.en { font-size: 11pt; line-height: 1.56; margin: 0 0 3.5px; }
+p.zh { font-size: 9pt; line-height: 1.48; }
+
+.fb-wrap { margin-top: 9px; }
+.fb-title { font-size: 8.4pt; margin-bottom: 3px; }
+.fb-list { font-size: 8.2pt; line-height: 1.52; padding-left: 16px; }
+
+.qa-item { padding: 7.5px 8mm; }
+.qa-mine { padding: 8px 8mm; }
+.qa-q { font-size: 9.8pt; margin-bottom: 3px; }
+p.qa-a-zh { font-size: 9pt; line-height: 1.54; }
+.data-wrap { padding: 0 8mm; }
+.data-table { font-size: 8.2pt; line-height: 1.46; }
+.data-table td { padding: 3px 3.5px; }
+.data-table .d-k { width: 108px; }
+"""
+
+
+def build_html(data: dict, target: Optional[str], ipad_mini: bool = False) -> str:
     if target is None:
         doc_title = "AnchorNote 答辩演讲稿 · 全员总稿"
         h1_html = 'AnchorNote 答辩演讲稿 <span class="name-pill" style="background:#303030;color:#F0F0F0;">全员总稿</span>'
@@ -666,18 +708,19 @@ def build_html(data: dict, target: Optional[str]) -> str:
         h1_html = f'AnchorNote 答辩演讲稿 {member_pill(target)}'
 
     legend_pills = " ".join(member_pill(m) for m in MEMBER_ORDER)
+    extra_css = CSS_IPAD_MINI_OVERRIDES if ipad_mini else ""
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <title>{html_lib.escape(doc_title)}</title>
-<style>{CSS_DARK_MOBILE}</style>
+<style>{CSS_DARK_MOBILE}{extra_css}</style>
 </head>
 <body>
   <header>
     <h1>{h1_html}</h1>
     <div class="legend">{legend_pills}</div>
-    <div class="hl-note"><mark>荧光黄</mark> 原词要点，务必原话讲出，不能漏</div>
+    <div class="hl-note"><mark>荧光黄</mark> 重点词和操作提示</div>
   </header>
   {render_overview(data["overview"], target)}
   {render_script_section(data, target)}
@@ -698,7 +741,7 @@ def render_pdf(html_str: str, pdf_path: str) -> int:
         subprocess.run(
             [
                 CHROME, "--headless", "--disable-gpu", "--no-pdf-header-footer",
-                "--no-sandbox", "--virtual-time-budget=8000",
+                "--virtual-time-budget=8000",
                 f"--user-data-dir={prof}",
                 f"--print-to-pdf={os.path.abspath(pdf_path)}",
                 "file://" + os.path.abspath(hp),
@@ -714,20 +757,29 @@ def render_pdf(html_str: str, pdf_path: str) -> int:
 
 def main():
     data = parse_script(SRC_MD)
-    assert len(data["slides"]) == 28, f"Expected 28 slides, got {len(data['slides'])}"
-    assert len(data["qas"]) == 9, f"Expected 9 Q&As, got {len(data['qas'])}"
-
-    # Mobile-only for now; remove stale A4 folder if present
-    a4_dir = os.path.join(OUT_ROOT, "A4打印版")
-    if os.path.exists(a4_dir):
-        shutil.rmtree(a4_dir)
+    assert len(data["slides"]) == 29, f"Expected 29 slides, got {len(data['slides'])}"
+    assert len(data["qas"]) == 12, f"Expected 12 Q&As, got {len(data['qas'])}"
 
     mob_dir = os.path.join(OUT_ROOT, "手机版")
-    targets: List[Tuple[Optional[str], str]] = [(m, m) for m in MEMBER_ORDER] + [(None, "全员总稿")]
+    os.makedirs(mob_dir, exist_ok=True)
+    # Remove old longer-named PDFs so only the clean "<姓名>演讲稿.pdf" files remain
+    for fname in os.listdir(mob_dir):
+        if fname.endswith("-AnchorNote答辩演讲稿.pdf"):
+            os.remove(os.path.join(mob_dir, fname))
+
+    targets: List[Tuple[Optional[str], str]] = [(m, m) for m in MEMBER_ORDER] + [(None, "全员")]
 
     for target, label in targets:
-        p_mob = render_pdf(build_html(data, target), os.path.join(mob_dir, f"{label}-AnchorNote答辩演讲稿-手机版.pdf"))
-        print(f"OK  {label:<6s} | 手机版: {p_mob:2d} 页")
+        out_path = os.path.join(mob_dir, f"{label}演讲稿.pdf")
+        p_mob = render_pdf(build_html(data, target), out_path)
+        print(f"OK  手机    {label:<4s} | {os.path.basename(out_path)} | {p_mob:2d} 页")
+
+    # iPad mini edition (135mm × 205mm, matching 8.3-inch 1488:2266 portrait ratio) for 李安逸
+    ipad_dir = os.path.join(OUT_ROOT, "iPad-mini版")
+    os.makedirs(ipad_dir, exist_ok=True)
+    ipad_out = os.path.join(ipad_dir, "李安逸演讲稿-iPad-mini.pdf")
+    p_ipad = render_pdf(build_html(data, "李安逸", ipad_mini=True), ipad_out)
+    print(f"OK  iPad-m  李安逸  | {os.path.basename(ipad_out)} | {p_ipad:2d} 页")
 
 
 if __name__ == "__main__":
